@@ -1,0 +1,636 @@
+///|
+/// Standalone smoke-test and Retina screenshot runner (excluded from prod binary).
+
+///|
+struct MockHost {
+  mut renders : Int32
+  pasted : Array[String]
+  opened : Array[String]
+  mut bound : Bool
+  started : Array[Int32]
+  stopped_quotes : Array[(Int32, String)]
+  mut cancelled : Bool
+  reloaded_models : Array[String]
+}
+
+///|
+fn MockHost::new() -> MockHost {
+  {
+    renders: 0,
+    pasted: [],
+    opened: [],
+    bound: false,
+    started: [],
+    stopped_quotes: [],
+    cancelled: false,
+    reloaded_models: [],
+  }
+}
+
+///|
+impl @host.Host for MockHost with fn render(self, _world) {
+  self.renders += 1
+}
+
+///|
+impl @host.Host for MockHost with fn mic_start(self, take) {
+  self.started.push(take)
+}
+
+///|
+impl @host.Host for MockHost with fn mic_stop(self, take, quote) {
+  self.stopped_quotes.push((take, quote))
+}
+
+///|
+impl @host.Host for MockHost with fn mic_cancel(self) {
+  self.cancelled = true
+}
+
+///|
+impl @host.Host for MockHost with fn reload_voice_model(self, model) {
+  self.reloaded_models.push(model)
+}
+
+///|
+impl @host.Host for MockHost with fn paste_text(self, text) {
+  self.pasted.push(text)
+}
+
+///|
+impl @host.Host for MockHost with fn open_file(self, path) {
+  self.opened.push(path)
+}
+
+///|
+impl @host.Host for MockHost with fn bind_keys(self, _keys) {
+  self.bound = true
+}
+
+///|
+impl @host.Host for MockHost with fn schedule_preview_expiry(_self, _id, _f) {
+  ()
+}
+
+///|
+impl @host.Host for MockHost with fn schedule_toast_expiry(_self, _id, _f) {
+  ()
+}
+
+///|
+fn sid(i : Int32) -> @core.StackId {
+  @core.StackId::from_int(i).unwrap()
+}
+
+///|
+fn smoke_require(cond : Bool, root : String, message : String) -> Unit {
+  if !cond {
+    @host.rm_rf(root)
+    @sys.sp_eprintln("Smoke failed: \{message}")
+    @sys.sp_exit(1)
+  }
+}
+
+///|
+fn run_integration_smoke(args : Array[String]) -> Unit {
+  if args.length() != 2 || args[1] != "--integration-smoke" {
+    @sys.sp_eprintln("Invalid integration smoke arguments")
+    @sys.sp_exit(2)
+    return
+  }
+
+  let root = @host.mkdtemp("sendpoint-smoke") catch {
+    err => {
+      @sys.sp_eprintln("Cannot create smoke directory: \{err}")
+      @sys.sp_exit(1)
+      return
+    }
+  }
+  let data_dir = "\{root}/notes"
+  let config_path = "\{root}/config.toml"
+  @host.mkdir_p(data_dir) catch {
+    err => {
+      smoke_require(false, root, "mkdir_p: \{err}")
+      return
+    }
+  }
+
+  let seed_notes : Array[@core.Note] = [
+    { quote: "Seed quote", body: "Seed body", },
+  ]
+  @host.write_text_atomic(
+    @host.stack_path(data_dir, sid(0)),
+    @core.stack_document(
+      name="Seed",
+      notes=seed_notes,
+      prompt="Review context:",
+    ),
+  ) catch {
+    err => smoke_require(false, root, "seed stack write: \{err}")
+  }
+
+  let initial_config =
+    #|[keys]
+    #|note = ""
+    #|[stacks]
+    #|1 = "Smoke stack"
+    #|[voice]
+    #|model = "Qwen/Qwen3-ASR-1.7B"
+    #|
+  @host.write_text_atomic(config_path, initial_config) catch {
+    err => smoke_require(false, root, "initial config write: \{err}")
+  }
+
+  let mock = MockHost::new()
+  let ctrl = @host.AppController::new(data_dir~, config_path~, host=mock)
+  let selection_val : Ref[String?] = { val: Some("Selected passage"), }
+
+  // 1. Launch load (notes + per-stack prompt)
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes == seed_notes &&
+    ctrl.world.stack(sid(0)).prompt == "Review context:",
+    root,
+    "launch load notes and prompt",
+  )
+
+  // 2. Startup config load
+  ctrl.load_config_once()
+  smoke_require(
+    mock.bound && ctrl.world.stack(sid(0)).name == "Smoke stack",
+    root,
+    "startup config load and key binding",
+  )
+
+  // 3. Typing note persists to disk
+  ctrl.on_key(0, true, fn() { selection_val.val }, fn() { () })
+  ctrl.send(@core.Edit("Typed annotation"))
+  ctrl.send(@core.Commit)
+  smoke_require(
+    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
+    ctrl.world.stack(sid(0)).notes,
+    root,
+    "typed note persisted",
+  )
+
+  // 4. Open escape hatch writes heading before opening
+  ctrl.send(@core.Open)
+  smoke_require(
+    mock.opened == [@host.stack_path(data_dir, sid(0))],
+    root,
+    "open effect",
+  )
+  let after_open = @host.read_text_file(@host.stack_path(data_dir, sid(0))).unwrap_or(
+    "",
+  )
+  smoke_require(
+    after_open.has_prefix("# Smoke stack"),
+    root,
+    "stack heading updated",
+  )
+
+  // 5. Paste prepends per-stack prompt, shows PasteToast, and UndoPaste restores
+  let expected_paste = @core.export_markdown(
+    "Review context:",
+    ctrl.world.stack(sid(0)).notes,
+  )
+  ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
+  smoke_require(
+    mock.pasted == [expected_paste] &&
+    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.is_empty() &&
+    ctrl.world.paste_archive is Some(_),
+    root,
+    "paste with prompt, archive, and persisted clear",
+  )
+  ctrl.send(@core.UndoPaste)
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes.length() == 2 &&
+    ctrl.world.paste_archive is None,
+    root,
+    "undo paste restores stack",
+  )
+  ctrl.send(@core.Clear)
+
+  // 6. Hybrid voice: hold >= 250ms stops on release and enters VoicePreview
+  selection_val.val = None
+  ctrl.send(@core.VoiceChanged(@core.Ready))
+  let mut speech_fallback = false
+  ctrl.on_key(
+    1,
+    true,
+    fn() { selection_val.val },
+    fn() { speech_fallback = true },
+    ts_ms=1000L,
+  )
+  smoke_require(speech_fallback, root, "fallback requested for SpeakDown")
+  ctrl.send(@core.Quoted("Fallback speech quote"))
+  let take1 = ctrl.world.take
+  smoke_require(mock.started == [take1], root, "mic start effect")
+  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=1350L)
+  smoke_require(
+    ctrl.world.mode ==
+    @core.Transcribing(
+      @core.Draft::new(quote="Fallback speech quote"),
+      save=true,
+    ) &&
+    mock.stopped_quotes == [(take1, "Fallback speech quote")],
+    root,
+    "mic stop receives late quote context",
+  )
+  ctrl.send(@core.Final(take=take1, "Spoken annotation"))
+  smoke_require(
+    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
+    [{ quote: "Fallback speech quote", body: "Spoken annotation", }],
+    root,
+    "final speech persisted with quote",
+  )
+  ctrl.send(@core.EditVoicePreview)
+  ctrl.send(@core.Edit("Spoken annotation fixed"))
+  ctrl.send(@core.Commit)
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes ==
+    [{ quote: "Fallback speech quote", body: "Spoken annotation fixed", }],
+    root,
+    "EditVoicePreview updates saved note without duplicating",
+  )
+
+  // 7. Hybrid voice: tap < 250ms latches until second tap
+  selection_val.val = Some("Q2")
+  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2000L)
+  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=2100L)
+  let take2 = ctrl.world.take
+  smoke_require(
+    ctrl.world.mode ==
+    @core.Recording(
+      @core.Draft::new(quote="Q2"),
+      save=true,
+      latched=true,
+      down_ms=2000L,
+    ),
+    root,
+    "short tap latches recording",
+  )
+  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
+  ctrl.send(@core.Cancel)
+  ctrl.send(@core.Final(take=take2, "Cancelled result"))
+  smoke_require(
+    mock.cancelled &&
+    ctrl.world.stack(sid(0)).notes.length() == 1 &&
+    ctrl.world.mode == @core.Idle,
+    root,
+    "cancelled speech ignored",
+  )
+
+  // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
+  let expected_note_opt : @core.Shortcut? = Some(
+    @core.Shortcut::parse("ctrl+cmd+n"),
+  ) catch {
+    _ => None
+  }
+  ctrl.send(@core.SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
+  ctrl.send(@core.SetShortcut(@core.Note, expected_note_opt))
+  let (saved_cfg, _) = @core.parse_config(
+    @host.read_text_file(config_path).unwrap_or(""),
+  )
+  smoke_require(
+    mock.reloaded_models == ["Qwen/Qwen3-ASR-0.6B"] &&
+    saved_cfg.voice_model == "Qwen/Qwen3-ASR-0.6B" &&
+    saved_cfg.keys[0] == expected_note_opt,
+    root,
+    "native settings saved to config.toml",
+  )
+
+  // 9. Inline drawer mutations + external Markdown poll
+  let external : Array[@core.Note] = [
+    { quote: "Editor quote", body: "Editor body", },
+  ]
+  @host.write_text_atomic(
+    @host.stack_path(data_dir, sid(0)),
+    @core.stack_document(name="External", notes=external, prompt="Disk prompt"),
+  ) catch {
+    err => smoke_require(false, root, "external write: \{err}")
+  }
+  ctrl.poll_stacks()
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes == external &&
+    ctrl.world.stack(sid(0)).prompt == "Disk prompt",
+    root,
+    "external Markdown poll loads notes and prompt",
+  )
+
+  smoke_require(mock.renders > 10, root, "renders occurred")
+  @host.rm_rf(root)
+  println(
+    "Integration smoke: passed (v2 unified panel, hybrid voice, voice preview, undo paste, native settings, drawer)",
+  )
+  @sys.sp_exit(0)
+}
+
+///|
+fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
+  let mut shot_dir = ""
+  let mut temporary_dir = false
+  for i in 0..<args.length() {
+    if args[i] == "--screenshot" && i + 1 < args.length() {
+      shot_dir = args[i + 1]
+      break
+    }
+  }
+  if shot_dir.is_empty() {
+    shot_dir = @host.mkdtemp("sendpoint-ui-shots") catch { _ => "/tmp" }
+    temporary_dir = shot_dir != "/tmp"
+  } else {
+    @host.mkdir_p(shot_dir) catch {
+      _ => ()
+    }
+  }
+
+  ignore(
+    app.set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
+
+  let panels = @host.Panels::new(app, emit=fn(_out) { () })
+  let timers = @host.Timers::new()
+
+  timers.after(0.15, fn() {
+    let base = @core.World::default()
+      .with_stack(sid(0), fn(_s) {
+        {
+          name: "Inbox",
+          prompt: "Review context: Please address each note.",
+          notes: [
+            {
+              quote: "if next_w.mode != Idle",
+              body: "Check edge case in world.mbt",
+            },
+            {
+              quote: "Selection.paste",
+              body: "Restore prior clipboard after Cmd+V",
+            },
+          ],
+        }
+      })
+      .with_stack(sid(1), fn(s) { { ..s, name: "Next", } })
+      .with_stack(sid(2), fn(s) {
+        {
+          ..s,
+          notes: [{ quote: "", body: "Benchmark Qwen3-ASR-0.6B warmup", }],
+        }
+      })
+
+    let w_draft : @core.World = {
+      ..base,
+      mode: @core.Drafting(
+        @core.Draft::new(
+          quote="let final_w = if next_w.mode != Idle",
+          body="Check edge case in world.mbt",
+        ),
+        view=Capture,
+      ),
+      voice: @core.Ready,
+    }
+    panels.render(w_draft)
+    panels.flush()
+
+    let cs = panels.card_surface()
+    let root_fr = cs.frame_by_testid("card-root").unwrap()
+    let ed_fr = cs.frame_by_testid("note-editor").unwrap()
+    if !(root_fr.w >= 400.0 && root_fr.h >= 120.0) {
+      @sys.sp_eprintln("UI smoke failed: card-root frame invalid")
+      @sys.sp_exit(1)
+    }
+    if !(ed_fr.w > 300.0 && ed_fr.h > 40.0) {
+      @sys.sp_eprintln("UI smoke failed: note-editor frame invalid")
+      @sys.sp_exit(1)
+    }
+    if cs.text_by_testid("stack-pill-name-1") != Some("Inbox") ||
+      cs.text_by_testid("stack-pill-count-1") != Some("2") ||
+      cs.text_by_testid("excerpt-text") !=
+      Some("let final_w = if next_w.mode != Idle") {
+      @sys.sp_eprintln(
+        "UI smoke failed: drafting excerpt or footer pills mismatch",
+      )
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-drafting.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-drafting.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_empty : @core.World = {
+      ..w_draft,
+      mode: @core.Drafting(
+        @core.Draft::new(quote="let final_w = if next_w.mode != Idle", body=""),
+        view=Capture,
+      ),
+    }
+    panels.render(w_empty)
+    panels.flush()
+    if !cs.capture_window_png("\{shot_dir}/card-empty.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-empty.png")
+      @sys.sp_exit(1)
+    }
+    panels.render(w_draft)
+    panels.flush()
+
+    let w_drawer : @core.World = {
+      ..w_draft,
+      mode: @core.Drafting(
+        @core.Draft::new(
+          quote="let final_w = if next_w.mode != Idle",
+          body="Check edge case in world.mbt",
+        ),
+        view=StackDrawer,
+      ),
+    }
+    panels.render(w_drawer)
+    panels.flush()
+    let drawer_root_fr = cs.frame_by_testid("card-root").unwrap()
+    if !(drawer_root_fr.h > root_fr.h + 80.0) {
+      @sys.sp_eprintln("UI smoke failed: drawer did not expand panel upward")
+      @sys.sp_exit(1)
+    }
+    if cs.node_by_testid("stack-drawer") is None ||
+      cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
+      @sys.sp_eprintln("UI smoke failed: inline stack drawer nodes missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-drawer.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-drawer.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_preview : @core.World = {
+      ..w_draft,
+      mode: @core.VoicePreview(
+        @core.Draft::new(
+          quote="",
+          body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
+        ),
+        preview_id=1,
+      ),
+    }
+    panels.render(w_preview)
+    panels.flush()
+    if cs.node_by_testid("voice-preview-banner") is None {
+      @sys.sp_eprintln("UI smoke failed: voice-preview-banner missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-voice-preview.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-voice-preview.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_paste : @core.World = {
+      ..w_draft,
+      mode: @core.PasteToast(
+        { stack: sid(0), notes: w_draft.stack(sid(0)).notes, },
+        toast_id=1,
+      ),
+    }
+    panels.render(w_paste)
+    panels.flush()
+    if cs.node_by_testid("paste-toast-banner") is None {
+      @sys.sp_eprintln("UI smoke failed: paste-toast-banner missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-paste-toast.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-paste-toast.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_notice : @core.World = {
+      ..w_draft,
+      mode: @core.Notice("Nothing recorded", notice_id=1),
+    }
+    panels.render(w_notice)
+    panels.flush()
+    if cs.text_by_testid("notice-text") != Some("Nothing recorded") {
+      @sys.sp_eprintln("UI smoke failed: notice-text missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-notice.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-notice.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_settings : @core.World = {
+      ..w_draft,
+      mode: @core.Drafting(@core.Draft::new(quote="", body=""), view=Settings),
+    }
+    panels.render(w_settings)
+    panels.flush()
+    if cs.node_by_testid("settings-panel") is None ||
+      cs.text_by_testid("shortcut-rec-note-label") != Some("⌃⌘N") {
+      @sys.sp_eprintln(
+        "UI smoke failed: settings-panel missing or shortcut label mismatch",
+      )
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-settings.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-settings.png")
+      @sys.sp_exit(1)
+    }
+
+    panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
+    panels.flush()
+    if cs.text_by_testid("shortcut-rec-paste-label") != Some("Type shortcut…") {
+      @sys.sp_eprintln("UI smoke failed: shortcut recorder label mismatch")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-settings-recording.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-settings-recording.png")
+      @sys.sp_exit(1)
+    }
+    panels.send_card(@ui.CardMsg::ClearRecordShortcut)
+    panels.flush()
+
+    let rec_quote = "pub fn Selection::paste(self, text : String) -> Unit"
+    let mut w_rec : @core.World = {
+      ..w_draft,
+      mode: @core.Recording(
+        @core.Draft::new(quote=rec_quote, body=""),
+        save=true,
+        latched=true,
+        down_ms=0L,
+      ),
+    }
+    for i in 0..<132 {
+      let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
+      w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
+    }
+    panels.render(w_rec)
+    panels.flush()
+    if cs.node_by_testid("voice-wave") is None ||
+      cs.text_by_testid("voice-status") != Some("0:04") {
+      @sys.sp_eprintln("UI smoke failed: recording waveform or timer missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-recording.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-recording.png")
+      @sys.sp_exit(1)
+    }
+
+    let w_trans : @core.World = {
+      ..w_rec,
+      mode: @core.Transcribing(
+        @core.Draft::new(quote=rec_quote, body=""),
+        save=true,
+      ),
+    }
+    panels.render(w_trans)
+    panels.flush()
+    if cs.text_by_testid("voice-status") != Some("Transcribing") {
+      @sys.sp_eprintln("UI smoke failed: transcribing status label missing")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-transcribing.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-transcribing.png")
+      @sys.sp_exit(1)
+    }
+
+    if temporary_dir {
+      @host.rm_rf(shot_dir)
+    }
+    panels.close()
+    println("UI smoke: passed (all 8 unified panel states)")
+    @sys.sp_exit(0)
+  })
+
+  timers.after(8.0, fn() {
+    @sys.sp_eprintln("UI smoke timed out")
+    @sys.sp_exit(1)
+  })
+
+  app.run()
+}
+
+///|
+fn main {
+  let args = @env.args()
+  for arg in args {
+    if arg == "--bridge-check" {
+      if @sys.sp_bridge_check() {
+        println("Bridge check: passed")
+        @sys.sp_exit(0)
+      } else {
+        @sys.sp_eprintln("ASR check failed")
+        @sys.sp_exit(1)
+      }
+      return
+    }
+    if arg.has_prefix("--integration-smoke") {
+      run_integration_smoke(args)
+      return
+    }
+    if arg == "--ui-smoke" {
+      run_ui_smoke(@AppKit.ns_app(), args)
+      return
+    }
+  }
+  @sys.sp_eprintln(
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR]]",
+  )
+  @sys.sp_exit(2)
+}

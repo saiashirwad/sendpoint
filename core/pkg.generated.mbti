@@ -14,29 +14,15 @@ pub fn format_config(Config) -> String
 
 pub let hybrid_hold_threshold_ms : Int64
 
-pub let key_codes : Array[Int32]
+pub let meter_bars : Int32
 
-pub let key_names : Array[String]
+pub let meter_tick_ms : Int32
 
-pub let mod_cmd : Int32
+pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
-pub let mod_ctrl : Int32
+pub fn parse_stack_document(StringView) -> Array[Note]
 
-pub let mod_opt : Int32
-
-pub let mod_shift : Int32
-
-pub fn parse_config(String) -> Config
-
-pub fn parse_shortcut(String) -> Shortcut?
-
-pub fn parse_stack_document(String) -> Array[Note]
-
-pub fn parse_stack_document_full(String) -> (String, Array[Note])
-
-pub fn shortcut_label(Shortcut) -> String
-
-pub fn shortcut_toml(Shortcut) -> String
+pub fn parse_stack_document_full(StringView) -> (String, Array[Note])
 
 pub let stack_count : Int32
 
@@ -47,6 +33,14 @@ pub fn step(World, Event) -> (World, Array[Effect])
 pub fn trimmed(String) -> String
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror ConfigError {
+  EmptyShortcut
+  UnknownKey(String)
+  UnknownModifier(String)
+  MissingPrimaryModifier
+}
+pub impl Show for ConfigError
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -55,7 +49,7 @@ pub(all) enum Action {
   Speak
   Paste
 }
-pub fn Action::all() -> Array[Self]
+pub fn Action::all() -> ReadOnlyArray[Self]
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
@@ -74,6 +68,12 @@ pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
 pub fn Config::with_name(Self, Int32, String) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ConfigWarning {
+  line : Int32
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   quote : String
   detached_quote : String
@@ -90,7 +90,7 @@ pub(all) enum Effect {
   PasteText(String)
   Save
   SaveConfig
-  OpenStack(Int32)
+  OpenStack(StackId)
   BindKeys
   ExpirePreview(Int32)
   ExpireToast(Int32)
@@ -103,13 +103,14 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
+  MeterTick(Double)
   Final(take~ : Int32, String)
   Edit(String)
   DetachExcerpt
   ReattachExcerpt
   Commit
   Cancel
-  Select(Int32)
+  Select(StackId)
   ToggleDrawer
   ToggleSettings
   CloseOverlay
@@ -128,20 +129,54 @@ pub(all) enum Event {
   EditVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
-  Edited(stack~ : Int32, Array[Note])
-  EditedPrompt(stack~ : Int32, String)
+  Edited(stack~ : StackId, Array[Note])
+  EditedPrompt(stack~ : StackId, String)
 }
+
+#derive(Eq, @debug.Debug)
+pub struct Key {
+  name : String
+  code : Int32
+  label : String
+}
+pub fn Key::all() -> ReadOnlyArray[Self]
+pub fn Key::from_code(Int32) -> Self?
+pub fn Key::from_name(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Meter {
+  levels : Array[Double]
+  ticks : Int32
+}
+pub fn Meter::elapsed_seconds(Self) -> Int32
+pub fn Meter::empty() -> Self
+pub fn Meter::push(Self, Double) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Mode {
   Idle
-  Drafting(Draft)
+  Drafting(Draft, view~ : PanelView)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
   VoicePreview(Draft, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
+pub fn Mode::is_resting(Self) -> Bool
+pub fn Mode::panel_view(Self) -> PanelView
+
+#derive(Eq, @debug.Debug)
+pub struct Mods(Int32)
+pub fn Mods::bits(Self) -> Int32
+pub fn Mods::cmd() -> Self
+pub fn Mods::contains(Self, Self) -> Bool
+pub fn Mods::ctrl() -> Self
+pub fn Mods::empty() -> Self
+pub fn Mods::from_bits(Int32) -> Self
+pub fn Mods::has_primary(Self) -> Bool
+pub fn Mods::opt() -> Self
+pub fn Mods::shift() -> Self
+pub impl BitOr for Mods
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Note {
@@ -158,15 +193,38 @@ pub(all) enum PanelView {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PasteArchive {
-  stack : Int32
+  stack : StackId
   notes : Array[Note]
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Shortcut {
   code : Int32
-  mods : Int32
+  mods : Mods
 }
+pub fn Shortcut::label(Self) -> String
+pub fn Shortcut::parse(StringView) -> Self raise ConfigError
+pub fn Shortcut::to_toml(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Stack {
+  name : String
+  prompt : String
+  notes : Array[Note]
+}
+pub fn Stack::default_all(FixedArray[String]) -> FixedArray[Self]
+pub fn Stack::empty(String) -> Self
+pub fn Stack::pop_note(Self) -> (Self, Note?)
+pub fn Stack::push_note(Self, Note) -> Self
+pub fn Stack::trimmed_prompt(Self) -> String
+pub fn Stack::with_notes(Self, Array[Note]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct StackId(Int32)
+pub fn StackId::all() -> ReadOnlyArray[Self]
+pub fn StackId::first() -> Self
+pub fn StackId::from_int(Int32) -> Self?
+pub fn StackId::index(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {
@@ -179,18 +237,21 @@ pub fn Voice::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct World {
-  stacks : Array[Array[Note]]
-  prompts : Array[String]
-  active : Int32
+  stacks : FixedArray[Stack]
+  active : StackId
   mode : Mode
-  panel_view : PanelView
+  meter : Meter
   take : Int32
   config : Config
   voice : Voice
   paste_archive : PasteArchive?
   toast_seq : Int32
 }
-pub fn World::new(stacks? : Array[Array[Note]], prompts? : Array[String], active? : Int32, mode? : Mode, panel_view? : PanelView, take? : Int32, config? : Config, voice? : Voice, paste_archive? : PasteArchive?, toast_seq? : Int32) -> Self
+pub fn World::active_stack(Self) -> Stack
+pub fn World::default() -> Self
+pub fn World::stack(Self, StackId) -> Stack
+pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self
+pub fn World::with_stack(Self, StackId, (Stack) -> Stack) -> Self
 
 // Type aliases
 

@@ -20,17 +20,17 @@ if [ "$CONFIGURATION" == "release" ]; then
     pids+=($!)
     ASR_LIB="asr/target/release/libsendpoint_asr.dylib"
     
-    MBT_TARGET=macos moon build --target native --release macos &
+    MBT_TARGET=macos moon build --target native --release macos/app &
     pids+=($!)
-    MACOS_EXE="_build/native/release/build/texoport/sendpoint/macos/macos.exe"
+    MACOS_EXE="_build/native/release/build/texoport/sendpoint/macos/app/app.exe"
 else
     cargo build --manifest-path asr/Cargo.toml &
     pids+=($!)
     ASR_LIB="asr/target/debug/libsendpoint_asr.dylib"
     
-    MBT_TARGET=macos moon build --target native macos &
+    MBT_TARGET=macos moon build --target native macos/app &
     pids+=($!)
-    MACOS_EXE="_build/native/debug/build/texoport/sendpoint/macos/macos.exe"
+    MACOS_EXE="_build/native/debug/build/texoport/sendpoint/macos/app/app.exe"
 fi
 
 for pid in "${pids[@]}"; do

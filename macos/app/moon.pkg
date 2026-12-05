@@ -1,0 +1,20 @@
+import {
+  "texoport/sendpoint/core",
+  "texoport/sendpoint/macos/sys",
+  "texoport/sendpoint/macos/host",
+  "opraying/objc2/Objc2Runtime",
+  "opraying/objc2/Foundation",
+  "opraying/objc2/AppKit",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  link: {
+    "native": {
+      "cc-link-flags": "-framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio",
+    },
+  },
+)

@@ -2,10 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+export PATH="$HOME/.moon/bin:$HOME/.local/share/mise/shims:$PATH"
+export OBJC2_SDKROOT="${OBJC2_SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+
 APP="${1:-dist/Sendpoint.app}"
 scripts/check-app.sh "$APP"
 
-python3 - "$APP/Contents/MacOS/Sendpoint" <<'PY'
+MBT_TARGET=macos moon build --target native --release macos/smoke
+SMOKE_BIN="_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe"
+
+python3 - "$SMOKE_BIN" <<'PY'
 import subprocess
 import sys
 

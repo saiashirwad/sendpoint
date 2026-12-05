@@ -1,7 +1,10 @@
-/// Sendpoint v2 configuration: 3 global shortcuts, 4 stack names, and voice model.
+///|
+/// Sendpoint configuration: 3 global shortcuts, 4 stack names, and voice model.
 
-pub let stack_count : Int = 4
+///|
+pub let stack_count : Int32 = 4
 
+///|
 #derive(Eq, Debug)
 pub(all) enum Action {
   Note
@@ -9,11 +12,13 @@ pub(all) enum Action {
   Paste
 }
 
-pub fn Action::all() -> Array[Action] {
+///|
+pub fn Action::all() -> ReadOnlyArray[Action] {
   [Note, Speak, Paste]
 }
 
-pub fn Action::index(self : Action) -> Int {
+///|
+pub fn Action::index(self : Action) -> Int32 {
   match self {
     Note => 0
     Speak => 1
@@ -21,6 +26,7 @@ pub fn Action::index(self : Action) -> Int {
   }
 }
 
+///|
 pub fn Action::name(self : Action) -> String {
   match self {
     Note => "note"
@@ -29,36 +35,63 @@ pub fn Action::name(self : Action) -> String {
   }
 }
 
-pub let mod_cmd : Int = 0x100
-pub let mod_shift : Int = 0x200
-pub let mod_opt : Int = 0x800
-pub let mod_ctrl : Int = 0x1000
-
+///|
 #derive(Eq, Debug)
-pub(all) struct Shortcut {
-  code : Int
-  mods : Int
+pub suberror ConfigError {
+  EmptyShortcut
+  UnknownKey(String)
+  UnknownModifier(String)
+  MissingPrimaryModifier
 }
 
+///|
+pub impl Show for ConfigError with fn output(self, logger) {
+  match self {
+    EmptyShortcut => logger.write_string("empty shortcut")
+    UnknownKey(k) => logger.write_string("unknown key '\{k}'")
+    UnknownModifier(m) => logger.write_string("unknown modifier '\{m}'")
+    MissingPrimaryModifier =>
+      logger.write_string("shortcut requires cmd, opt, or ctrl")
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct ConfigWarning {
+  line : Int32
+  message : String
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct Shortcut {
+  code : Int32
+  mods : Mods
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   names : FixedArray[String]
   voice_model : String
-  lines : Int
+  lines : Int32
   font_size : Double
   opacity : Double
   width : Double
 }
 
+///|
 pub fn Config::default() -> Config {
   {
     keys: FixedArray::from_array([
-      Some({ code: 45, mods: mod_ctrl | mod_cmd }), // note   ⌃⌘N
-      Some({ code: 14, mods: mod_cmd }),            // speak  ⌘E
-      Some({ code: 9, mods: mod_ctrl | mod_cmd }),  // paste  ⌃⌘V
+      Some({ code: 45, mods: Mods::ctrl() | Mods::cmd(), }), // note  ⌃⌘N
+      Some({ code: 14, mods: Mods::cmd(), }), // speak ⌘E
+      Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste ⌃⌘V
     ]),
-    names: FixedArray::from_array(["Reading notes", "Ideas", "Questions", "Scratch"]),
+    names: FixedArray::from_array([
+      "Reading notes", "Ideas", "Questions", "Scratch",
+    ]),
     voice_model: "Qwen/Qwen3-ASR-1.7B",
     lines: 3,
     font_size: 15.0,
@@ -67,167 +100,156 @@ pub fn Config::default() -> Config {
   }
 }
 
-pub fn Config::with_name(self : Config, index : Int, name : String) -> Config {
+///|
+pub fn Config::with_name(self : Config, index : Int32, name : String) -> Config {
   let names = self.names.copy()
   if index >= 0 && index < names.length() {
     names[index] = name
   }
-  { ..self, names }
+  { ..self, names, }
 }
 
-pub fn Config::with_key(self : Config, index : Int, key : Shortcut?) -> Config {
+///|
+pub fn Config::with_key(
+  self : Config,
+  index : Int32,
+  key : Shortcut?,
+) -> Config {
   let keys = self.keys.copy()
   if index >= 0 && index < keys.length() {
     keys[index] = key
   }
-  { ..self, keys }
+  { ..self, keys, }
 }
 
+///|
 pub fn trimmed(s : String) -> String {
   s.trim().to_owned()
 }
 
-pub fn parse_shortcut(text : String) -> Shortcut? {
-  let lower = trimmed(text).to_lower()
-  if lower.is_empty() {
-    return None
+///|
+/// Parse a shortcut string such as `"ctrl+cmd+n"` or `"⌘+⌥+return"`.
+///
+/// ```mbt check
+/// test {
+///   let sc = @core.Shortcut::parse("ctrl+cmd+n")
+///   inspect(sc.label(), content="⌃⌘N")
+/// }
+/// ```
+pub fn Shortcut::parse(text : StringView) -> Shortcut raise ConfigError {
+  let lower = text.trim().to_owned().to_lower()
+  guard !lower.is_empty() else { raise EmptyShortcut }
+  let parts : Array[StringView] = lower.split("+").collect()
+  guard parts.length() > 0 else { raise EmptyShortcut }
+  let last = parts[parts.length() - 1]
+  guard Key::from_name(last) is Some(key) else {
+    raise UnknownKey(last.to_owned())
   }
-  let cleaned : Array[String] = []
-  for p in lower.split("+") {
-    cleaned.push(p.to_owned())
-  }
-  if cleaned.length() == 0 {
-    return None
-  }
-  let last = cleaned[cleaned.length() - 1]
-  let mut k_idx = -1
-  for i in 0..<key_names.length() {
-    if key_names[i] == last {
-      k_idx = i
-      break
+  let mut mods = Mods::empty()
+  for i in 0..<(parts.length() - 1) {
+    let part = parts[i]
+    match part {
+      "cmd" | "command" | "⌘" => mods = mods | Mods::cmd()
+      "opt" | "option" | "alt" | "⌥" => mods = mods | Mods::opt()
+      "ctrl" | "control" | "⌃" => mods = mods | Mods::ctrl()
+      "shift" | "⇧" => mods = mods | Mods::shift()
+      _ => raise UnknownModifier(part.to_owned())
     }
   }
-  if k_idx < 0 {
-    return None
-  }
-  let mut mods = 0
-  for i in 0..<(cleaned.length() - 1) {
-    let part = cleaned[i]
-    if part == "cmd" || part == "command" || part == "⌘" {
-      mods = mods | mod_cmd
-    } else if part == "opt" || part == "option" || part == "alt" || part == "⌥" {
-      mods = mods | mod_opt
-    } else if part == "ctrl" || part == "control" || part == "⌃" {
-      mods = mods | mod_ctrl
-    } else if part == "shift" || part == "⇧" {
-      mods = mods | mod_shift
-    } else {
-      return None
-    }
-  }
-  if (mods & (mod_cmd | mod_opt | mod_ctrl)) == 0 {
-    return None
-  }
-  Some({ code: key_codes[k_idx], mods })
+  guard mods.has_primary() else { raise MissingPrimaryModifier }
+  { code: key.code, mods, }
 }
 
-pub fn shortcut_label(s : Shortcut) -> String {
+///|
+/// Format a shortcut using macOS glyph symbols (e.g. `"⌃⌘N"`).
+pub fn Shortcut::label(self : Shortcut) -> String {
   let buf = StringBuilder()
-  if (s.mods & mod_ctrl) != 0 {
+  if self.mods.contains(Mods::ctrl()) {
     buf.write_string("⌃")
   }
-  if (s.mods & mod_opt) != 0 {
+  if self.mods.contains(Mods::opt()) {
     buf.write_string("⌥")
   }
-  if (s.mods & mod_shift) != 0 {
+  if self.mods.contains(Mods::shift()) {
     buf.write_string("⇧")
   }
-  if (s.mods & mod_cmd) != 0 {
+  if self.mods.contains(Mods::cmd()) {
     buf.write_string("⌘")
   }
-  for i in 0..<key_codes.length() {
-    if key_codes[i] == s.code {
-      buf.write_string(key_labels[i])
-      break
-    }
+  if Key::from_code(self.code) is Some(key) {
+    buf.write_string(key.label)
   }
   buf.to_string()
 }
 
-pub fn shortcut_toml(s : Shortcut) -> String {
+///|
+/// Format a shortcut in canonical TOML syntax (e.g. `"ctrl+cmd+n"`).
+pub fn Shortcut::to_toml(self : Shortcut) -> String {
   let parts : Array[String] = []
-  if (s.mods & mod_ctrl) != 0 {
+  if self.mods.contains(Mods::ctrl()) {
     parts.push("ctrl")
   }
-  if (s.mods & mod_opt) != 0 {
+  if self.mods.contains(Mods::opt()) {
     parts.push("opt")
   }
-  if (s.mods & mod_shift) != 0 {
+  if self.mods.contains(Mods::shift()) {
     parts.push("shift")
   }
-  if (s.mods & mod_cmd) != 0 {
+  if self.mods.contains(Mods::cmd()) {
     parts.push("cmd")
   }
-  for i in 0..<key_codes.length() {
-    if key_codes[i] == s.code {
-      parts.push(key_names[i])
-      break
-    }
+  if Key::from_code(self.code) is Some(key) {
+    parts.push(key.name)
   }
   parts.join("+")
 }
 
+///|
 fn escape_toml_string(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
-    if ch == '\\' {
-      buf.write_string("\\\\")
-    } else if ch == '"' {
-      buf.write_string("\\\"")
-    } else if ch == '\n' {
-      buf.write_string("\\n")
-    } else if ch == '\t' {
-      buf.write_string("\\t")
-    } else {
-      buf.write_char(ch)
+    match ch {
+      '\\' => buf.write_string("\\\\")
+      '"' => buf.write_string("\\\"")
+      '\n' => buf.write_string("\\n")
+      '\t' => buf.write_string("\\t")
+      _ => buf.write_char(ch)
     }
   }
   buf.to_string()
 }
 
+///|
+/// Serialize a `Config` into canonical TOML.
 pub fn format_config(cfg : Config) -> String {
   let buf = StringBuilder()
   buf.write_string("[keys]\n")
   let actions = Action::all()
-  for i = 0; i < actions.length(); i = i + 1 {
+  for i in 0..<actions.length() {
     let val = match cfg.keys[i] {
-      Some(sc) => shortcut_toml(sc)
+      Some(sc) => sc.to_toml()
       None => ""
     }
-    buf.write_string(actions[i].name() + " = \"" + val + "\"\n")
+    buf.write_string("\{actions[i].name()} = \"\{val}\"\n")
   }
   buf.write_string("\n[voice]\n")
-  buf.write_string("model = \"" + escape_toml_string(cfg.voice_model) + "\"\n")
+  buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
   buf.write_string("\n[stacks]\n")
-  for i = 0; i < cfg.names.length(); i = i + 1 {
-    buf.write_string(
-      (i + 1).to_string() + " = \"" + escape_toml_string(cfg.names[i]) + "\"\n",
-    )
+  for i in 0..<cfg.names.length() {
+    buf.write_string("\{i + 1} = \"\{escape_toml_string(cfg.names[i])}\"\n")
   }
   buf.to_string()
 }
 
-fn parse_quoted_value(raw : String) -> String? {
-  let s = trimmed(raw)
-  if s.length() >= 2 && s.has_prefix("\"") && s.has_suffix("\"") {
-    let inner = s.clamped_view(start=1, end=s.length() - 1).to_owned()
-    Some(unescape_string(inner))
-  } else {
-    None
-  }
+///|
+fn parse_quoted_value(raw : StringView) -> String? {
+  let s = raw.trim()
+  guard s is ['"', .. inner, '"'] else { return None }
+  Some(unescape_string(inner))
 }
 
-fn strip_inline_comment(line : String) -> String {
+///|
+fn strip_inline_comment(line : StringView) -> String {
   let mut in_quotes = false
   let mut escaped = false
   let buf = StringBuilder()
@@ -250,104 +272,127 @@ fn strip_inline_comment(line : String) -> String {
   trimmed(buf.to_string())
 }
 
-pub fn parse_config(text : String) -> Config {
+///|
+/// Parse TOML configuration text, returning the resulting `Config` and any
+/// non-fatal warnings encountered on malformed or unknown lines.
+pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let def = Config::default()
   let keys = def.keys.copy()
   let names = def.names.copy()
   let mut voice_model = def.voice_model
   let mut section = ""
+  let warnings : Array[ConfigWarning] = []
+  let mut line_no : Int32 = 0
 
   for raw_line in text.split("\n") {
-    let line = strip_inline_comment(raw_line.to_owned())
-    if line.is_empty() {
+    line_no += 1
+    let line = strip_inline_comment(raw_line)
+    guard !line.is_empty() else { continue }
+    let view = line[:]
+    if view is ['[', .. inner, ']'] {
+      section = inner.trim().to_owned()
       continue
     }
-    if line.has_prefix("[") && line.has_suffix("]") {
-      section = trimmed(line.clamped_view(start=1, end=line.length() - 1).to_owned())
+    guard view.find("=") is Some(eq_idx) else {
+      warnings.push({ line: line_no, message: "missing '=' in \{line}", })
       continue
     }
-    let eq_idx = match line.find("=") {
-      Some(i) => i
-      None => continue
-    }
-    let k = trimmed(line.clamped_view(start=0, end=eq_idx).to_owned())
-    let v_raw = trimmed(line.clamped_view(start=eq_idx + 1, end=line.length()).to_owned())
-    let val = match parse_quoted_value(v_raw) {
-      Some(s) => s
-      None => continue
+    let k = view.clamped_view(start=0, end=eq_idx).trim().to_owned()
+    let v_raw = view.clamped_view(start=eq_idx + 1).trim()
+    guard parse_quoted_value(v_raw) is Some(val) else {
+      warnings.push({
+        line: line_no,
+        message: "expected quoted string for '\{k}'",
+      })
+      continue
     }
 
-    if section == "keys" {
-      let idx = match k {
-        "note" => 0
-        "speak" => 1
-        "paste" => 2
-        _ => -1
-      }
-      if idx >= 0 {
+    match (section, k) {
+      ("keys", "note") | ("keys", "speak") | ("keys", "paste") => {
+        let idx = match k {
+          "note" => 0
+          "speak" => 1
+          _ => 2
+        }
         if trimmed(val).is_empty() {
           keys[idx] = None
         } else {
-          match parse_shortcut(val) {
-            Some(sc) => keys[idx] = Some(sc)
-            None => ()
+          try Shortcut::parse(val) catch {
+            err =>
+              warnings.push({
+                line: line_no,
+                message: "invalid shortcut '\{val}' for '\{k}': \{err}",
+              })
+          } noraise {
+            sc => keys[idx] = Some(sc)
           }
         }
       }
-    } else if section == "voice" && k == "model" {
-      let m = trimmed(val)
-      if !m.is_empty() {
-        voice_model = m
+      ("voice", "model") => {
+        let m = trimmed(val)
+        if m.is_empty() {
+          warnings.push({ line: line_no, message: "empty voice model", })
+        } else {
+          voice_model = m
+        }
       }
-    } else if section == "stacks" {
-      let idx = match k {
-        "1" => 0
-        "2" => 1
-        "3" => 2
-        "4" => 3
-        _ => -1
-      }
-      if idx >= 0 {
+      ("stacks", "1") | ("stacks", "2") | ("stacks", "3") | ("stacks", "4") => {
+        let idx = match k {
+          "1" => 0
+          "2" => 1
+          "3" => 2
+          _ => 3
+        }
         let cleaned = trimmed(val)
-        if !cleaned.is_empty() {
+        if cleaned.is_empty() {
+          warnings.push({
+            line: line_no,
+            message: "empty stack name for '\{k}'",
+          })
+        } else {
           names[idx] = cleaned
         }
       }
+      _ =>
+        warnings.push({
+          line: line_no,
+          message: "unknown key '\{k}' in section '\{section}'",
+        })
     }
   }
 
   // Deduplicate shortcuts: keep earlier action if duplicate.
-  for i = 0; i < keys.length(); i = i + 1 {
-    match keys[i] {
-      Some(sc) =>
-        for j = i + 1; j < keys.length(); j = j + 1 {
-          if keys[j] == Some(sc) {
-            keys[j] = None
-          }
-        }
-      None => ()
+  for i in 0..<keys.length() {
+    guard keys[i] is Some(sc) else { continue }
+    for j in (i + 1)..<keys.length() {
+      if keys[j] == Some(sc) {
+        keys[j] = None
+        warnings.push({
+          line: 0,
+          message: "duplicate shortcut \{sc.to_toml()} cleared on \{Action::all()[j].name()}",
+        })
+      }
     }
   }
 
-  { ..def, keys, names, voice_model }
+  ({ ..def, keys, names, voice_model, }, warnings)
 }
 
-fn unescape_string(s : String) -> String {
+///|
+fn unescape_string(s : StringView) -> String {
   let buf = StringBuilder()
   let mut escaped = false
   for ch in s {
     if escaped {
-      if ch == 'n' {
-        buf.write_char('\n')
-      } else if ch == 't' {
-        buf.write_char('\t')
-      } else if ch == '"' {
-        buf.write_char('"')
-      } else if ch == '\\' {
-        buf.write_char('\\')
-      } else {
-        buf.write_char('\\')
-        buf.write_char(ch)
+      match ch {
+        'n' => buf.write_char('\n')
+        't' => buf.write_char('\t')
+        '"' => buf.write_char('"')
+        '\\' => buf.write_char('\\')
+        _ => {
+          buf.write_char('\\')
+          buf.write_char(ch)
+        }
       }
       escaped = false
     } else if ch == '\\' {
@@ -361,28 +406,3 @@ fn unescape_string(s : String) -> String {
   }
   buf.to_string()
 }
-
-// ANSI virtual key codes (Carbon kVK_*), as parallel arrays.
-pub let key_names : Array[String] = [
-  "a", "s", "d", "f", "h", "g", "z", "x", "c", "v", "b", "q", "w", "e", "r", "y", "t",
-  "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8", "0", "]", "o", "u", "[", "i", "p",
-  "return", "l", "j", "'", "k", ";", "\\", ",", "/", "n", "m", ".", "tab", "space", "`", "delete", "escape",
-  "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-  "left", "right", "down", "up",
-]
-
-pub let key_codes : Array[Int] = [
-  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17,
-  18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-  36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53,
-  122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
-  123, 124, 125, 126,
-]
-
-let key_labels : Array[String] = [
-  "A", "S", "D", "F", "H", "G", "Z", "X", "C", "V", "B", "Q", "W", "E", "R", "Y", "T",
-  "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8", "0", "]", "O", "U", "[", "I", "P",
-  "↩", "L", "J", "'", "K", ";", "\\", ",", "/", "N", "M", ".", "⇥", "Space", "`", "⌫", "⎋",
-  "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
-  "←", "→", "↓", "↑",
-]

@@ -1,5 +1,5 @@
 ///|
-/// Pure MoonBit AppKit note editor (`NSScrollView` + `NSTextView` + placeholder)
+/// AppKit note editor (`NSScrollView` + `NSTextView` + placeholder)
 /// mounted as `UiNativeReconciler` custom view `"note-editor"`.
 
 ///|
@@ -28,7 +28,6 @@ fn ink_primary_color() -> @AppKit.NSColor {
 fn make_typing_attrs(
   size : Double,
 ) -> (@AppKit.NSFont, @Foundation.NSDictionary) {
-  // Graphite: SF Pro 15/22 in primary ink #F2F2F0.
   let font = @AppKit.NSFont::system_font_of_size(size)
   let para = @AppKit.NSMutableParagraphStyle::new()
   let line_h = (size * 22.0 / 15.0).round()
@@ -62,11 +61,7 @@ fn make_typing_attrs(
 pub fn NoteEditor::attach(
   container : @AppKit.NSView,
   card_win : @AppKit.NSWindow,
-  on_edit~ : (String) -> Unit,
-  on_commit~ : () -> Unit,
-  on_cancel~ : () -> Unit,
-  on_select_stack~ : (Int32) -> Unit = fn(_) { () },
-  on_toggle_drawer~ : () -> Unit = fn() { () },
+  emit~ : (@ui.Out) -> Unit,
 ) -> NoteEditor {
   let bounds = container.bounds()
   let w = if bounds.size.width > 0.0 { bounds.size.width } else { 428.0 }
@@ -92,12 +87,9 @@ pub fn NoteEditor::attach(
   text_view.set_draws_background(false)
   text_view.set_insertion_point_color(ink_primary_color())
   text_view.set_text_container_inset(@CoreFoundation.CGSize::new(0.0, 0.0))
-  match text_view.text_container() {
-    Some(tc) => {
-      tc.set_line_fragment_padding(0.0)
-      tc.set_width_tracks_text_view(true)
-    }
-    None => ()
+  if text_view.text_container() is Some(tc) {
+    tc.set_line_fragment_padding(0.0)
+    tc.set_width_tracks_text_view(true)
   }
   text_view.as_nstext().set_vertically_resizable(true)
   text_view
@@ -116,7 +108,6 @@ pub fn NoteEditor::attach(
 
   let placeholder = @AppKit.NSTextField::label("Add a note…")
   placeholder.as_nscontrol().set_font(Some(init_font))
-  // Tertiary ink #8E8E8A
   placeholder.set_text_color(
     Some(
       @AppKit.NSColor::color_with_srgb_red(
@@ -127,9 +118,6 @@ pub fn NoteEditor::attach(
       ),
     ),
   )
-  // Ghost text lives inside the (flipped) text view, on the first line where
-  // the caret sits. -2 cancels NSTextField's own cell padding so the ghost
-  // text lines up with typed text (the text view has zero insets).
   placeholder
   .as_nsview()
   .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, 22.0))
@@ -151,7 +139,7 @@ pub fn NoteEditor::attach(
         placeholder.as_nsview().set_hidden(!cur.is_empty())
         if !suppress_change.val &&
           !text_view.as_nstextinputclient().has_marked_text() {
-          on_edit(cur)
+          emit(@ui.Core(@core.Edit(cur)))
         }
       },
     ),
@@ -164,65 +152,61 @@ pub fn NoteEditor::attach(
         Some(w) => w.as_object() == card_win.as_object()
         None => false
       }
-      if !from_card && !card_win.is_key_window() {
-        Some(ev)
-      } else {
-        let code = ev.key_code().to_int()
-        let flags = ev.modifier_flags() &
-          @AppKit.NSEventModifierFlags::device_independent_flags_mask()
-        let cmd = @AppKit.NSEventModifierFlags::command()
-        let shift = @AppKit.NSEventModifierFlags::shift()
-        let is_editor_focused = match card_win.first_responder() {
-          Some(fr) => fr.as_object() == text_view.as_object()
-          None => false
+      guard from_card || card_win.is_key_window() else { return Some(ev) }
+      let code : Int32 = ev.key_code().to_int()
+      let flags = ev.modifier_flags() &
+        @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+      let cmd = @AppKit.NSEventModifierFlags::command()
+      let shift = @AppKit.NSEventModifierFlags::shift()
+      let any_mod = cmd |
+        shift |
+        @AppKit.NSEventModifierFlags::option() |
+        @AppKit.NSEventModifierFlags::control()
+      let is_editor_focused = match card_win.first_responder() {
+        Some(fr) => fr.as_object() == text_view.as_object()
+        None => false
+      }
+      if code == @sys.key_escape {
+        emit(@ui.Core(@core.Cancel))
+        None
+      } else if flags == cmd &&
+        (
+          code == @sys.key_1 ||
+          code == @sys.key_2 ||
+          code == @sys.key_3 ||
+          code == @sys.key_4
+        ) {
+        let idx : Int32 = match code {
+          c if c == @sys.key_1 => 0
+          c if c == @sys.key_2 => 1
+          c if c == @sys.key_3 => 2
+          _ => 3
         }
-        if code == 53 {
-          on_cancel()
-          None
-        } else if flags == cmd &&
-          (code == 18 || code == 19 || code == 20 || code == 21) {
-          let idx = match code {
-            18 => 0
-            19 => 1
-            20 => 2
-            _ => 3
-          }
-          on_select_stack(idx)
-          None
-        } else if (code == 36 || code == 76) && is_editor_focused {
-          if flags == shift {
-            Some(ev)
-          } else if flags == cmd ||
-            (flags &
-            (
-              cmd |
-              shift |
-              @AppKit.NSEventModifierFlags::option() |
-              @AppKit.NSEventModifierFlags::control()
-            )).is_empty() {
-            on_commit()
-            None
-          } else {
-            Some(ev)
-          }
-        } else if code == 126 && flags == cmd {
-          on_toggle_drawer()
-          None
-        } else if code == 126 &&
-          is_editor_focused &&
-          text_view.as_nstext().string().is_empty() &&
-          (flags &
-          (
-            cmd |
-            shift |
-            @AppKit.NSEventModifierFlags::option() |
-            @AppKit.NSEventModifierFlags::control()
-          )).is_empty() {
-          on_toggle_drawer()
+        if @core.StackId::from_int(idx) is Some(id) {
+          emit(@ui.Core(@core.Select(id)))
+        }
+        None
+      } else if (code == @sys.key_return || code == @sys.key_kp_enter) &&
+        is_editor_focused {
+        if flags == shift {
+          Some(ev)
+        } else if flags == cmd || (flags & any_mod).is_empty() {
+          emit(@ui.Core(@core.Commit))
           None
         } else {
           Some(ev)
         }
+      } else if code == @sys.key_up && flags == cmd {
+        emit(@ui.Core(@core.ToggleDrawer))
+        None
+      } else if code == @sys.key_up &&
+        is_editor_focused &&
+        text_view.as_nstext().string().is_empty() &&
+        (flags & any_mod).is_empty() {
+        emit(@ui.Core(@core.ToggleDrawer))
+        None
+      } else {
+        Some(ev)
       }
     },
   )
@@ -287,12 +271,10 @@ pub fn NoteEditor::set_font_size(self : NoteEditor, size : Double) -> Unit {
   self.text_view.as_nstext().set_font(Some(font))
   self.text_view.set_typing_attributes(attrs)
   let len = self.text_view.as_nstext().string().length().to_uint64()
-  match self.text_view.text_storage() {
-    Some(ts) =>
-      ts
-      .as_nsmutableattributedstring()
-      .set_attributes(Some(attrs), range=@Foundation.NSRange::new(0UL, len))
-    None => ()
+  if self.text_view.text_storage() is Some(ts) {
+    ts
+    .as_nsmutableattributedstring()
+    .set_attributes(Some(attrs), range=@Foundation.NSRange::new(0UL, len))
   }
   self.placeholder.as_nscontrol().set_font(Some(font))
   self.layout_fill()
@@ -310,12 +292,9 @@ pub fn NoteEditor::focus(self : NoteEditor, win : @AppKit.NSWindow) -> Unit {
 
 ///|
 pub fn NoteEditor::destroy(self : NoteEditor) -> Unit {
-  match self.key_monitor {
-    Some(mon) => {
-      @AppKit.NSEvent::remove_monitor(mon)
-      self.key_monitor = None
-    }
-    None => ()
+  if self.key_monitor is Some(mon) {
+    @AppKit.NSEvent::remove_monitor(mon)
+    self.key_monitor = None
   }
   for sub in self.subs {
     sub.cancel()

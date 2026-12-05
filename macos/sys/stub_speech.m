@@ -1,336 +1,20 @@
-/* Focused native OS/audio/ASR C stub (non-ARC) for Carbon hotkeys, AX selection, CGEvent keystrokes, fonts, and Qwen3-ASR. */
+/* Qwen3-ASR dlopen worker and AVAudioEngine 16 kHz mono capture (non-ARC). */
+
+#include "sp_bridge.h"
 
 #include <moonbit.h>
 #import <AVFoundation/AVFoundation.h>
-#import <ApplicationServices/ApplicationServices.h>
 #import <AudioToolbox/AudioToolbox.h>
-#import <Carbon/Carbon.h>
 #import <CoreAudio/CoreAudio.h>
-#import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdatomic.h>
-#include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-extern void *objc2_cstr_to_bytes(const char *utf8);
-extern int32_t objc2_gil_release(void);
-extern void objc2_gil_restore(int32_t token);
-
-/* -------------------------------------------------------------------------- */
-/* Thread-safe MPSC event queue -> main-thread NSNotification wakeup          */
-/* -------------------------------------------------------------------------- */
-
-enum {
-  SP_EVT_NONE = 0,
-  SP_EVT_HOTKEY = 1,
-  SP_EVT_KEY_PROBLEM = 2,
-  SP_EVT_VOICE_STATE = 3,
-  SP_EVT_SPEECH_FINAL = 4,
-};
-
-typedef struct {
-  int32_t kind;
-  int32_t arg1;
-  int32_t arg2;
-  char *text;
-} sp_evt_t;
-
-#define SP_EVT_CAP 1024
-static sp_evt_t sp_evt_ring[SP_EVT_CAP];
-static int sp_evt_head = 0;
-static int sp_evt_tail = 0;
-static pthread_mutex_t sp_evt_mu = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic int32_t sp_wake_pending = 0;
-static sp_evt_t sp_cur_evt = {0, 0, 0, NULL};
-
-static void sp_evt_push(int32_t kind, int32_t arg1, int32_t arg2, const char *text) {
-  pthread_mutex_lock(&sp_evt_mu);
-  int next = (sp_evt_tail + 1) % SP_EVT_CAP;
-  if (next != sp_evt_head) {
-    sp_evt_ring[sp_evt_tail].kind = kind;
-    sp_evt_ring[sp_evt_tail].arg1 = arg1;
-    sp_evt_ring[sp_evt_tail].arg2 = arg2;
-    if (sp_evt_ring[sp_evt_tail].text != NULL) {
-      free(sp_evt_ring[sp_evt_tail].text);
-      sp_evt_ring[sp_evt_tail].text = NULL;
-    }
-    if (text != NULL) {
-      sp_evt_ring[sp_evt_tail].text = strdup(text);
-    }
-    sp_evt_tail = next;
-  }
-  pthread_mutex_unlock(&sp_evt_mu);
-
-  int32_t expected = 0;
-  if (atomic_compare_exchange_strong(&sp_wake_pending, &expected, 1)) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      @autoreleasepool {
-        atomic_store(&sp_wake_pending, 0);
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:@"SendpointBridgeEventsReady"
-                          object:nil];
-      }
-    });
-  }
-}
-
-int32_t mbt_sp_pop_event(void) {
-  pthread_mutex_lock(&sp_evt_mu);
-  if (sp_cur_evt.text != NULL) {
-    free(sp_cur_evt.text);
-    sp_cur_evt.text = NULL;
-  }
-  if (sp_evt_head == sp_evt_tail) {
-    sp_cur_evt.kind = 0;
-    sp_cur_evt.arg1 = 0;
-    sp_cur_evt.arg2 = 0;
-    pthread_mutex_unlock(&sp_evt_mu);
-    return 0;
-  }
-  sp_cur_evt = sp_evt_ring[sp_evt_head];
-  sp_evt_ring[sp_evt_head].kind = 0;
-  sp_evt_ring[sp_evt_head].text = NULL;
-  sp_evt_head = (sp_evt_head + 1) % SP_EVT_CAP;
-  pthread_mutex_unlock(&sp_evt_mu);
-  return sp_cur_evt.kind;
-}
-
-int32_t mbt_sp_event_arg1(void) { return sp_cur_evt.arg1; }
-int32_t mbt_sp_event_arg2(void) { return sp_cur_evt.arg2; }
-void *mbt_sp_event_text(void) {
-  return objc2_cstr_to_bytes(sp_cur_evt.text ? sp_cur_evt.text : "");
-}
-
-/* -------------------------------------------------------------------------- */
-/* Bundled Fonts                                                              */
-/* -------------------------------------------------------------------------- */
-
-static void sp_register_fonts_dir(NSURL *dirURL) {
-  if (dirURL == nil) return;
-  NSArray *contents = [[NSFileManager defaultManager]
-      contentsOfDirectoryAtURL:dirURL
-    includingPropertiesForKeys:nil
-                       options:0
-                         error:nil];
-  for (NSURL *fileURL in contents) {
-    NSString *ext = [[fileURL pathExtension] lowercaseString];
-    if ([ext isEqualToString:@"ttf"] || [ext isEqualToString:@"otf"]) {
-      CTFontManagerRegisterFontsForURL((CFURLRef)fileURL, kCTFontManagerScopeProcess, NULL);
-    }
-  }
-}
-
-__attribute__((constructor)) static void sp_register_fonts(void) {
-  @autoreleasepool {
-    NSURL *resURL = [[NSBundle mainBundle] resourceURL];
-    if (resURL != nil) {
-      sp_register_fonts_dir([resURL URLByAppendingPathComponent:@"Fonts"]);
-    }
-    sp_register_fonts_dir([NSURL fileURLWithPath:@"./Resources/Fonts"]);
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Accessibility Selection & CGEvent Keystrokes                               */
-/* -------------------------------------------------------------------------- */
-
-int32_t mbt_sp_ax_trusted(int32_t prompt) {
-  int32_t tok = objc2_gil_release();
-  Boolean trusted = false;
-  @autoreleasepool {
-    NSDictionary *opts = @{ (id)kAXTrustedCheckOptionPrompt : @(prompt != 0) };
-    trusted = AXIsProcessTrustedWithOptions((CFDictionaryRef)opts);
-  }
-  objc2_gil_restore(tok);
-  return trusted ? 1 : 0;
-}
-
-void *mbt_sp_selection_read_tagged(void) {
-  if (!AXIsProcessTrusted()) {
-    return objc2_cstr_to_bytes("0");
-  }
-  int32_t tok = objc2_gil_release();
-  void *result_bytes = NULL;
-  @autoreleasepool {
-    AXUIElementRef sys = AXUIElementCreateSystemWide();
-    AXUIElementSetMessagingTimeout(sys, 0.1f);
-    CFTypeRef focusedRef = NULL;
-    AXError err = AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute, &focusedRef);
-    CFRelease(sys);
-    if (err == kAXErrorSuccess && focusedRef != NULL) {
-      AXUIElementRef focused = (AXUIElementRef)focusedRef;
-      AXUIElementSetMessagingTimeout(focused, 0.1f);
-      CFTypeRef selRef = NULL;
-      if (AXUIElementCopyAttributeValue(focused, kAXSelectedTextAttribute, &selRef) == kAXErrorSuccess &&
-          selRef != NULL && CFGetTypeID(selRef) == CFStringGetTypeID()) {
-        NSString *selStr = (NSString *)selRef;
-        if ([selStr length] > 0) {
-          const char *utf8 = [selStr UTF8String];
-          if (utf8 != NULL) {
-            size_t len = strlen(utf8);
-            char *buf = (char *)malloc(len + 2);
-            if (buf != NULL) {
-              buf[0] = '1';
-              memcpy(buf + 1, utf8, len + 1);
-              objc2_gil_restore(tok);
-              result_bytes = objc2_cstr_to_bytes(buf);
-              free(buf);
-              CFRelease(selRef);
-              CFRelease(focusedRef);
-              return result_bytes;
-            }
-          }
-        } else {
-          CFTypeRef countRef = NULL;
-          CFTypeRef rangeRef = NULL;
-          int64_t count = 0;
-          if (AXUIElementCopyAttributeValue(focused, kAXNumberOfCharactersAttribute, &countRef) == kAXErrorSuccess &&
-              countRef != NULL && CFGetTypeID(countRef) == CFNumberGetTypeID()) {
-            CFNumberGetValue((CFNumberRef)countRef, kCFNumberSInt64Type, &count);
-          }
-          if (countRef != NULL) CFRelease(countRef);
-          if (count > 0 &&
-              AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute, &rangeRef) == kAXErrorSuccess &&
-              rangeRef != NULL) {
-            CFRange r = CFRangeMake(0, 0);
-            if (AXValueGetValue((AXValueRef)rangeRef, kAXValueTypeCFRange, &r) && r.length == 0) {
-              CFRelease(rangeRef);
-              CFRelease(selRef);
-              CFRelease(focusedRef);
-              objc2_gil_restore(tok);
-              return objc2_cstr_to_bytes("1");
-            }
-          }
-          if (rangeRef != NULL) CFRelease(rangeRef);
-        }
-      }
-      if (selRef != NULL) CFRelease(selRef);
-      CFRelease(focusedRef);
-    }
-  }
-  objc2_gil_restore(tok);
-  return objc2_cstr_to_bytes("0");
-}
-
-int32_t mbt_sp_held_modifiers(void) {
-  CGEventFlags flags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
-  CGEventFlags held = flags & (kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift);
-  return held != 0 ? 1 : 0;
-}
-
-void mbt_sp_post_command_key(int32_t keycode) {
-  int32_t tok = objc2_gil_release();
-  CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
-  for (int i = 0; i < 2; i++) {
-    CGEventRef ev = CGEventCreateKeyboardEvent(src, (CGKeyCode)keycode, i == 0);
-    if (ev != NULL) {
-      CGEventSetFlags(ev, kCGEventFlagMaskCommand);
-      CGEventPost(kCGAnnotatedSessionEventTap, ev);
-      CFRelease(ev);
-    }
-  }
-  if (src != NULL) CFRelease(src);
-  objc2_gil_restore(tok);
-}
-
-/* -------------------------------------------------------------------------- */
-/* Carbon Global Hotkeys (Press + Release)                                    */
-/* -------------------------------------------------------------------------- */
-
-static const OSType SP_HOTKEY_SIG = 0x53445054u; /* 'SDPT' */
-static EventHandlerRef s_hk_handler = NULL;
-static EventHotKeyRef s_hk_refs[16];
-static int s_hk_ref_count = 0;
-static int32_t s_bind_codes[16];
-static int32_t s_bind_mods[16];
-static char *s_bind_names[16];
-
-static OSStatus sp_hotkey_cb(EventHandlerCallRef next, EventRef event, void *user) {
-  (void)next;
-  (void)user;
-  EventHotKeyID hk_id = {0, 0};
-  if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID,
-                        NULL, sizeof(hk_id), NULL, &hk_id) != noErr) {
-    return eventNotHandledErr;
-  }
-  if (hk_id.signature != SP_HOTKEY_SIG || hk_id.id == 0) {
-    return eventNotHandledErr;
-  }
-  int32_t action = (int32_t)(hk_id.id - 1);
-  bool down = GetEventKind(event) == kEventHotKeyPressed;
-  sp_evt_push(SP_EVT_HOTKEY, action, down ? 1 : 0, NULL);
-  return noErr;
-}
-
-void mbt_sp_keys_install(void) {
-  if (s_hk_handler != NULL) return;
-  EventTypeSpec specs[2] = {
-    {kEventClassKeyboard, kEventHotKeyPressed},
-    {kEventClassKeyboard, kEventHotKeyReleased},
-  };
-  int32_t tok = objc2_gil_release();
-  InstallEventHandler(GetApplicationEventTarget(), sp_hotkey_cb, 2, specs, NULL, &s_hk_handler);
-  objc2_gil_restore(tok);
-}
-
-void mbt_sp_keys_bind_begin(void) {
-  for (int i = 0; i < 16; i++) {
-    s_bind_codes[i] = -1;
-    s_bind_mods[i] = 0;
-    if (s_bind_names[i] != NULL) {
-      free(s_bind_names[i]);
-      s_bind_names[i] = NULL;
-    }
-  }
-}
-
-void mbt_sp_keys_bind_set(int32_t idx, int32_t code, int32_t mods, const char *name_utf8) {
-  if (idx < 0 || idx >= 16) return;
-  s_bind_codes[idx] = code;
-  s_bind_mods[idx] = mods;
-  if (s_bind_names[idx] != NULL) free(s_bind_names[idx]);
-  s_bind_names[idx] = strdup(name_utf8 ? name_utf8 : "");
-}
-
-void mbt_sp_keys_bind_commit(int32_t count) {
-  int32_t tok = objc2_gil_release();
-  for (int i = 0; i < s_hk_ref_count; i++) {
-    if (s_hk_refs[i] != NULL) UnregisterEventHotKey(s_hk_refs[i]);
-    s_hk_refs[i] = NULL;
-  }
-  s_hk_ref_count = 0;
-
-  int n = count < 16 ? count : 16;
-  EventTargetRef target = GetApplicationEventTarget();
-  for (int i = 0; i < n; i++) {
-    if (s_bind_codes[i] < 0) continue;
-    EventHotKeyRef ref = NULL;
-    EventHotKeyID hk_id = {SP_HOTKEY_SIG, (UInt32)(i + 1)};
-    OSStatus err = RegisterEventHotKey((UInt32)s_bind_codes[i], (UInt32)s_bind_mods[i],
-                                       hk_id, target, 0, &ref);
-    if (err == noErr && ref != NULL) {
-      s_hk_refs[s_hk_ref_count++] = ref;
-    } else {
-      char msg[256];
-      const char *nm = (s_bind_names[i] && s_bind_names[i][0]) ? s_bind_names[i] : "shortcut";
-      snprintf(msg, sizeof(msg), "%s shortcut is taken by another app", nm);
-      sp_evt_push(SP_EVT_KEY_PROBLEM, 0, 0, msg);
-    }
-  }
-  objc2_gil_restore(tok);
-}
-
-/* -------------------------------------------------------------------------- */
-/* Qwen3-ASR Engine + AVAudioEngine 16 kHz Mono Capture                       */
-/* -------------------------------------------------------------------------- */
 
 static void *s_asr_handle = NULL;
 static int32_t (*fn_asr_version)(void) = NULL;
@@ -363,13 +47,16 @@ static int sp_ensure_asr_loaded(void) {
       snprintf(buf, sizeof(buf), "%s/../Frameworks/libsendpoint_asr.dylib", exe_dir);
       if (sp_file_exists(buf)) cand = buf;
     }
-    if ((cand == NULL || cand[0] == '\0') && sp_file_exists("./dist/Sendpoint.app/Contents/Frameworks/libsendpoint_asr.dylib")) {
+    if ((cand == NULL || cand[0] == '\0') &&
+        sp_file_exists("./dist/Sendpoint.app/Contents/Frameworks/libsendpoint_asr.dylib")) {
       cand = "./dist/Sendpoint.app/Contents/Frameworks/libsendpoint_asr.dylib";
     }
-    if ((cand == NULL || cand[0] == '\0') && sp_file_exists("./asr/target/release/libsendpoint_asr.dylib")) {
+    if ((cand == NULL || cand[0] == '\0') &&
+        sp_file_exists("./asr/target/release/libsendpoint_asr.dylib")) {
       cand = "./asr/target/release/libsendpoint_asr.dylib";
     }
-    if ((cand == NULL || cand[0] == '\0') && sp_file_exists("./asr/target/debug/libsendpoint_asr.dylib")) {
+    if ((cand == NULL || cand[0] == '\0') &&
+        sp_file_exists("./asr/target/debug/libsendpoint_asr.dylib")) {
       cand = "./asr/target/debug/libsendpoint_asr.dylib";
     }
   }
@@ -711,6 +398,3 @@ void mbt_sp_speech_cancel(void) {
   }
   objc2_gil_restore(tok);
 }
-
-void mbt_sp_exit(int32_t code) { exit(code); }
-void mbt_sp_eprintln(const char *msg) { fprintf(stderr, "%s\n", msg ? msg : ""); }

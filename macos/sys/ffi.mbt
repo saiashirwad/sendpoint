@@ -1,48 +1,85 @@
 ///|
+/// Low-level FFI wrappers around the native macOS C/ObjC stub.
+
+///|
 pub(all) enum NativeEvent {
-  Hotkey(action~ : Int, down~ : Bool)
+  Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
-  VoiceState(state~ : Int, pct~ : Int, msg~ : String)
-  SpeechFinal(take~ : Int, text~ : String)
+  VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
+  SpeechFinal(take~ : Int32, text~ : String)
 }
 
 ///|
 fn cstr_bytes(s : String) -> Bytes {
-  @utf8.encode(s + "\u{00}")
+  @utf8.encode("\{s}\u{00}")
 }
 
-extern "C" fn cc_sp_asr_check() -> Int = "mbt_sp_asr_check"
-extern "C" fn cc_sp_pop_event() -> Int = "mbt_sp_pop_event"
-extern "C" fn cc_sp_event_arg1() -> Int = "mbt_sp_event_arg1"
-extern "C" fn cc_sp_event_arg2() -> Int = "mbt_sp_event_arg2"
+///|
+extern "C" fn cc_sp_asr_check() -> Int32 = "mbt_sp_asr_check"
+
+///|
+extern "C" fn cc_sp_pop_event() -> Int32 = "mbt_sp_pop_event"
+
+///|
+extern "C" fn cc_sp_event_arg1() -> Int32 = "mbt_sp_event_arg1"
+
+///|
+extern "C" fn cc_sp_event_arg2() -> Int32 = "mbt_sp_event_arg2"
+
+///|
 extern "C" fn cc_sp_event_text() -> Bytes = "mbt_sp_event_text"
 
-extern "C" fn cc_sp_ax_trusted(prompt : Int) -> Int = "mbt_sp_ax_trusted"
-extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
-extern "C" fn cc_sp_held_modifiers() -> Int = "mbt_sp_held_modifiers"
-extern "C" fn cc_sp_post_command_key(keycode : Int) -> Unit = "mbt_sp_post_command_key"
+///|
+extern "C" fn cc_sp_ax_trusted(prompt : Int32) -> Int32 = "mbt_sp_ax_trusted"
 
+///|
+extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
+
+///|
+extern "C" fn cc_sp_held_modifiers() -> Int32 = "mbt_sp_held_modifiers"
+
+///|
+extern "C" fn cc_sp_post_command_key(keycode : Int32) -> Unit = "mbt_sp_post_command_key"
+
+///|
 extern "C" fn cc_sp_keys_install() -> Unit = "mbt_sp_keys_install"
+
+///|
 extern "C" fn cc_sp_keys_bind_begin() -> Unit = "mbt_sp_keys_bind_begin"
 
+///|
 #borrow(name)
-extern "C" fn cc_sp_keys_bind_set(idx : Int, code : Int, mods : Int, name : Bytes) -> Unit = "mbt_sp_keys_bind_set"
+extern "C" fn cc_sp_keys_bind_set(
+  idx : Int32,
+  code : Int32,
+  mods : Int32,
+  name : Bytes,
+) -> Unit = "mbt_sp_keys_bind_set"
 
-extern "C" fn cc_sp_keys_bind_commit(count : Int) -> Unit = "mbt_sp_keys_bind_commit"
+///|
+extern "C" fn cc_sp_keys_bind_commit(count : Int32) -> Unit = "mbt_sp_keys_bind_commit"
 
+///|
 #borrow(repo)
 extern "C" fn cc_sp_speech_load_model(repo : Bytes) -> Unit = "mbt_sp_speech_load_model"
 
-extern "C" fn cc_sp_speech_start(take : Int) -> Unit = "mbt_sp_speech_start"
+///|
+extern "C" fn cc_sp_speech_start(take : Int32) -> Unit = "mbt_sp_speech_start"
 
+///|
 #borrow(quote)
-extern "C" fn cc_sp_speech_stop(take : Int, quote : Bytes) -> Unit = "mbt_sp_speech_stop"
+extern "C" fn cc_sp_speech_stop(take : Int32, quote : Bytes) -> Unit = "mbt_sp_speech_stop"
 
+///|
 extern "C" fn cc_sp_speech_cancel() -> Unit = "mbt_sp_speech_cancel"
+
+///|
 extern "C" fn cc_sp_speech_level() -> Double = "mbt_sp_speech_level"
 
-extern "C" fn cc_sp_exit(code : Int) -> Unit = "mbt_sp_exit"
+///|
+extern "C" fn cc_sp_exit(code : Int32) -> Unit = "mbt_sp_exit"
 
+///|
 #borrow(msg)
 extern "C" fn cc_sp_eprintln(msg : Bytes) -> Unit = "mbt_sp_eprintln"
 
@@ -56,9 +93,7 @@ pub fn sp_drain_events() -> Array[NativeEvent] {
   let events : Array[NativeEvent] = []
   while true {
     let kind = cc_sp_pop_event()
-    if kind == 0 {
-      break
-    }
+    guard kind != 0 else { break }
     let arg1 = cc_sp_event_arg1()
     let arg2 = cc_sp_event_arg2()
     match kind {
@@ -102,7 +137,7 @@ pub fn sp_held_modifiers() -> Bool {
 }
 
 ///|
-pub fn sp_post_command_key(keycode : Int) -> Unit {
+pub fn sp_post_command_key(keycode : Int32) -> Unit {
   cc_sp_post_command_key(keycode)
 }
 
@@ -115,11 +150,11 @@ pub fn sp_keys_install() -> Unit {
 pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
   cc_sp_keys_bind_begin()
   let actions = @core.Action::all()
-  for i = 0; i < actions.length(); i = i + 1 {
+  for i in 0..<actions.length() {
     let name_bytes = cstr_bytes(actions[i].name())
     if i < keys.length() {
       match keys[i] {
-        Some(sc) => cc_sp_keys_bind_set(i, sc.code, sc.mods, name_bytes)
+        Some(sc) => cc_sp_keys_bind_set(i, sc.code, sc.mods.bits(), name_bytes)
         None => cc_sp_keys_bind_set(i, -1, 0, name_bytes)
       }
     } else {
@@ -135,12 +170,12 @@ pub fn sp_speech_load_model(repo : String) -> Unit {
 }
 
 ///|
-pub fn sp_speech_start(take : Int) -> Unit {
+pub fn sp_speech_start(take : Int32) -> Unit {
   cc_sp_speech_start(take)
 }
 
 ///|
-pub fn sp_speech_stop(take : Int, quote : String) -> Unit {
+pub fn sp_speech_stop(take : Int32, quote : String) -> Unit {
   cc_sp_speech_stop(take, cstr_bytes(quote))
 }
 
@@ -155,7 +190,7 @@ pub fn sp_speech_level() -> Double {
 }
 
 ///|
-pub fn sp_exit(code : Int) -> Unit {
+pub fn sp_exit(code : Int32) -> Unit {
   cc_sp_exit(code)
 }
 
