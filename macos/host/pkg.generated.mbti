@@ -31,6 +31,8 @@ pub fn open_accessibility_settings() -> Unit
 
 pub fn open_in_editor(String) -> Unit
 
+pub fn open_microphone_settings() -> Unit
+
 pub fn paste_text_with_restore(String, Timers) -> Unit
 
 pub fn read_text_file(String) -> String?
@@ -61,7 +63,7 @@ pub struct AppController[H] {
   host : H
 }
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
-pub fn[H : Host] AppController::load_config_once(Self[H]) -> Unit
+pub fn[H : Host] AppController::load_config_once(Self[H]) -> Bool
 pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
 pub fn[H : Host] AppController::on_key(Self[H], Int32, Bool, () -> String?, () -> Unit, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit

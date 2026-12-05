@@ -66,9 +66,8 @@ fn main {
   )
 
   @sys.sp_keys_install()
-  ctrl.load_config_once()
+  let is_first_run = ctrl.load_config_once()
   @sys.sp_keys_bind(ctrl.world.config.keys)
-  @sys.sp_speech_load_model(ctrl.world.config.voice_model)
 
   ignore(
     timers.every(1.0, fn(_t) {
@@ -77,8 +76,11 @@ fn main {
     }),
   )
 
-  ignore(@sys.sp_ax_trusted(true))
-  ctrl.render()
+  if is_first_run {
+    ctrl.send(@core.Capture(selection=""))
+  } else {
+    ctrl.render()
+  }
   app.run()
   ignore(subs)
 }

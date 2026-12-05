@@ -304,7 +304,7 @@ fn card_height_for_world(world : @core.World) -> Double {
     return pad + drawer_h + gap + (1.0 + 10.0 + line_h) + gap + footer
   }
   let (quote_row, body) = match world.mode {
-    Recording(d, ..) | Transcribing(d, ..) =>
+    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
       (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
     Drafting(d, ..) => {
       let row = if !d.quote.is_empty() {
@@ -484,8 +484,16 @@ pub fn Panels::new(
         return None
       }
 
-      // 3. Space during VoicePreview / ⌘Z during PasteToast
+      // 3. Space during VoicePreview / Return during VoiceSetup / ⌘Z during PasteToast
       match current_mode.val {
+        VoiceSetup(_, ..) =>
+          if code == @sys.key_return && flags.is_empty() {
+            emit(@ui.Core(@core.EditVoiceSetup))
+            return None
+          } else if code == @sys.key_escape {
+            emit(@ui.Core(@core.Cancel))
+            return None
+          }
         VoicePreview(_, ..) =>
           if code == @sys.key_space && flags.is_empty() {
             emit(@ui.Core(@core.EditVoicePreview))

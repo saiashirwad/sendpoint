@@ -135,7 +135,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     #|[stacks]
     #|1 = "Smoke stack"
     #|[voice]
-    #|model = "Qwen/Qwen3-ASR-1.7B"
+    #|model = "parakeet-unified-en-0.6b-int8"
     #|
   @host.write_text_atomic(config_path, initial_config) catch {
     err => smoke_require(false, root, "initial config write: \{err}")
@@ -154,7 +154,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
 
   // 2. Startup config load
-  ctrl.load_config_once()
+  ignore(ctrl.load_config_once())
   smoke_require(
     mock.bound && ctrl.world.stack(sid(0)).name == "Smoke stack",
     root,
@@ -286,14 +286,14 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ) catch {
     _ => None
   }
-  ctrl.send(@core.SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
+  ctrl.send(@core.SetVoiceModel("qwen3-asr-0.6b-int8"))
   ctrl.send(@core.SetShortcut(@core.Note, expected_note_opt))
   let (saved_cfg, _) = @core.parse_config(
     @host.read_text_file(config_path).unwrap_or(""),
   )
   smoke_require(
-    mock.reloaded_models == ["Qwen/Qwen3-ASR-0.6B"] &&
-    saved_cfg.voice_model == "Qwen/Qwen3-ASR-0.6B" &&
+    mock.reloaded_models == ["qwen3-asr-0.6b-int8"] &&
+    saved_cfg.voice_model == "qwen3-asr-0.6b-int8" &&
     saved_cfg.keys[0] == expected_note_opt,
     root,
     "native settings saved to config.toml",

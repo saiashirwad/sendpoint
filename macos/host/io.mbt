@@ -169,3 +169,13 @@ pub fn open_accessibility_settings() -> Unit {
     ignore(@AppKit.NSWorkspace::shared_workspace().open_url(url))
   }
 }
+
+///|
+pub fn open_microphone_settings() -> Unit {
+  if @Foundation.NSURL::url_with_string(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    )
+    is Some(url) {
+    ignore(@AppKit.NSWorkspace::shared_workspace().open_url(url))
+  }
+}
