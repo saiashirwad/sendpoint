@@ -16,6 +16,7 @@
 #include <moonbit.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <math.h>
@@ -625,6 +626,62 @@ static uint64_t s_session_seq = 0;
 
 @end
 
+/* Live mic level (0..1 for -55..-10 dBFS), from stub_speech.m. */
+extern double mbt_sp_speech_level(void);
+
+/* Clear margin around the HUD pill that its aurora glow fades into. */
+static const CGFloat kHudGlowMargin = 56.0;
+
+/* Gated, boosted speech amplitude (0 in silence) — mirrors core/motion.mbt
+ * gate_level + speech_amp so the HUD glow matches the recording capsule. */
+static double sp_hud_voice_amp(double level) {
+  const double floor_ = 0.2;
+  if (level <= floor_) return 0.0;
+  double g = (level - floor_) / (1.0 - floor_);
+  double a = pow(g, 0.6) * 1.15;
+  return a > 1.0 ? 1.0 : a;
+}
+
+/* Aurora glow behind the HUD pill: a flowing ember/amber/mint/teal gradient
+ * masked by the pill, whose soft shadow is the visible glow. */
+static CAGradientLayer *sp_hud_make_glow(CGRect bounds, CGRect pill,
+                                         CAShapeLayer **out_mask) {
+  CAGradientLayer *g = [CAGradientLayer layer];
+  g.frame = bounds;
+  g.colors = @[
+    (id)[NSColor colorWithSRGBRed:1.0 green:0.416 blue:0.239 alpha:1].CGColor,
+    (id)[NSColor colorWithSRGBRed:1.0 green:0.71 blue:0.278 alpha:1].CGColor,
+    (id)[NSColor colorWithSRGBRed:0.239 green:0.863 blue:0.592 alpha:1].CGColor,
+    (id)[NSColor colorWithSRGBRed:0.169 green:0.765 blue:0.788 alpha:1].CGColor,
+    (id)[NSColor colorWithSRGBRed:1.0 green:0.416 blue:0.239 alpha:1].CGColor,
+  ];
+  g.startPoint = CGPointMake(0.0, 0.5);
+  g.endPoint = CGPointMake(1.0, 0.5);
+  g.locations = @[ @-1.0, @-0.5, @0.0, @0.5, @1.0 ];
+  CABasicAnimation *flow = [CABasicAnimation animationWithKeyPath:@"locations"];
+  flow.fromValue = @[ @-1.0, @-0.5, @0.0, @0.5, @1.0 ];
+  flow.toValue = @[ @0.0, @0.5, @1.0, @1.5, @2.0 ];
+  flow.duration = 3.5;
+  flow.repeatCount = HUGE_VALF;
+  [g addAnimation:flow forKey:@"flow"];
+  CAShapeLayer *mask = [CAShapeLayer layer];
+  mask.frame = bounds;
+  CGPathRef path = CGPathCreateWithRoundedRect(pill, pill.size.height * 0.5,
+                                               pill.size.height * 0.5, NULL);
+  mask.path = path;
+  mask.fillColor = [NSColor whiteColor].CGColor;
+  mask.shadowPath = path;
+  mask.shadowColor = [NSColor whiteColor].CGColor;
+  mask.shadowOpacity = 1.0;
+  mask.shadowOffset = CGSizeZero;
+  mask.shadowRadius = 12.0;
+  CGPathRelease(path);
+  g.mask = mask;
+  g.opacity = 0.18;
+  *out_mask = mask;
+  return g;
+}
+
 @interface SPAnnotateHudView : NSView {
 @public
   double _elapsed;
@@ -662,63 +719,43 @@ static uint64_t s_session_seq = 0;
                  title:(NSString *)title
                 active:(BOOL)active
            accentColor:(NSColor *)accent {
-  NSBezierPath *p =
-      [NSBezierPath bezierPathWithRoundedRect:rect xRadius:6.0 yRadius:6.0];
+  /* Quiet text buttons; only an active mode gets a soft fill. */
   if (active) {
-    [[NSColor colorWithSRGBRed:58.0 / 255.0 green:58.0 / 255.0 blue:60.0 / 255.0 alpha:1.0] setFill];
+    NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:rect
+                                                      xRadius:rect.size.height * 0.5
+                                                      yRadius:rect.size.height * 0.5];
+    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setFill];
     [p fill];
-    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.14] setStroke];
-  } else {
-    [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
-    [p fill];
-    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
   }
-  [p setLineWidth:1.0];
-  [p stroke];
 
   NSDictionary *attrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
         active ? [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:1.0]
-               : [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+               : [NSColor colorWithSRGBRed:190.0 / 255.0 green:190.0 / 255.0 blue:186.0 / 255.0 alpha:1.0],
   };
   NSSize sz = [title sizeWithAttributes:attrs];
-  if (active && accent != nil) {
-    CGFloat dotR = 3.0;
-    CGFloat contentW = dotR * 2.0 + 5.0 + sz.width;
-    CGFloat startX = rect.origin.x + (rect.size.width - contentW) * 0.5;
-    CGRect dot = CGRectMake(startX, rect.origin.y + (rect.size.height - dotR * 2.0) * 0.5,
-                            dotR * 2.0, dotR * 2.0);
-    [accent setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
-    [title drawAtPoint:NSMakePoint(startX + dotR * 2.0 + 5.0,
-                                   rect.origin.y + (rect.size.height - sz.height) * 0.5)
-        withAttributes:attrs];
-  } else {
-    [title drawAtPoint:NSMakePoint(rect.origin.x + (rect.size.width - sz.width) * 0.5,
-                                   rect.origin.y + (rect.size.height - sz.height) * 0.5)
-        withAttributes:attrs];
-  }
+  (void)accent;
+  [title drawAtPoint:NSMakePoint(rect.origin.x + (rect.size.width - sz.width) * 0.5,
+                                 rect.origin.y + (rect.size.height - sz.height) * 0.5)
+      withAttributes:attrs];
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
   (void)dirtyRect;
   CGRect b = self.bounds;
-  /* Unified Graphite card surface (#1C1C1E, 12px radius, 1px hairline border). */
+  /* Plain graphite capsule like the recording card (fully rounded, 1px
+   * hairline); the voice shows as the aurora glow around it, not inside. */
+  CGFloat radius = (b.size.height - 1.0) * 0.5;
   NSBezierPath *bg =
       [NSBezierPath bezierPathWithRoundedRect:CGRectInset(b, 0.5, 0.5)
-                                      xRadius:12.0
-                                      yRadius:12.0];
+                                      xRadius:radius
+                                      yRadius:radius];
   [[NSColor colorWithSRGBRed:28.0 / 255.0 green:28.0 / 255.0 blue:30.0 / 255.0 alpha:0.96] setFill];
   [bg fill];
   [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setStroke];
   [bg setLineWidth:1.0];
   [bg stroke];
-
-  /* Live recording dot (#FF5A4E, matching card Recording status dot). */
-  CGRect dot = CGRectMake(14.0, (b.size.height - 7.0) * 0.5, 7.0, 7.0);
-  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
-  [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
 
   /* Monospaced timer + frame count */
   char tbuf[16];
@@ -734,13 +771,13 @@ static uint64_t s_session_seq = 0;
         [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
   };
   NSSize ssz = [status sizeWithAttributes:statusAttrs];
-  [status drawAtPoint:NSMakePoint(27.0, (b.size.height - ssz.height) * 0.5)
+  [status drawAtPoint:NSMakePoint(20.0, (b.size.height - ssz.height) * 0.5)
        withAttributes:statusAttrs];
 
   /* Right-aligned unified Graphite controls */
   CGFloat bh = 22.0;
   CGFloat by = (b.size.height - bh) * 0.5;
-  CGFloat x = b.size.width - 12.0;
+  CGFloat x = b.size.width - 14.0;
 
   /* Quiet × close glyph matching drafting/drawer cards */
   x -= 18.0;
@@ -759,16 +796,10 @@ static uint64_t s_session_seq = 0;
   x -= 8.0 + 74.0;
   _btnDone = CGRectMake(x, by, 74.0, bh);
   CGRect cap = CGRectMake(x, by + 1.0, 36.0, 20.0);
-  NSBezierPath *cp = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.0 yRadius:5.0];
-  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
-  [cp fill];
-  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
-  [cp setLineWidth:1.0];
-  [cp stroke];
   NSDictionary *capAttrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
-        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+        [NSColor colorWithSRGBRed:142.0 / 255.0 green:142.0 / 255.0 blue:138.0 / 255.0 alpha:1.0],
   };
   NSSize csz = [@"⇧⌘S" sizeWithAttributes:capAttrs];
   [@"⇧⌘S" drawAtPoint:NSMakePoint(cap.origin.x + (cap.size.width - csz.width) * 0.5,
@@ -784,20 +815,19 @@ static uint64_t s_session_seq = 0;
                                    by + (bh - dsz.height) * 0.5)
         withAttributes:doneAttrs];
 
-  /* Freeze pill + non-modal ⌥ Draw quasimode indicator in unified Graphite token */
-  NSColor *coral = [NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0];
-  NSColor *amber = [NSColor colorWithSRGBRed:1.0 green:159.0 / 255.0 blue:10.0 / 255.0 alpha:1.0];
-  x -= 10.0 + 58.0;
-  _btnFreeze = CGRectMake(x, by, 58.0, bh);
-  [self drawPillButton:_btnFreeze title:@"Freeze" active:_freezeOn accentColor:amber];
+  /* Freeze toggle + ⌥ Draw quasimode indicator: quiet text, soft fill
+   * when active (no extra accent colours; the glow is the only colour). */
+  x -= 14.0 + 60.0;
+  _btnFreeze = CGRectMake(x, by, 60.0, bh);
+  [self drawPillButton:_btnFreeze title:@"Freeze" active:_freezeOn accentColor:nil];
 
-  x -= 6.0 + 62.0;
-  CGRect drawHint = CGRectMake(x, by, 62.0, bh);
-  [self drawPillButton:drawHint title:@"⌥ Draw" active:_drawActive accentColor:coral];
+  x -= 2.0 + 64.0;
+  CGRect drawHint = CGRectMake(x, by, 64.0, bh);
+  [self drawPillButton:drawHint title:@"⌥ Draw" active:_drawActive accentColor:nil];
 
   if (_hasStrokes) {
-    x -= 6.0 + 46.0;
-    _btnClear = CGRectMake(x, by, 46.0, bh);
+    x -= 2.0 + 50.0;
+    _btnClear = CGRectMake(x, by, 50.0, bh);
     [self drawPillButton:_btnClear title:@"Clear" active:NO accentColor:nil];
   } else {
     _btnClear = CGRectZero;
@@ -833,6 +863,9 @@ static uint64_t s_session_seq = 0;
   SPAnnotateCanvasView *_canvas;
   SPAnnotateHudPanel *_hudPanel;
   SPAnnotateHudView *_hud;
+  CAGradientLayer *_hudGlow;
+  CAShapeLayer *_hudGlowMask;
+  double _hudVoice;
 
   id _globalMouseMon;
   id _globalFlagsMon;
@@ -910,6 +943,8 @@ static uint64_t s_session_seq = 0;
   }
   _canvas = nil;
   _hud = nil;
+  _hudGlow = nil;
+  _hudGlowMask = nil;
 }
 
 - (void)syncInteractiveState {
@@ -1371,11 +1406,14 @@ void mbt_sp_annotate_begin(void) {
       [overlay orderFrontRegardless];
 
       /* 2. Floating non-activating HUD pill at bottom-center */
-      CGFloat hudW = 470.0;
-      CGFloat hudH = 38.0;
+      CGFloat hudW = 436.0;
+      CGFloat hudH = 40.0;
+      CGFloat gm = kHudGlowMargin;
       NSRect vf = screen.visibleFrame;
-      NSRect hudFrame = NSMakeRect(vf.origin.x + (vf.size.width - hudW) * 0.5,
-                                   vf.origin.y + 32.0, hudW, hudH);
+      /* The panel is the pill plus a clear margin the glow fades into. */
+      NSRect hudFrame = NSMakeRect(vf.origin.x + (vf.size.width - hudW) * 0.5 - gm,
+                                   vf.origin.y + 32.0 - gm, hudW + 2.0 * gm,
+                                   hudH + 2.0 * gm);
       SPAnnotateHudPanel *hudPanel = [[SPAnnotateHudPanel alloc]
           initWithContentRect:hudFrame
                     styleMask:NSWindowStyleMaskBorderless |
@@ -1388,14 +1426,21 @@ void mbt_sp_annotate_begin(void) {
                     NSWindowCollectionBehaviorFullScreenAuxiliary];
       [hudPanel setOpaque:NO];
       [hudPanel setBackgroundColor:[NSColor clearColor]];
-      [hudPanel setHasShadow:YES];
+      [hudPanel setHasShadow:NO];
       [hudPanel setHidesOnDeactivate:NO];
       [hudPanel setReleasedWhenClosed:NO];
       [hudPanel setAnimationBehavior:NSWindowAnimationBehaviorNone];
       [hudPanel setMovableByWindowBackground:YES];
 
+      NSView *hudHost = [[NSView alloc]
+          initWithFrame:NSMakeRect(0, 0, hudW + 2.0 * gm, hudH + 2.0 * gm)];
+      hudHost.wantsLayer = YES;
+      CGRect pill = CGRectMake(gm, gm, hudW, hudH);
+      CAShapeLayer *glowMask = nil;
+      CAGradientLayer *glow = sp_hud_make_glow(hudHost.bounds, pill, &glowMask);
+      [hudHost.layer addSublayer:glow];
       SPAnnotateHudView *hud = [[SPAnnotateHudView alloc]
-          initWithFrame:NSMakeRect(0, 0, hudW, hudH)];
+          initWithFrame:NSRectFromCGRect(pill)];
       hud->_onToggleFreeze = [^{
         if (bSess->_canvas->_frozen != NULL) {
           [bSess->_canvas setFrozenImage:NULL];
@@ -1415,11 +1460,16 @@ void mbt_sp_annotate_begin(void) {
       } copy];
       hud->_onDone = [^{ [bSess finishAndExport]; } copy];
       hud->_onCancel = [^{ [bSess cancelSession]; } copy];
-      [hudPanel setContentView:hud];
+      [hudHost addSubview:hud];
+      [hudPanel setContentView:hudHost];
       [hud release];
+      [hudHost release];
 
       sess->_hudPanel = hudPanel;
       sess->_hud = hud;
+      sess->_hudGlow = glow;
+      sess->_hudGlowMask = glowMask;
+      sess->_hudVoice = 0.0;
       [hudPanel setFrame:hudFrame display:YES];
       [hudPanel orderFrontRegardless];
 
@@ -1432,7 +1482,8 @@ void mbt_sp_annotate_begin(void) {
         NSPoint m = [NSEvent mouseLocation];
         if (!NSPointInRect(m, bSess->_screenFrame)) return;
         if (bSess->_hudPanel != nil &&
-            NSPointInRect(m, bSess->_hudPanel.frame)) {
+            NSPointInRect(m, NSInsetRect(bSess->_hudPanel.frame, kHudGlowMargin,
+                                         kHudGlowMargin))) {
           return;
         }
         CGPoint local = CGPointMake(m.x - bSess->_screenFrame.origin.x,
@@ -1506,6 +1557,18 @@ void mbt_sp_annotate_begin(void) {
           bSess->_hud->_hasStrokes = bSess->_canvas->_strokeCount > 0;
         }
         [bSess->_hud setNeedsDisplay:YES];
+        if (bSess->_hudGlow != nil) {
+          /* Ease toward the gated voice: fast attack, slower release. */
+          double target = sp_hud_voice_amp(mbt_sp_speech_level());
+          double tau = target > bSess->_hudVoice ? 60.0 : 180.0;
+          bSess->_hudVoice += (target - bSess->_hudVoice) * (1.0 - exp(-25.0 / tau));
+          double l = bSess->_hudVoice;
+          [CATransaction begin];
+          [CATransaction setDisableActions:YES];
+          bSess->_hudGlow.opacity = (float)(0.18 + (0.55 - 0.18) * l);
+          bSess->_hudGlowMask.shadowRadius = 12.0 + (26.0 - 12.0) * l;
+          [CATransaction commit];
+        }
       }] retain];
 
       sess->_sceneTimer = [[NSTimer

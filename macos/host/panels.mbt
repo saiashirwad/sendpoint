@@ -227,7 +227,6 @@ pub struct Panels {
   /// Rounded clip holding the UiNative root; tracks the backdrop.
   priv clip : @AppKit.NSView
   priv root_view : @AppKit.NSView?
-  priv ribbons : VoiceRibbons
   /// Size the UiNative tree is laid out at: the card's target size.
   priv layout_size : Ref[(Double, Double)]
   /// Active-stack note count of the last rendered world.
@@ -258,12 +257,49 @@ pub struct Panels {
   priv reduce_motion : Ref[Bool]
   priv mut reduce_motion_sent : Bool?
   priv mut unsubscribe_wakeup : () -> Unit
+  /// Margin rail beside the selected text (on screen only).
+  priv rail : SelectionRail?
+  /// Aurora glow behind the recording capsule (on screen only): a flowing
+  /// gradient masked by a pill whose soft shadow is the glow.
+  priv mut glow_view : @AppKit.NSView?
+  priv mut glow : @QuartzCore.CAGradientLayer?
+  priv mut glow_mask : @QuartzCore.CAShapeLayer?
+  priv mut glow_live : Bool
+  /// Eased speech level shared by the glow and the rail halo.
+  priv mut voice_level : Double
 }
+
+///|
+/// Clear space around the capsule the glow may bleed into (inside
+/// `canvas_margin`).
+let glow_pad : Double = 64.0
+
+///|
+/// Clear canvas margin around the card: wide enough that the loudest glow
+/// (shadow radius `glow_loud_radius`) fades out fully before the window edge.
+let canvas_margin : Double = 72.0
+
+///|
+let glow_faint_opacity : Double = 0.18
+
+///|
+let glow_faint_radius : Double = 12.0
+
+///|
+/// Glow at full voice: a wide, soft halo, kept dim so the plain capsule
+/// stays the foreground.
+let glow_loud_opacity : Double = 0.55
+
+///|
+let glow_loud_radius : Double = 26.0
 
 ///|
 fn panel_corner_radius(height : Double) -> Double {
   if height <= 44.0 {
     height / 2.0
+  } else if height <= 88.0 {
+    // Two- and three-line transcript capsule: soft, but no longer a full pill.
+    20.0
   } else {
     14.0
   }
@@ -280,6 +316,9 @@ fn card_width_for_world(world : @core.World) -> Double {
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
     PasteToast(_, ..) => paste_toast_width.min(world.config.width)
     Drafting(_, queue_open=true, view=Capture) => 540.0
+    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
+      @ui.capsule_width
+    VoicePreview(note, ..) => @ui.preview_capsule_size(note).0
     _ => world.config.width
   }
 }
@@ -306,6 +345,9 @@ fn card_height_for_world(world : @core.World) -> Double {
   match world.mode {
     Notice(_, ..) => return 36.0
     PasteToast(_, ..) => return 44.0
+    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
+      return @ui.capsule_height
+    VoicePreview(note, ..) => return @ui.preview_capsule_size(note).1
     _ => ()
   }
   let pad = 16.0 + 13.0
@@ -316,14 +358,8 @@ fn card_height_for_world(world : @core.World) -> Double {
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
+    VoiceSetup(d, ..) =>
       (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
-    VoicePreview(note, ..) => {
-      let q_h = if note.quote.is_empty() { 0.0 } else { 24.0 + gap }
-      let f_h = if note.frames.is_empty() { 0.0 } else { 52.0 }
-      (q_h, 64.0 + f_h)
-    }
-    AnnotateTranscribing(..) => (0.0, 64.0)
     Drafting(d, queue_open~, ..) => {
       let row = if !d.quote.is_empty() {
         24.0 + gap
@@ -419,11 +455,6 @@ pub fn Panels::new(
   }
   let reduce_motion : Ref[Bool] = { val: false, }
   let layout_size : Ref[(Double, Double)] = { val: (460.0, 148.0), }
-  let ribbons = define_voice_ribbon(
-    card_surface,
-    reduce_motion~,
-    driven=!offscreen,
-  )
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
   let thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])] = Map([],
@@ -696,13 +727,12 @@ pub fn Panels::new(
     backdrop,
     clip,
     root_view,
-    ribbons,
     layout_size,
     note_count: 0,
     margin: if offscreen {
       0.0
     } else {
-      32.0
+      canvas_margin
     },
     canvas_w: 460.0,
     canvas_h: 148.0,
@@ -722,12 +752,25 @@ pub fn Panels::new(
     reduce_motion,
     reduce_motion_sent: None,
     unsubscribe_wakeup: fn() {  },
+    rail: if offscreen {
+      None
+    } else {
+      Some(SelectionRail::new(Timers::new()))
+    },
+    glow_view: None,
+    glow: None,
+    glow_mask: None,
+    glow_live: false,
+    voice_level: 0.0,
   }
   if !offscreen {
     backdrop
     .layer()
     .unwrap()
     .set_shadow(a=1.0, opacity=0.38, offset_x=0.0, offset_y=-8.0, radius=18.0)
+  }
+  if !offscreen {
+    panels.make_glow()
   }
   // An AnimValue starting anywhere in the card wakes the frame driver.
   panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
@@ -738,7 +781,7 @@ pub fn Panels::new(
 
 ///|
 /// Lay the UiNative tree out at the card's target size and re-fit the
-/// native custom views (editors, thumbnails, voice ribbons).
+/// native custom views (editors, thumbnails).
 fn Panels::relayout_content(self : Panels) -> Unit {
   unbezel_drawer_fields(self.card_surface)
   self.card_root.relayout()
@@ -752,7 +795,6 @@ fn Panels::relayout_content(self : Panels) -> Unit {
       iv.as_nsview().set_frame(b)
     }
   }
-  self.ribbons.sync_bounds()
 }
 
 ///|
@@ -805,6 +847,7 @@ fn Panels::apply_card(
   if self.clip.layer() is Some(layer) {
     layer.set_corner_radius(radius)
   }
+  self.place_glow(f, radius)
   if self.root_view is Some(root) {
     let (w, h) = self.layout_size.val
     root.set_frame(@CoreFoundation.CGRect::new((f.w - w) * 0.5, 0.0, w, h))
@@ -1008,8 +1051,8 @@ fn Panels::tick(self : Panels, now_s : Double) -> Unit {
   let dt = ((now_s - self.last_tick_s) * 1000.0).max(0.0).min(50.0)
   self.last_tick_s = now_s
   self.step_tweens(now_s)
-  if self.card_visible && self.current_mode.val is Recording(_, ..) {
-    self.ribbons.step(now_s, dt)
+  if self.card_visible && is_live_voice(self.current_mode.val) {
+    self.step_voice_glow(dt)
   }
   if self.card_root.has_active_animations() {
     ignore(self.card_root.advance_frame_ms(dt))
@@ -1122,6 +1165,196 @@ fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
 }
 
 ///|
+/// Build the glow layers below the backdrop (hidden until a capsule shows).
+fn Panels::make_glow(self : Panels) -> Unit {
+  guard self.card_win.content_view() is Some(content) else { return }
+  let view = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, 10.0, 10.0),
+  )
+  view.set_wants_layer(true)
+  content.add_subview_positioned(
+    view,
+    @AppKit.NSWindowOrderingMode::below(),
+    relative_to=self.backdrop,
+  )
+  guard view.layer() is Some(host) else { return }
+  let g = aurora_gradient(vertical=false, flowing=false)
+  g.as_calayer().set_opacity(0.0)
+  let mask = @QuartzCore.CAShapeLayer::new()
+  mask.set_fill_color(Some(hex_cg_color("#FFFFFF")))
+  mask
+  .as_calayer()
+  .set_shadow(
+    r=1.0,
+    g=1.0,
+    b=1.0,
+    a=1.0,
+    opacity=1.0,
+    offset_x=0.0,
+    offset_y=0.0,
+    radius=glow_faint_radius,
+  )
+  g.as_calayer().set_mask(Some(mask.as_calayer()))
+  host.add_sublayer(g.as_calayer())
+  self.glow_view = Some(view)
+  self.glow = Some(g)
+  self.glow_mask = Some(mask)
+}
+
+///|
+/// Keep the glow around the presented card rect (called inside
+/// `apply_card`'s action-free transaction).
+fn Panels::place_glow(
+  self : Panels,
+  f : @core.PanelFrame,
+  radius : Double,
+) -> Unit {
+  guard self.glow_view is Some(view) &&
+    self.glow is Some(g) &&
+    self.glow_mask is Some(mask) else {
+    return
+  }
+  view.set_frame(
+    @CoreFoundation.CGRect::new(
+      f.x - glow_pad,
+      f.y - glow_pad,
+      f.w + 2.0 * glow_pad,
+      f.h + 2.0 * glow_pad,
+    ),
+  )
+  let bounds = @CoreFoundation.CGRect::new(
+    0.0,
+    0.0,
+    f.w + 2.0 * glow_pad,
+    f.h + 2.0 * glow_pad,
+  )
+  g.as_calayer().set_frame(bounds)
+  mask.as_calayer().set_frame(bounds)
+  let pill = @CoreFoundation.CGRect::new(glow_pad, glow_pad, f.w, f.h)
+  set_rounded_path(mask, pill, radius)
+  match
+    @CoreGraphics.cg_path_create_with_rounded_rect(
+      pill,
+      radius.min(f.h * 0.5),
+      radius.min(f.h * 0.5),
+      None,
+    ) {
+    Some(path) => path.with_raw(p => mask.as_calayer().set_shadow_path(Some(p)))
+    None => ()
+  }
+}
+
+///|
+/// Glow on (faint, flowing) for the capsule modes (recording, transcribing
+/// and the transcript capsule), off otherwise; fades.
+fn Panels::sync_glow(self : Panels, on : Bool) -> Unit {
+  guard self.glow is Some(g) && self.glow_mask is Some(mask) else { return }
+  if on == self.glow_live {
+    return
+  }
+  self.glow_live = on
+  let layer = g.as_calayer()
+  if on {
+    layer.remove_animation_for_key(ns_str("flow"))
+    if !self.reduce_motion.val {
+      add_flow(g, flow_from, flow_to, aurora_flow_s, "flow")
+    }
+    without_actions(fn() {
+      mask.as_calayer().set_shadow_radius(glow_faint_radius)
+    })
+    fade(layer, layer.opacity(), glow_faint_opacity, 0.25)
+  } else {
+    fade(layer, layer.opacity(), 0.0, 0.2)
+  }
+}
+
+///|
+/// One frame of glow and rail halo from the eased speech level.
+fn Panels::step_voice_glow(self : Panels, dt_ms : Double) -> Unit {
+  let recording = self.current_mode.val is Recording(_, ..)
+  let target = if recording {
+    latest_voice_level(self.last_world.val)
+  } else {
+    0.0
+  }
+  self.voice_level = @core.ease_toward(self.voice_level, target, dt_ms)
+  let l = self.voice_level
+  if self.glow_live && !self.reduce_motion.val {
+    if self.glow is Some(g) && self.glow_mask is Some(mask) {
+      without_actions(fn() {
+        g
+        .as_calayer()
+        .set_opacity(@core.lerp(glow_faint_opacity, glow_loud_opacity, l))
+        mask
+        .as_calayer()
+        .set_shadow_radius(@core.lerp(glow_faint_radius, glow_loud_radius, l))
+      })
+    }
+  }
+  if self.rail is Some(rail) {
+    rail.set_halo(
+      if recording {
+        @core.lerp(0.12, 0.5, l)
+      } else {
+        rail_calm_halo
+      },
+    )
+  }
+}
+
+///|
+/// Gated speech level (0 in silence) from the newest meter reading.
+fn latest_voice_level(world : @core.World) -> Double {
+  let levels = world.meter.levels
+  if levels.is_empty() {
+    0.0
+  } else {
+    @core.speech_amp(@core.gate_level(levels[levels.length() - 1]))
+  }
+}
+
+///|
+/// Modes whose card is about the captured selection (the rail stays).
+fn rail_wanted(mode : @core.Mode) -> Bool {
+  match mode {
+    Recording(d, ..)
+    | Transcribing(d, ..)
+    | Drafting(d, ..)
+    | VoiceSetup(d, ..) => !d.quote.is_empty()
+    VoicePreview(note, ..) => !note.quote.is_empty()
+    _ => false
+  }
+}
+
+///|
+/// Modes that end a note (or are not one): the rail's snapshot is dropped.
+fn rail_ends(mode : @core.Mode) -> Bool {
+  mode is (Idle | PasteToast(_, ..) | Notice(_, ..) | Annotating(..))
+}
+
+///|
+/// Selection rail bookkeeping for one render, before the card takes focus:
+/// snapshot rects when a note starts, show while it is about a quote.
+fn Panels::sync_rail(
+  self : Panels,
+  prev : @core.Mode,
+  next : @core.Mode,
+) -> Unit {
+  guard self.rail is Some(rail) else { return }
+  if rail_ends(next) {
+    rail.clear()
+    return
+  }
+  if rail_ends(prev) {
+    rail.capture()
+  }
+  rail.set_visible(rail_wanted(next), self.reduce_motion.val)
+  if !(next is Recording(_, ..)) {
+    rail.set_halo(rail_calm_halo)
+  }
+}
+
+///|
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   ignore(self.emit)
   let was_visible = self.card_visible
@@ -1132,6 +1365,11 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.current_mode.val = world.mode
   self.last_world.val = world
   self.sync_reduce_motion()
+  self.sync_rail(prev_mode, world.mode)
+  self.sync_glow(
+    !@core.mode_hides_card(world.mode) &&
+    (is_live_voice(world.mode) || world.mode is VoicePreview(_, ..)),
+  )
   let transition = @core.classify_transition(
     prev=prev_mode,
     next=world.mode,
@@ -1366,6 +1604,9 @@ pub fn Panels::close(self : Panels) -> Unit {
   }
   self.subs.clear()
   self.card_win.order_out()
+  if self.rail is Some(rail) {
+    rail.close()
+  }
   self.card_root.dispose()
   self.card_surface.close()
 }

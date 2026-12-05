@@ -179,11 +179,23 @@ test "card_app unified panel headless tests" {
   root.flush()
   assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
   assert_true(host.node_by_testid("voice-preview-edit") is Some(_))
-  assert_true(host.node_by_testid("voice-preview-discard") is Some(_))
+  // The transcript stays in the capsule: no footer, count or discard.
+  assert_true(host.node_by_testid("voice-preview-discard") is None)
+  assert_true(host.node_by_testid("queue-pill") is None)
   assert_eq(
     host.text_of(host.node_by_testid("voice-preview-transcript").unwrap()),
     "Spoken preview text",
   )
+  assert_eq(
+    @ui.preview_capsule_size(@core.Note::new(body="Spoken preview text")),
+    (@ui.capsule_width, @ui.capsule_height),
+  )
+  let long = @core.Note::new(
+    body="Paste should restore the clipboard only after the target app has actually read it, not on a fixed timer.",
+  )
+  let (lw, lh) = @ui.preview_capsule_size(long)
+  assert_eq(lh, 84.0)
+  assert_true(lw > @ui.capsule_width && lw <= 420.0)
 
   let world_paste : @core.World = {
     ..world_empty,
@@ -284,7 +296,7 @@ test "card_app unified panel headless tests" {
 }
 
 ///|
-test "voice ribbon, deck lip, and hint fade" {
+test "queue toggle, hint fade, and recording capsule" {
   let app = @ui.card_app(emit=fn(_out) { () })
   let host = @UiNativeTesting.MockNativeHost::new()
   let editor_node = host.alloc_custom_node("note-editor")
@@ -294,23 +306,6 @@ test "voice ribbon, deck lip, and hint fade" {
       create=fn() { editor_node },
       set_prop=fn(_node, _prop) { () },
       measure_leaf=fn(_node, _aw, _ah) { (150.0, 50.0) },
-    ),
-  )
-  let ribbon_props : Ref[Map[String, @Ui.PropValue]] = Ref({})
-  let ribbon_node = host.alloc_custom_node("voice-ribbon")
-  host.define_view(
-    "voice-ribbon",
-    @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { ribbon_node },
-      set_prop=fn(_node, prop) {
-        match prop {
-          CustomProp(k, v) => ribbon_props.val.set(k, v)
-          _ => ()
-        }
-      },
-      measure_leaf=fn(_node, aw, ah) {
-        (aw.unwrap_or(400.0), ah.unwrap_or(64.0))
-      },
     ),
   )
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
@@ -342,7 +337,8 @@ test "voice ribbon, deck lip, and hint fade" {
   root.flush()
   assert_eq(host.prop_of(save, "opacity"), Some(Opacity(1.0)))
 
-  // Recording: one accent ribbon fed by the loudness history.
+  // Recording: the card is a capsule with the elapsed time; the host
+  // colours it with the voice.
   let mut rec : @core.World = {
     ..drafting,
     mode: Recording(draft, save=true, latched=false, down_ms=0L),
@@ -354,25 +350,43 @@ test "voice ribbon, deck lip, and hint fade" {
   root.send(@ui.CardMsg::SyncWorld(rec))
   root.flush()
   assert_true(host.node_by_testid("voice-wave") is Some(_))
-  assert_eq(ribbon_props.val.get("phase"), Some(Str("live")))
-  assert_eq(ribbon_props.val.get("color"), Some(Str(@ui.accent_hex)))
-  guard ribbon_props.val.get("levels") is Some(Str(csv)) else {
-    fail("ribbon levels missing")
-  }
-  let parts : Array[String] = []
-  for p in csv.split(",") {
-    parts.push(p.to_owned())
-  }
-  assert_eq(parts.length(), @core.meter_bars)
-  assert_eq(parts[0], "0")
-  assert_eq(parts[parts.length() - 1], "0.5")
+  assert_true(host.node_by_testid("voice-status") is Some(_))
 
-  // Transcribing: the same ribbon freezes.
+  // Transcribing: the capsule says so and drops the timer.
   root.send(
     @ui.CardMsg::SyncWorld({ ..rec, mode: Transcribing(draft, save=true), }),
   )
   root.flush()
-  assert_eq(ribbon_props.val.get("phase"), Some(Str("frozen")))
+  assert_eq(
+    host.text_of(host.node_by_testid("voice-status").unwrap()),
+    "Transcribing",
+  )
+
+  // The capsule has no footer: no queue count while recording.
+  root.send(@ui.CardMsg::SyncWorld(rec))
+  root.flush()
+  assert_true(host.node_by_testid("queue-pill") is None)
+  assert_eq(
+    host.text_of(host.node_by_testid("capsule-label").unwrap()),
+    "New note",
+  )
+  root.send(
+    @ui.CardMsg::SyncWorld({
+      ..rec,
+      mode: Recording(
+        @core.Draft::new(quote="first line\nsecond line", body=""),
+        save=true,
+        latched=false,
+        down_ms=0L,
+      ),
+    }),
+  )
+  root.flush()
+  assert_eq(
+    host.text_of(host.node_by_testid("capsule-label").unwrap()),
+    "\u{201C} 2 lines",
+  )
+  assert_true(host.node_by_testid("excerpt-text") is None)
 
   // Settings has no queue toggle.
   root.send(
@@ -384,4 +398,14 @@ test "voice ribbon, deck lip, and hint fade" {
   root.flush()
   assert_true(host.node_by_testid("queue-pill") is None)
   root.dispose()
+}
+
+///|
+test "capsule label names the quote" {
+  assert_eq(@ui.capsule_label(""), "New note")
+  assert_eq(@ui.capsule_label("  \n \n"), "New note")
+  assert_eq(@ui.capsule_label("hello"), "\u{201C} 1 word")
+  assert_eq(@ui.capsule_label("  pub fn paste(self)  "), "\u{201C} 3 words")
+  assert_eq(@ui.capsule_label("a b\nc"), "\u{201C} 2 lines")
+  assert_eq(@ui.capsule_label("one\n\ntwo\nthree\n"), "\u{201C} 3 lines")
 }

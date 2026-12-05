@@ -11,11 +11,19 @@ import {
 // Values
 pub let accent_hex : String
 
+pub let capsule_height : Double
+
+pub fn capsule_label(String) -> String
+
+pub let capsule_width : Double
+
 pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
 pub fn drawer_notes_height(Array[@core.Note]) -> Double
+
+pub fn preview_capsule_size(@core.Note) -> (Double, Double)
 
 pub fn queue_section_height(@core.World) -> Double
 
@@ -33,7 +41,6 @@ pub(all) struct CardModel {
   recording_action : @core.Action?
   hints : @UiNative.AnimValue
   enter : @UiNative.AnimValue
-  reveal : @UiNative.AnimValue
   deck : @UiNative.AnimValue
   reduce_motion : Bool
 }

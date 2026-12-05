@@ -42,6 +42,13 @@ extern "C" fn cc_sp_ax_is_editable_focused() -> Int32 = "mbt_sp_ax_is_editable_f
 extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
 
 ///|
+#borrow(out)
+extern "C" fn cc_sp_selection_line_rects(
+  out : FixedArray[Double],
+  max : Int32,
+) -> Int32 = "mbt_sp_selection_line_rects"
+
+///|
 extern "C" fn cc_sp_held_modifiers() -> Int32 = "mbt_sp_held_modifiers"
 
 ///|
@@ -165,6 +172,23 @@ pub fn sp_selection_read() -> String? {
   } else {
     None
   }
+}
+
+///|
+/// Screen rects (x, y, w, h; top-left origin of the primary screen) of the
+/// frontmost app's selected text: one per line where the app supports line
+/// queries, else one union rect (web views); empty when nothing is selected
+/// or Accessibility is not granted. At most `max` rects.
+pub fn sp_selection_line_rects(
+  max~ : Int32 = 400,
+) -> Array[(Double, Double, Double, Double)] {
+  let buf = FixedArray::make(max * 4, 0.0)
+  let n = cc_sp_selection_line_rects(buf, max).max(0).min(max)
+  let out : Array[(Double, Double, Double, Double)] = []
+  for i in 0..<n {
+    out.push((buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3]))
+  }
+  out
 }
 
 ///|

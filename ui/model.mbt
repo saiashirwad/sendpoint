@@ -13,8 +13,6 @@ pub(all) struct CardModel {
   hints : @UiNative.AnimValue
   /// Content entrance, 0 .. 1; restarted when the view family changes.
   enter : @UiNative.AnimValue
-  /// Word-reveal clock in ms; word `i` rises in from `i * word_stagger_ms`.
-  reveal : @UiNative.AnimValue
   /// Queue-row reveal clock in ms; rows fan up bottom-first.
   deck : @UiNative.AnimValue
   /// macOS "Reduce motion": staggers and rises collapse to a plain fade.
@@ -33,7 +31,6 @@ pub fn CardModel::new(world : @core.World) -> CardModel {
     recording_action: None,
     hints: @UiNative.AnimValue::new(0.0),
     enter: @UiNative.AnimValue::new(1.0),
-    reveal: @UiNative.AnimValue::new(anim_done_ms),
     deck: @UiNative.AnimValue::new(anim_done_ms),
     reduce_motion: false,
   }

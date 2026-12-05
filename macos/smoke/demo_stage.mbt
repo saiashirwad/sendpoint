@@ -497,7 +497,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
   let surface = @UiAppKit.AppKitSurface::new(win)
   let ops = surface.host_ops()
-  ignore(@host.define_voice_ribbon(surface))
   let agent_tvs : Map[Int32, (@AppKit.NSView, @AppKit.NSTextView)] = Map([])
   let cur_sel_start : Ref[Int32] = { val: 0, }
   let cur_sel_len : Ref[Int32] = { val: 0, }

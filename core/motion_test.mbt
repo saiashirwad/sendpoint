@@ -262,10 +262,42 @@ test "ribbon is flat in silence, tapered, and gently undulating" {
     }
     prev = v
   }
-  assert_true(crossings >= 12 && crossings <= 16)
+  assert_true(crossings >= 8 && crossings <= 10)
   for i in 0..<=100 {
     assert_true(
       @core.ribbon_offset(i.to_double() / 100.0, 1.0, 0.0).abs() <= 1.0,
     )
   }
+}
+
+///|
+test "speech_amp keeps silence flat and boosts speech" {
+  assert_eq(@core.speech_amp(0.0), 0.0)
+  assert_true(@core.speech_amp(0.3) > 0.3)
+  assert_eq(@core.speech_amp(1.0), 1.0)
+}
+
+///|
+test "particle field is deterministic and in range" {
+  let a = @core.particle_field(120)
+  let b = @core.particle_field(120)
+  assert_eq(a, b)
+  assert_eq(a.length(), 120)
+  for p in a {
+    assert_true(p.u >= 0.0 && p.u <= 1.0)
+    assert_true(p.lane >= -1.0 && p.lane <= 1.0)
+    assert_true(p.shade >= 0 && p.shade < 4)
+    assert_true(p.radius >= 0.8 && p.radius <= 1.9)
+  }
+}
+
+///|
+test "particles rest on the baseline in silence" {
+  for p in @core.particle_field(40) {
+    assert_eq(@core.particle_offset(p, 0.0, 1.3, 2.0), 0.0)
+  }
+  let moved = @core.particle_field(40)
+    .iter()
+    .any(fn(p) { @core.particle_offset(p, 0.8, 0.0, 0.0).abs() > 0.05 })
+  assert_true(moved)
 }

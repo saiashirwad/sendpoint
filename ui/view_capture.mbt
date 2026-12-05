@@ -121,102 +121,125 @@ fn preview_lines(note : @core.Note) -> Array[String] {
   } else {
     "Saved"
   }
-  wrap_excerpt_lines(display, 54, 3)
+  wrap_excerpt_lines(display, preview_chars_per_line, preview_max_lines)
 }
 
 ///|
-/// Number of words that rise in for `note`'s preview.
-fn preview_word_count(note : @core.Note) -> Int32 {
-  let mut n : Int32 = 0
-  for line in preview_lines(note) {
-    for part in line.split(" ") {
-      if !part.is_empty() {
-        n += 1
-      }
-    }
-  }
-  n
-}
-
-///|
-fn voice_preview_body(
-  m : CardModel,
-  note : @core.Note,
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  // Words rise into place one at a time in reading order. Each word after the
-  // first on a line carries its leading space, so a line reads as its text.
-  let mut word_idx : Int32 = 0
+/// The transcript, shown in the capsule it was spoken into: the capsule
+/// widens to fit up to three lines of plain text, then leaves with the card.
+/// Click to edit; no footer, count, status or text animation.
+fn preview_capsule_view(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let lines = preview_lines(note)
+  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   for i in 0..<lines.length() {
-    let words : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-    let mut first = true
-    for part in lines[i].split(" ") {
-      let w = part.to_owned()
-      if w.is_empty() {
-        continue
-      }
-      let shown = if first { w } else { " \{w}" }
-      first = false
-      words.push(
-        bind_rise(
-          ink_text(shown, 14.5, ink_primary),
-          m.reveal,
-          word_idx,
-          step_ms=word_stagger_ms,
-          dur_ms=word_rise_ms,
-          rise_px=word_rise_px,
-          reduce=m.reduce_motion,
-        ),
-      )
-      word_idx += 1
-    }
     content.push(
-      @UiNative.hstack(
-        align=Center,
-        key="preview-line-\{i}",
+      ink_text(
+        lines[i],
+        preview_font_size,
+        ink_primary,
         testid?=if i == 0 { Some("voice-preview-transcript") } else { None },
-        words,
       ),
     )
   }
-  if !note.frames.is_empty() {
-    let shown = if note.frames.length() > 4 { 4 } else { note.frames.length() }
-    let thumbs : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-    for j in 0..<shown {
-      thumbs.push(
-        @UiNative.custom_view(
-          "attachment-thumb",
-          width=72.0,
-          height=44.0,
-          testid="voice-preview-thumb-\{j}",
-          props=[("path", @Ui.PropValue::Str(note.frames[j].path))],
-        ),
-      )
-    }
-    content.push(
-      @UiNative.hstack(
-        spacing=6.0,
-        align=Center,
-        padding=@UiNative.Insets::make(top=6.0),
-        thumbs,
-      ),
-    )
-  }
-  @UiNative.pressable(on_press=EditVoicePreview, testid="voice-preview-edit", [
-    @UiNative.vstack(
-      min_height=64.0,
+  @UiNative.hstack(grow=true, testid="card-root", [
+    @UiNative.pressable(
+      on_press=EditVoicePreview,
       grow=true,
-      spacing=2.0,
-      justify=Start,
-      testid="voice-preview-banner",
-      content,
+      testid="voice-preview-edit",
+      [
+        @UiNative.vstack(
+          grow=true,
+          spacing=2.0,
+          justify=Center,
+          padding=@UiNative.Insets::make(left=20.0, right=20.0),
+          testid="voice-preview-banner",
+          content,
+        ),
+      ],
+    ),
+  ])
+}
+
+///|
+/// Recording / Transcribing capsule: a quiet label naming the quote and the
+/// timer while live. The voice itself is the host's aurora tint, ring and
+/// glow on the capsule; no inner bar, no footer.
+fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let (quote, frozen) = match m.world.mode {
+    Recording(d, ..) => (d.quote, false)
+    Transcribing(d, ..) => (d.quote, true)
+    _ => ("", true)
+  }
+  let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+  if frozen {
+    kids.push(
+      ink_text(
+        "Transcribing",
+        12.5,
+        ink_capsule,
+        weight=Medium,
+        flex_shrink=1.0,
+        testid="voice-status",
+      ),
+    )
+    kids.push(@UiNative.spacer(grow=true))
+  } else {
+    kids.push(
+      ink_text(
+        capsule_label(quote),
+        12.5,
+        ink_capsule,
+        weight=Medium,
+        flex_shrink=1.0,
+        testid="capsule-label",
+      ),
+    )
+    kids.push(@UiNative.spacer(grow=true))
+    let label = m.world.voice.label()
+    kids.push(
+      if label.is_empty() {
+        mono_text(
+          format_elapsed(m.world.meter),
+          12.5,
+          Primary,
+          weight=Medium,
+          testid="voice-status",
+        )
+      } else {
+        ink_text(
+          label,
+          12.5,
+          ink_primary,
+          weight=Medium,
+          flex_shrink=1.0,
+          testid="voice-status",
+        )
+      },
+    )
+  }
+  // The whole capsule is the voice (the host colours it), so it carries
+  // the `voice-wave` testid the smoke checks look for.
+  @UiNative.hstack(grow=true, testid="voice-wave", [
+    @UiNative.hstack(
+      spacing=10.0,
+      align=Center,
+      padding=@UiNative.Insets::make(left=18.0, right=18.0),
+      grow=true,
+      testid="card-root",
+      kids,
     ),
   ])
 }
 
 ///|
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  if m.world.mode
+    is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
+    return capsule_view(m)
+  }
+  if m.world.mode is VoicePreview(note, ..) {
+    return preview_capsule_view(note)
+  }
   let (draft, editable, queue_open) : (@core.Draft, Bool, Bool) = match
     m.world.mode {
     Drafting(d, queue_open~, ..) => (d, true, queue_open)
@@ -280,10 +303,6 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   }
   match m.world.mode {
     VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
-    Recording(_, ..) => kids.push(voice_ribbon(m.world.meter, false))
-    Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      kids.push(voice_ribbon(m.world.meter, true))
-    VoicePreview(note, ..) => kids.push(voice_preview_body(m, note))
     _ =>
       kids.push(
         @UiNative.vstack(key="composer-body", grow=true, [

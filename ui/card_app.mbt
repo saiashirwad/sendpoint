@@ -52,8 +52,8 @@ fn restart_clock(
 }
 
 ///|
-/// Start the motion beats a world change implies (content entrance, word
-/// reveal, queue fan-up). Only touches `AnimValue`s.
+/// Start the motion beats a world change implies (content entrance, queue
+/// fan-up). Only touches `AnimValue`s.
 fn start_transitions(m : CardModel, w : @core.World) -> Unit {
   let reduce = m.reduce_motion
   let prev_family = view_family(m.world.mode)
@@ -67,19 +67,6 @@ fn start_transitions(m : CardModel, w : @core.World) -> Unit {
       duration_ms=if reduce { reduced_fade_ms } else { enter_ms },
       easing=EaseOut,
     )
-  }
-  match (m.world.mode, w.mode) {
-    (VoicePreview(_, preview_id=a), VoicePreview(_, preview_id=b)) if a == b =>
-      ()
-    (_, VoicePreview(note, ..)) => {
-      let words = preview_word_count(note).max(1)
-      restart_clock(
-        m.reveal,
-        (words - 1).to_double() * word_stagger_ms + word_rise_ms,
-        reduce,
-      )
-    }
-    _ => ()
   }
   if !m.world.mode.is_queue_open() && w.mode.is_queue_open() {
     let rows = w.active_stack().notes.length().max(1)

@@ -385,7 +385,7 @@ pub fn history_at(history : Array[Double], pos : Double) -> Double {
 
 ///|
 /// Gentle undulations across the voice ribbon's width.
-pub let ribbon_humps : Double = 7.0
+pub let ribbon_humps : Double = 4.5
 
 ///|
 /// End taper of the ribbon at `u` in 0..1: 0 at both ends, 1 in the middle.
@@ -408,4 +408,77 @@ pub fn ribbon_offset(
     return 0.0
   }
   amp * ribbon_taper(u) * @math.sin(2.0 * 3.141592653589793 * humps * u + phase)
+}
+
+///|
+/// Display amplitude for a gated level: a gentle boost so ordinary speech
+/// fills most of the ribbon's height (0 stays 0, 1 stays 1).
+pub fn speech_amp(gated : Double) -> Double {
+  if gated <= 0.0 {
+    0.0
+  } else {
+    clamp01(@math.pow(gated, 0.6) * 1.15)
+  }
+}
+
+///|
+/// One particle of the voice ribbon. `u` is its position across (0..1),
+/// `lane` its spread around the wave (-1..1), `radius` in px, `shade` an
+/// index into the host's palette, `seed` its private wobble phase.
+#derive(Eq, Debug)
+pub(all) struct Particle {
+  u : Double
+  lane : Double
+  radius : Double
+  shade : Int32
+  seed : Double
+}
+
+///|
+/// Deterministic hash in 0..1 for particle `i` and channel `k`.
+fn particle_hash(i : Int32, k : Int32) -> Double {
+  let x = @math.sin(i.to_double() * 12.9898 + k.to_double() * 78.233) *
+    43758.5453
+  x - x.floor()
+}
+
+///|
+/// A fixed, evenly spread field of `count` particles (same field every run,
+/// so shots stay deterministic). `shades` is the palette size.
+pub fn particle_field(count : Int32, shades~ : Int32 = 4) -> Array[Particle] {
+  let out : Array[Particle] = []
+  guard count > 0 else { return out }
+  for i in 0..<count {
+    let jitter = (particle_hash(i, 0) - 0.5) / count.to_double()
+    let u = clamp01((i.to_double() + 0.5) / count.to_double() + jitter)
+    // Bias lanes toward the wave itself so the curve stays legible.
+    let r = particle_hash(i, 1) * 2.0 - 1.0
+    let lane = r * r.abs()
+    let radius = 0.8 + particle_hash(i, 2) * 1.1
+    let shade = (particle_hash(i, 3) * shades.to_double()).floor().to_int() %
+      shades.max(1)
+    out.push({ u, lane, radius, shade, seed: particle_hash(i, 4) * 6.283, })
+  }
+  out
+}
+
+///|
+/// Vertical offset of particle `p` (units of the max amplitude): it rides
+/// the ribbon wave, spreads around it by its lane, and shimmers slightly,
+/// all scaled by `amp`, so silence (`amp == 0`) lays every particle on the
+/// baseline.
+pub fn particle_offset(
+  p : Particle,
+  amp : Double,
+  phase : Double,
+  time_s : Double,
+) -> Double {
+  if amp <= 0.0 {
+    return 0.0
+  }
+  let envelope = amp * ribbon_taper(p.u)
+  let wave = ribbon_offset(p.u, amp, phase)
+  let spread = envelope * 0.6 * p.lane
+  let shimmer = envelope * 0.08 * @math.sin(time_s * 3.1 + p.seed)
+  wave + spread + shimmer
 }

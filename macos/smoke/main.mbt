@@ -1008,6 +1008,62 @@ fn main {
       run_frame_pacing(@AppKit.ns_app())
       return
     }
+    if arg == "--selection-rects" {
+      // Manual probe of the margin-rail AX query: prints the frontmost app's
+      // selection rects (top-left screen coords), one per line.
+      let rects = @sys.sp_selection_line_rects()
+      println("selection rects: \{rects.length()}")
+      for r in rects {
+        println("\{r.0} \{r.1} \{r.2} \{r.3}")
+      }
+      @sys.sp_exit(0)
+      return
+    }
+    if arg == "--rail-demo" {
+      // Manual probe: show the margin rail beside the frontmost app's
+      // selection for 4 seconds.
+      let app = @AppKit.ns_app()
+      ignore(
+        app.set_activation_policy(
+          @AppKit.NSApplicationActivationPolicy::accessory(),
+        ),
+      )
+      let timers = @host.Timers::new()
+      let rail = @host.SelectionRail::new(timers)
+      rail.capture()
+      println("rail rects: \{rail.has_rects()}")
+      rail.set_visible(true, false)
+      rail.set_halo(0.5)
+      timers.after(4.0, fn() { @sys.sp_exit(0) })
+      app.run()
+      return
+    }
+    if arg == "--capsule-demo" {
+      // Manual probe: the on-screen recording capsule (glow included) for
+      // 4 seconds at the bottom centre of the screen.
+      let app = @AppKit.ns_app()
+      ignore(
+        app.set_activation_policy(
+          @AppKit.NSApplicationActivationPolicy::accessory(),
+        ),
+      )
+      let panels = @host.Panels::new(app, emit=fn(_out) { () })
+      let world : @core.World = {
+        ..@core.World::default(),
+        voice: @core.Ready,
+        mode: @core.Recording(
+          @core.Draft::new(quote="two\nlines", body=""),
+          save=true,
+          latched=true,
+          down_ms=0L,
+        ),
+      }
+      panels.render(world)
+      let timers = @host.Timers::new()
+      timers.after(4.0, fn() { @sys.sp_exit(0) })
+      app.run()
+      return
+    }
     if arg == "--bridge-check" {
       if @sys.sp_bridge_check() {
         println("Bridge check: passed")

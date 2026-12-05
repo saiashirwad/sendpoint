@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/string",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
   "texoport/sendpoint/macos/sys",

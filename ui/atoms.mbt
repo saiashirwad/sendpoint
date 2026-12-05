@@ -208,48 +208,6 @@ fn bind_enter(
 }
 
 ///|
-/// The last `@core.meter_bars` loudness values (oldest first, zero-padded on
-/// the left) as a comma-separated list for the `voice-ribbon` custom view.
-fn ribbon_levels_csv(meter : @core.Meter) -> String {
-  let levels = meter.levels
-  let n = levels.length()
-  let total = @core.meter_bars
-  let buf = StringBuilder()
-  for i in 0..<total {
-    let src = n - total + i
-    let lvl = if src >= 0 { levels[src].max(0.0).min(1.0) } else { 0.0 }
-    if i > 0 {
-      buf.write_char(',')
-    }
-    buf.write_string(((lvl * 1000.0).round() / 1000.0).to_string())
-  }
-  buf.to_string()
-}
-
-///|
-/// One continuous loudness line drawn by the host (`voice-ribbon`): live in
-/// the accent while recording; frozen flattens to a dim baseline with a sweep.
-fn voice_ribbon(
-  meter : @core.Meter,
-  frozen : Bool,
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  @UiNative.custom_view(
-    "voice-ribbon",
-    grow=true,
-    min_height=64.0,
-    testid="voice-wave",
-    props=[
-      ("levels", @Ui.PropValue::Str(ribbon_levels_csv(meter))),
-      ("phase", @Ui.PropValue::Str(if frozen { "frozen" } else { "live" })),
-      (
-        "color",
-        @Ui.PropValue::Str(if frozen { ribbon_frozen_hex } else { accent_hex }),
-      ),
-    ],
-  )
-}
-
-///|
 fn card_root(
   compact : Bool,
   kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]],

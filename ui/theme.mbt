@@ -15,21 +15,90 @@ let ink_key : String = "#C7C7C3"
 pub let accent_hex : String = "#FF6A3D"
 
 ///|
-/// Dim baseline grey for the frozen (transcribing) voice ribbon.
-let ribbon_frozen_hex : String = "#5E5E5B"
+/// The recording capsule (Recording / Transcribing): a 232x44 pill.
+pub let capsule_width : Double = 232.0
+
+///|
+pub let capsule_height : Double = 44.0
+
+///|
+/// Transcript capsule (VoicePreview): wrap width and type size.
+let preview_chars_per_line : Int32 = 50
+
+///|
+let preview_font_size : Double = 13.5
+
+///|
+/// Line advance of the transcript at `preview_font_size`.
+let preview_line_px : Double = 20.0
+
+///|
+/// The transcript capsule shows at most this many lines (the rest is cut
+/// with an ellipsis; the full note is in the drawer).
+let preview_max_lines : Int32 = 3
+
+///|
+/// Approximate advance of one character at `preview_font_size`.
+let preview_char_px : Double = 7.3
+
+///|
+/// Widest transcript capsule.
+let preview_max_width : Double = 420.0
+
+///|
+/// Size of the transcript capsule for `note`: as wide as its longest line
+/// (at least the recording capsule's width), 44 tall for one line plus 20
+/// per extra line (at most three). The host sizes the window from this; the
+/// view wraps the same way.
+pub fn preview_capsule_size(note : @core.Note) -> (Double, Double) {
+  let lines = preview_lines(note)
+  let mut longest : Int32 = 0
+  for l in lines {
+    longest = longest.max(l.length())
+  }
+  let w = (longest.to_double() * preview_char_px + 40.0)
+    .max(capsule_width)
+    .min(preview_max_width)
+  let extra = (lines.length() - 1).max(0).to_double()
+  let h = capsule_height + extra * preview_line_px
+  (w, h)
+}
+
+///|
+/// Quiet label ink inside the capsule.
+let ink_capsule : String = "#BEBEBA"
+
+///|
+/// Capsule label for the quote a note is about: "“ N lines" for a
+/// multi-line quote, "“ N words" for a single line, "New note" when empty.
+pub fn capsule_label(quote : String) -> String {
+  let mut lines : Int32 = 0
+  let mut words : Int32 = 0
+  for line in quote.split("\n") {
+    if line.trim().is_empty() {
+      continue
+    }
+    lines += 1
+    for part in line.split(" ") {
+      if !part.trim().is_empty() {
+        words += 1
+      }
+    }
+  }
+  if lines == 0 {
+    "New note"
+  } else if lines > 1 {
+    "\u{201C} \{lines} lines"
+  } else if words == 1 {
+    "\u{201C} 1 word"
+  } else {
+    "\u{201C} \{words} words"
+  }
+}
 
 ///|
 /// Value an idle reveal clock rests at: every staggered item fully shown.
 let anim_done_ms : Double = 1.0e6
-
-///|
-let word_stagger_ms : Double = 30.0
-
-///|
-let word_rise_ms : Double = 240.0
-
-///|
-let word_rise_px : Double = 8.0
 
 ///|
 let row_stagger_ms : Double = 45.0

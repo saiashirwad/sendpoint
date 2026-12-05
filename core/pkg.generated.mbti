@@ -48,6 +48,10 @@ pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
 pub fn parse_stack_document(StringView) -> Array[Note]
 
+pub fn particle_field(Int32, shades? : Int32) -> Array[Particle]
+
+pub fn particle_offset(Particle, Double, Double, Double) -> Double
+
 pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, lip? : Double, reduce_motion? : Bool) -> Array[Tween]
 
 pub let reduced_fade_ms : Double
@@ -61,6 +65,8 @@ pub fn ribbon_taper(Double) -> Double
 pub let shake_ms : Double
 
 pub fn shake_offset(Double) -> Double
+
+pub fn speech_amp(Double) -> Double
 
 pub let speech_floor : Double
 
@@ -289,6 +295,15 @@ pub(all) enum PanelTransition {
 pub(all) enum PanelView {
   Capture
   Settings
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Particle {
+  u : Double
+  lane : Double
+  radius : Double
+  shade : Int32
+  seed : Double
 }
 
 #derive(Eq, @debug.Debug)

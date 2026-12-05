@@ -64,6 +64,8 @@ pub fn sp_keys_install() -> Unit
 
 pub fn sp_post_command_key(Int32) -> Unit
 
+pub fn sp_selection_line_rects(max? : Int32) -> Array[(Double, Double, Double, Double)]
+
 pub fn sp_selection_read() -> String?
 
 pub fn sp_speech_cancel() -> Unit
