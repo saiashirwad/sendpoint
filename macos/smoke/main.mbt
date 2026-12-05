@@ -642,11 +642,11 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       title="Sendpoint: note, dictate, paste",
       options~,
     )
-    // Render `w` and take one frame. The cursor stays where it was last pointed.
+    // Render `w` and take one frame (hard cut, fade=0.0, no crossfade ghosting).
     let shoot = fn(name : String, w : @core.World, hold : Double) {
       panels.render(w)
       panels.flush()
-      cam.snap(name, hold~) catch {
+      cam.snap(name, hold~, fade=0.0) catch {
         err => {
           @sys.sp_eprintln("Film failed: \{err}")
           @sys.sp_exit(1)

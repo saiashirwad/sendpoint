@@ -1,19 +1,29 @@
 ///|
-/// Staged offscreen product demo: a dummy Agent Chat window with the real
-/// Sendpoint card floating over it, driven by `@core.step`.
+/// Staged offscreen product demo: a dummy Agent Chat window using a real
+/// `NSTextView` for authentic character-by-character macOS text selection,
+/// with the real `@ui.card_view` floating over it, driven by `@core.step`.
+
+///|
+let agent_proposal_text : String =
+  #|Here is the plan for the auth middleware refactor:
+  #|
+  #|1. Cache tokens in localStorage so sessions survive reloads without hitting /auth/refresh.
+  #|2. Retry failed 502 responses up to 3 times with exponential backoff in the fetch wrapper.
+  #|3. Move rate limiting into an in-memory map per worker process to avoid a Redis round-trip.
 
 ///|
 struct StageModel {
   world : @core.World
   pulse : @UiNative.AnimValue
-  highlighted : Int32
+  sel_start : Int32
+  sel_len : Int32
   pasted_reply : String
   key_hud : String
 }
 
 ///|
 enum StageMsg {
-  SetState(@core.World, Int32, String, String)
+  SetState(@core.World, Int32, Int32, String, String)
   Card
 }
 
@@ -34,31 +44,110 @@ fn stage_text(
 }
 
 ///|
-fn stage_passage(
-  text : String,
-  selected : Bool,
-  testid : String,
-) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
-  @UiNative.vstack(
-    padding=@UiNative.Insets::make(top=5.0, right=8.0, bottom=5.0, left=8.0),
-    class=if selected {
-      "bg-[#0A84FF45] rounded-[6px] border border-[#0A84FF66]"
-    } else {
-      "rounded-[6px]"
-    },
-    testid~,
-    [
-      stage_text(
-        text,
-        13.0,
-        if selected {
-          "text-[#FFFFFF]"
-        } else {
-          "text-[#D1D1D6]"
-        },
-      ),
-    ],
+fn make_agent_text_attrs(
+  bold~ : Bool,
+  fg : @AppKit.NSColor,
+  bg : @AppKit.NSColor?,
+) -> @Foundation.NSDictionary {
+  let font = if bold {
+    @AppKit.NSFont::bold_system_font_of_size(13.0)
+  } else {
+    @AppKit.NSFont::system_font_of_size(13.0)
+  }
+  let para = @AppKit.NSMutableParagraphStyle::new()
+  para.set_minimum_line_height(22.0)
+  para.set_maximum_line_height(22.0)
+  let dict = @Foundation.NSMutableDictionary::new()
+  dict.set_object_for_key(
+    font.as_nsobject(),
+    @Foundation.NSString::of(
+      @AppKit.ns_font_attribute_name().unwrap_or("NSFont"),
+    ).as_nsobject(),
   )
+  dict.set_object_for_key(
+    fg.as_nsobject(),
+    @Foundation.NSString::of(
+      @AppKit.ns_foreground_color_attribute_name().unwrap_or("NSColor"),
+    ).as_nsobject(),
+  )
+  dict.set_object_for_key(
+    para.as_nsobject(),
+    @Foundation.NSString::of(
+      @AppKit.ns_paragraph_style_attribute_name().unwrap_or("NSParagraphStyle"),
+    ).as_nsobject(),
+  )
+  if bg is Some(bg_col) {
+    dict.set_object_for_key(
+      bg_col.as_nsobject(),
+      @Foundation.NSString::of(
+        @AppKit.ns_background_color_attribute_name().unwrap_or(
+          "NSBackgroundColor",
+        ),
+      ).as_nsobject(),
+    )
+  }
+  dict.as_nsdictionary()
+}
+
+///|
+fn apply_agent_selection(
+  tv : @AppKit.NSTextView,
+  sel_start : Int32,
+  sel_len : Int32,
+) -> Unit {
+  guard tv.text_storage() is Some(storage) else { return }
+  let body_fg = @AppKit.NSColor::color_with_srgb_red(
+    209.0 / 255.0,
+    green=209.0 / 255.0,
+    blue=214.0 / 255.0,
+    alpha=1.0,
+  )
+  let heading_fg = @AppKit.NSColor::color_with_srgb_red(
+    242.0 / 255.0,
+    green=242.0 / 255.0,
+    blue=240.0 / 255.0,
+    alpha=1.0,
+  )
+  let sel_bg = @AppKit.NSColor::color_with_srgb_red(
+    44.0 / 255.0,
+    green=98.0 / 255.0,
+    blue=168.0 / 255.0,
+    alpha=1.0,
+  )
+  let sel_fg = @AppKit.NSColor::white_color()
+
+  let body_attrs = make_agent_text_attrs(bold=false, body_fg, None)
+  let heading_attrs = make_agent_text_attrs(bold=true, heading_fg, None)
+  let sel_attrs = make_agent_text_attrs(bold=false, sel_fg, Some(sel_bg))
+
+  let ns_str = @Foundation.NSString::of(agent_proposal_text)
+  let full_len = agent_proposal_text.length().to_uint64()
+  let attr_str = @Foundation.NSMutableAttributedString::alloc()
+    .as_nsattributedstring()
+    .init_with_string_attributes(ns_str, attrs=body_attrs)
+  let mut_attr = @Foundation.NSMutableAttributedString::from_object(
+    attr_str.as_object(),
+  )
+  // Bold first heading line
+  mut_attr.add_attributes(
+    heading_attrs,
+    range=@Foundation.NSRange::new(0UL, 50UL),
+  )
+  // Native glyph-hugging macOS text selection range
+  if sel_len > 0 && sel_start >= 0 {
+    let start_u = sel_start.to_uint64()
+    let max_len = if start_u < full_len { full_len - start_u } else { 0UL }
+    let len_u = sel_len.to_uint64().min(max_len)
+    if len_u > 0UL {
+      mut_attr.add_attributes(
+        sel_attrs,
+        range=@Foundation.NSRange::new(start_u, len_u),
+      )
+    }
+  }
+  storage
+  .as_nsmutableattributedstring()
+  .set_attributed_string(mut_attr.as_nsattributedstring())
 }
 
 ///|
@@ -69,9 +158,6 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
   } else {
     "✎ 1"
   }
-  let p1 = "1. Cache tokens in localStorage so sessions survive reloads without hitting /auth/refresh on every tab."
-  let p2 = "2. Retry failed 502 responses up to 3 times with exponential backoff inside the shared fetch wrapper."
-  let p3 = "3. Move rate limiting into an in-memory map per worker process so we avoid an extra Redis round-trip."
 
   let reply_nodes : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = if m.pasted_reply.is_empty() {
     [stage_text("Reply to agent…", 13.0, "text-[#636366]")]
@@ -120,7 +206,7 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
         ),
       ],
     ),
-    // Agent message area
+    // Agent message area (real NSTextView for native text selection)
     @UiNative.vstack(
       grow=true,
       spacing=8.0,
@@ -133,7 +219,7 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
       [
         stage_text("Agent", 11.5, "text-[#8E8E93]", weight=Semibold),
         @UiNative.vstack(
-          spacing=6.0,
+          height=138.0,
           padding=@UiNative.Insets::make(
             top=12.0,
             right=14.0,
@@ -142,15 +228,16 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
           ),
           class="bg-[#1B1B1E] rounded-[10px] border border-[#FFFFFF10]",
           [
-            stage_text(
-              "Here is the plan for the auth middleware refactor:",
-              13.0,
-              "text-[#F2F2F0]",
-              weight=Medium,
+            @UiNative.custom_view(
+              "agent-text",
+              grow=true,
+              min_height=114.0,
+              testid="agent-text",
+              props=[
+                ("sel_start", @Ui.PropValue::Num(m.sel_start.to_double())),
+                ("sel_len", @Ui.PropValue::Num(m.sel_len.to_double())),
+              ],
             ),
-            stage_passage(p1, m.highlighted == 1, "passage-1"),
-            stage_passage(p2, false, "passage-2"),
-            stage_passage(p3, m.highlighted == 2, "passage-3"),
           ],
         ),
         @UiNative.spacer(grow=true),
@@ -270,13 +357,62 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
   win.order_front_regardless()
 
   let surface = @UiAppKit.AppKitSurface::new(win)
+  let ops = surface.host_ops()
+  let agent_tvs : Map[Int32, (@AppKit.NSView, @AppKit.NSTextView)] = Map([])
+  let cur_sel_start : Ref[Int32] = { val: 0, }
+  let cur_sel_len : Ref[Int32] = { val: 0, }
+
+  surface.define_view(
+    "agent-text",
+    @UiNativeReconciler.CustomViewSpec::make(
+      create=fn() {
+        let id = (ops.create_node)(@UiNative.NativeKind::Custom("agent-text"))
+        if surface.view_of(id) is Some(container) {
+          let tv = @AppKit.NSTextView::new_with_frame(
+            @CoreFoundation.CGRect::new(0.0, 0.0, 688.0, 114.0),
+          )
+          let sizable = @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+            @AppKit.NSAutoresizingMaskOptions::view_height_sizable()
+          tv.as_nsview().set_autoresizing_mask(sizable)
+          tv.set_editable(false)
+          tv.set_selectable(false)
+          tv.set_draws_background(false)
+          tv.set_text_container_inset(@CoreFoundation.CGSize::new(0.0, 0.0))
+          apply_agent_selection(tv, 0, 0)
+          container.add_subview(tv.as_nsview())
+          agent_tvs[id] = (container, tv)
+        }
+        id
+      },
+      set_prop=fn(id, prop) {
+        guard agent_tvs.get(id) is Some((container, tv)) else { return }
+        let b = container.bounds()
+        if b.size.width > 0.0 && b.size.height > 0.0 {
+          tv.as_nsview().set_frame(b)
+        }
+        match prop {
+          CustomProp("sel_start", Num(v)) => {
+            cur_sel_start.val = v.to_int()
+            apply_agent_selection(tv, cur_sel_start.val, cur_sel_len.val)
+          }
+          CustomProp("sel_len", Num(v)) => {
+            cur_sel_len.val = v.to_int()
+            apply_agent_selection(tv, cur_sel_start.val, cur_sel_len.val)
+          }
+          _ => ()
+        }
+      },
+    ),
+  )
+
   let comp : @Ui.UiComp[Unit, StageModel, StageMsg, @Ui.NoEnv] = @UiNative.component(
     "DemoStage",
     init=fn(ctx) {
       let initial : StageModel = {
         world: { ..@core.World::default(), voice: @core.Ready, },
         pulse: @UiNative.AnimValue::new(1.0),
-        highlighted: 0,
+        sel_start: 0,
+        sel_len: 0,
         pasted_reply: "",
         key_hud: "",
       }
@@ -285,8 +421,8 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     update=fn(ctx, msg) {
       let cur = ctx.model()
       match msg {
-        SetState(world, highlighted, pasted_reply, key_hud) =>
-          ctx.set({ ..cur, world, highlighted, pasted_reply, key_hud, })
+        SetState(world, sel_start, sel_len, pasted_reply, key_hud) =>
+          ctx.set({ ..cur, world, sel_start, sel_len, pasted_reply, key_hud, })
         Card => ctx.set(cur)
       }
     },
@@ -313,36 +449,66 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
     let render = fn(
       world : @core.World,
-      highlighted : Int32,
+      sel_start : Int32,
+      sel_len : Int32,
       pasted : String,
       hud : String,
     ) {
-      root.send(SetState(world, highlighted, pasted, hud))
+      root.send(SetState(world, sel_start, sel_len, pasted, hud))
       root.flush()
       root.relayout()
+      for _, pair in agent_tvs {
+        let (c, tv) = pair
+        let b = c.bounds()
+        if b.size.width > 0.0 && b.size.height > 0.0 {
+          tv.as_nsview().set_frame(b)
+        }
+      }
       if win.content_view() is Some(cv) {
         cv.layout_subtree_if_needed()
       }
       win.display_if_needed()
     }
+    // Hard cut (fade=0.0): zero crossfade flashing/ghosting in SVG or WebP.
     let shoot = fn(
       name : String,
       world : @core.World,
-      highlighted : Int32,
+      sel_start : Int32,
+      sel_len : Int32,
       pasted : String,
       hud : String,
       hold : Double,
     ) {
-      render(world, highlighted, pasted, hud)
-      cam.snap(name, hold~) catch {
+      render(world, sel_start, sel_len, pasted, hud)
+      cam.snap(name, hold~, fade=0.0) catch {
         err => {
           @sys.sp_eprintln("Film demo failed: \{err}")
           @sys.sp_exit(1)
         }
       }
     }
-    let point = fn(testid : String, click : Bool) {
-      cam.point_at(testid, click~) catch {
+    let sweep_select = fn(
+      world : @core.World,
+      start_idx : Int32,
+      target_len : Int32,
+      x0 : Double,
+      x1 : Double,
+      y : Double,
+    ) {
+      let steps = 15
+      let cur_len : Ref[Int32] = { val: 0, }
+      cam.burst(
+        0.5,
+        30.0,
+        i => {
+          let t = (i + 1).to_double() / steps.to_double()
+          let eased = if t > 1.0 { 1.0 } else { t }
+          cur_len.val = (target_len.to_double() * eased).round().to_int()
+          let cx = x0 + (x1 - x0) * eased
+          cam.point_xy(cx, y)
+        },
+        () => render(world, start_idx, cur_len.val, "", ""),
+      ) catch {
         err => {
           @sys.sp_eprintln("Film demo failed: \{err}")
           @sys.sp_exit(1)
@@ -352,20 +518,22 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
     let q1 = "Cache tokens in localStorage so sessions survive reloads"
     let q2 = "Move rate limiting into an in-memory map per worker process"
+    let q1_start = agent_proposal_text.find(q1).unwrap_or(55)
+    let q2_start = agent_proposal_text.find(q2).unwrap_or(236)
     let mut world : @core.World = {
       ..@core.World::default(),
       voice: @core.Ready,
     }
 
     // 1. Reading the agent's proposal
-    render(world, 0, "", "")
-    point("passage-1", false)
-    shoot("Reading agent output", world, 0, "", "", 1.2)
+    cam.point_xy(56.0, 140.0)
+    shoot("Reading agent output", world, 0, 0, "", "", 0.8)
 
-    // 2. Select passage #1 and speak over it (⌘E)
-    point("passage-1", true)
-    shoot("Select first passage", world, 1, "", "", 0.9)
+    // 2. Real mouse-drag selection sweep across passage #1 (line 3: y ≈ 140)
+    sweep_select(world, q1_start, q1.length(), 56.0, 412.0, 140.0)
+    shoot("Selected first passage", world, q1_start, q1.length(), "", "", 0.45)
 
+    // Press ⌘E and speak over passage #1
     let (w_rec1, _) = @core.step(
       world,
       @core.SpeakDown(selection=q1, now_ms=0L),
@@ -374,13 +542,13 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     world = w_rec1_l
     cam.hide_cursor()
     cam.burst(
-      2.0,
+      1.6,
       30.0,
       i => {
         let lvl = ((i * 37 + i / 3 * 13) % 29).to_double() / 29.0
         world = @core.step(world, @core.MeterTick(lvl)).0
       },
-      () => render(world, 1, "", "⌘E"),
+      () => render(world, q1_start, q1.length(), "", "⌘E"),
     ) catch {
       err => {
         @sys.sp_eprintln("Film demo failed: \{err}")
@@ -388,7 +556,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       }
     }
     world = @core.step(world, @core.SpeakStopNow).0
-    shoot("Transcribing note 1", world, 1, "", "", 0.8)
+    shoot("Transcribing note 1", world, q1_start, q1.length(), "", "", 0.65)
     world = @core.step(
         world,
         @core.Final(
@@ -396,14 +564,14 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
           "Don't put tokens in localStorage — use an HttpOnly cookie instead.",
         ),
       ).0
-    shoot("Saved note 1", world, 1, "", "", 1.2)
+    shoot("Saved note 1", world, q1_start, q1.length(), "", "", 1.0)
     world = @core.step(world, @core.Cancel).0
 
-    // 3. Select passage #2 and speak over it (⌘E)
-    render(world, 2, "", "")
-    point("passage-3", true)
-    shoot("Select second passage", world, 2, "", "", 0.9)
+    // 3. Real mouse-drag selection sweep across passage #2 (line 5: y ≈ 184)
+    sweep_select(world, q2_start, q2.length(), 56.0, 442.0, 184.0)
+    shoot("Selected second passage", world, q2_start, q2.length(), "", "", 0.45)
 
+    // Press ⌘E and speak over passage #2
     let (w_rec2, _) = @core.step(
       world,
       @core.SpeakDown(selection=q2, now_ms=0L),
@@ -412,13 +580,13 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     world = w_rec2_l
     cam.hide_cursor()
     cam.burst(
-      2.0,
+      1.6,
       30.0,
       i => {
         let lvl = ((i * 41 + i / 2 * 9) % 27).to_double() / 27.0
         world = @core.step(world, @core.MeterTick(lvl)).0
       },
-      () => render(world, 2, "", "⌘E"),
+      () => render(world, q2_start, q2.length(), "", "⌘E"),
     ) catch {
       err => {
         @sys.sp_eprintln("Film demo failed: \{err}")
@@ -426,7 +594,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       }
     }
     world = @core.step(world, @core.SpeakStopNow).0
-    shoot("Transcribing note 2", world, 2, "", "", 0.8)
+    shoot("Transcribing note 2", world, q2_start, q2.length(), "", "", 0.65)
     world = @core.step(
         world,
         @core.Final(
@@ -434,13 +602,15 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
           "Keep Redis for rate limiting — we run multiple pods.",
         ),
       ).0
-    shoot("Saved note 2", world, 2, "", "", 1.2)
+    shoot("Saved note 2", world, q2_start, q2.length(), "", "", 1.0)
     world = @core.step(world, @core.Cancel).0
 
     // 4. Focus the reply box and paste all stacked comments at once (⌃⌘V)
-    render(world, 0, "", "")
-    point("chat-composer", true)
-    shoot("Focus reply box", world, 0, "", "", 0.8)
+    render(world, 0, 0, "", "")
+    cam.point_at("chat-composer", click=true) catch {
+      _ => ()
+    }
+    shoot("Focus reply box", world, 0, 0, "", "", 0.6)
 
     let (w_pasted, effects) = @core.step(world, @core.Paste)
     let mut exported = ""
@@ -451,10 +621,10 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     }
     world = w_pasted
     cam.hide_cursor()
-    shoot("Paste stack (⌃⌘V)", world, 0, exported, "⌃⌘V", 2.4)
+    shoot("Paste stack (⌃⌘V)", world, 0, 0, exported, "⌃⌘V", 1.8)
 
     world = @core.step(world, @core.Cancel).0
-    shoot("Ready to send", world, 0, exported, "", 1.8)
+    shoot("Ready to send", world, 0, 0, exported, "", 1.5)
 
     let written = cam.write(out_base) catch {
       err => {

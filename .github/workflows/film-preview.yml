@@ -15,7 +15,7 @@ env:
   FILM_FPS: "30"          # video frame rate (1..240)
   FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
   FILM_SVG_BURST: "12"    # most frames of one tick burst kept in the SVG
-  FILM_FORMATS: "svg,mp4" # files to write: svg,mp4 | svg | mp4
+  FILM_FORMATS: "svg,mp4,webp" # files to write: svg, mp4, webp (comma list)
   FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
   FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
 
@@ -30,7 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: saiashirwad/mbt-film/.github/actions/setup@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+      - uses: saiashirwad/mbt-film/.github/actions/setup@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
+
+      - name: Ensure webp encoder (img2webp)
+        run: command -v img2webp >/dev/null || brew install -q webp
 
       - name: Cache vendor
         uses: actions/cache@v6
@@ -44,14 +47,20 @@ jobs:
       - name: Record films (demo + UI states)
         run: moon run dev.mbtx film
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+      - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
         with:
+          name: demo
           svg: docs/demo.svg
+          webp: docs/demo.webp
           mp4: docs/demo.mp4
           comment-title: Product demo preview
+          artifact-name: film-demo
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+      - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
         with:
+          name: states
           svg: docs/states.svg
+          webp: docs/states.webp
           mp4: docs/states.mp4
           comment-title: UI states preview
+          artifact-name: film-states
