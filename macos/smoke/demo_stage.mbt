@@ -265,6 +265,9 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
   .set_appearance(
     @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
   )
+  win.set_frame(rect, display=true)
+  win.set_alpha_value(1.0)
+  win.order_front_regardless()
 
   let surface = @UiAppKit.AppKitSurface::new(win)
   let comp : @Ui.UiComp[Unit, StageModel, StageMsg, @Ui.NoEnv] = @UiNative.component(
@@ -317,6 +320,10 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       root.send(SetState(world, highlighted, pasted, hud))
       root.flush()
       root.relayout()
+      if win.content_view() is Some(cv) {
+        cv.layout_subtree_if_needed()
+      }
+      win.display_if_needed()
     }
     let shoot = fn(
       name : String,
