@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 190" width="720" height="190">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8E8E93"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF453A"/>
+    </marker>
+  </defs>
+  <rect width="720" height="190" rx="12" fill="#1C1C1E"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">One-Key Live Annotation Loop (⇧⌘S)</text>
+
+  <!-- Step 1 -->
+  <rect x="24" y="54" width="142" height="68" rx="10" fill="#2C2C2E" stroke="#FFFFFF1F"/>
+  <text x="95" y="80" text-anchor="middle" fill="#FF453A" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="600">Tap ⇧⌘S</text>
+  <text x="95" y="100" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="11">Start live session</text>
+  <text x="95" y="114" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10">Click-through + mic</text>
+
+  <line x1="166" y1="88" x2="196" y2="88" stroke="#8E8E93" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Step 2 -->
+  <rect x="200" y="48" width="224" height="80" rx="10" fill="#2C2C2E" stroke="#FF453A88"/>
+  <text x="312" y="72" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="12" font-weight="600">Interact &amp; Draw Live</text>
+  <text x="312" y="92" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="11">Click/scroll apps normally</text>
+  <text x="312" y="108" text-anchor="middle" fill="#FF9F9A" font-family="-apple-system, sans-serif" font-size="10.5">Hold ⇧⌘S or 2× Shift → red ink</text>
+  <text x="312" y="122" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10">Ink fades 650 ms after lift</text>
+
+  <line x1="424" y1="88" x2="454" y2="88" stroke="#8E8E93" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Step 3 -->
+  <rect x="458" y="54" width="114" height="68" rx="10" fill="#2C2C2E" stroke="#FFFFFF1F"/>
+  <text x="515" y="80" text-anchor="middle" fill="#30D158" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="600">Tap ⇧⌘S</text>
+  <text x="515" y="100" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="11">Stop &amp; export</text>
+  <text x="515" y="114" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10">Silent save</text>
+
+  <line x1="572" y1="88" x2="600" y2="88" stroke="#8E8E93" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Step 4 -->
+  <rect x="604" y="54" width="94" height="68" rx="10" fill="#2C2C2E" stroke="#30D15866"/>
+  <text x="651" y="80" text-anchor="middle" fill="#F2F2F0" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="600">⌃⌘V</text>
+  <text x="651" y="100" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="11">Paste stack</text>
+  <text x="651" y="114" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10">to any agent</text>
+
+  <!-- Optional Freeze branch -->
+  <path d="M 312 128 L 312 148" stroke="#FF453A" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#arrow-red)"/>
+  <rect x="218" y="152" width="188" height="26" rx="13" fill="#252528" stroke="#FFFFFF1A"/>
+  <text x="312" y="169" text-anchor="middle" fill="#AEAEB2" font-family="-apple-system, sans-serif" font-size="10.5">Optional Freeze pill → still tooltips</text>
+</svg>

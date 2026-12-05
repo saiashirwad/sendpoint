@@ -36,7 +36,9 @@ pub fn card_app(
       let m = ctx.model()
       match msg {
         SyncWorld(w) =>
-          if !(w.mode is Recording(_, ..)) && !(w.mode is Transcribing(_, ..)) {
+          if !(w.mode is Recording(_, ..)) &&
+            !(w.mode is Transcribing(_, ..)) &&
+            !(w.mode is AnnotateTranscribing(..)) {
             m.loudness.set(0.0)
           }
         SetLoudness(v) => m.loudness.set(v)

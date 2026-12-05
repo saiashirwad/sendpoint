@@ -21,7 +21,7 @@ pkgtype(kind: "executable")
 options(
   link: {
     "native": {
-      "cc-link-flags": "-framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio",
+      "cc-link-flags": "-framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework ScreenCaptureKit -framework ImageIO",
     },
   },
 )

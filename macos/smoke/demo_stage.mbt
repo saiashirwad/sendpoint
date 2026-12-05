@@ -19,11 +19,12 @@ struct StageModel {
   sel_len : Int32
   pasted_reply : String
   key_hud : String
+  annotate_progress : Double
 }
 
 ///|
 enum StageMsg {
-  SetState(@core.World, Int32, Int32, String, String)
+  SetState(@core.World, Int32, Int32, String, String, Double)
   Card
 }
 
@@ -270,7 +271,69 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
     stage_chat_backdrop(m),
   ]
 
-  if m.world.mode != @core.Idle {
+  if m.world.mode is @core.Annotating(..) {
+    // Frozen-screen annotation overlay: coral frame border, animated ink loop
+    // around item #2, and bottom-center HUD pill.
+    let loop_w = (470.0 * m.annotate_progress).max(28.0)
+    let loop_layer : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = []
+    if m.annotate_progress > 0.02 {
+      loop_layer.push(
+        @UiNative.vstack(
+          grow=true,
+          align=Start,
+          justify=Start,
+          padding=@UiNative.Insets::make(top=150.0, left=42.0),
+          [
+            @UiNative.vstack(
+              width=loop_w,
+              height=28.0,
+              class="rounded-[14px] border-2 border-[#FF453AF5] bg-[#FF453A14]",
+              [],
+            ),
+          ],
+        ),
+      )
+    }
+    loop_layer.push(
+      @UiNative.vstack(
+        grow=true,
+        align=Center,
+        justify=End,
+        padding=@UiNative.Insets::make(bottom=26.0),
+        [
+          @UiNative.hstack(
+            height=32.0,
+            spacing=8.0,
+            align=Center,
+            padding=@UiNative.Insets::make(left=14.0, right=14.0),
+            class="bg-[#1C1C1EE6] rounded-[16px] border border-[#FFFFFF24]",
+            [
+              @UiNative.vstack(
+                width=8.0,
+                height=8.0,
+                class="bg-[#FF453A] rounded-[4px]",
+                [],
+              ),
+              stage_text(
+                "0:03  ·  2 frames   |   Pen   Freeze   Done   ×",
+                12.0,
+                "text-[#F2F2F0F5]",
+                weight=Medium,
+              ),
+            ],
+          ),
+        ],
+      ),
+    )
+    layers.push(
+      @UiNative.zstack(
+        align=Stretch,
+        grow=true,
+        class="border-2 border-[#FF453AA6]",
+        loop_layer,
+      ),
+    )
+  } else if m.world.mode != @core.Idle {
     let card_m : @ui.CardModel = {
       world: m.world,
       focus_seq: 0,
@@ -416,14 +479,30 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         sel_len: 0,
         pasted_reply: "",
         key_hud: "",
+        annotate_progress: 0.0,
       }
       ctx.set(initial)
     },
     update=fn(ctx, msg) {
       let cur = ctx.model()
       match msg {
-        SetState(world, sel_start, sel_len, pasted_reply, key_hud) =>
-          ctx.set({ ..cur, world, sel_start, sel_len, pasted_reply, key_hud, })
+        SetState(
+          world,
+          sel_start,
+          sel_len,
+          pasted_reply,
+          key_hud,
+          annotate_progress,
+        ) =>
+          ctx.set({
+            ..cur,
+            world,
+            sel_start,
+            sel_len,
+            pasted_reply,
+            key_hud,
+            annotate_progress,
+          })
         Card => ctx.set(cur)
       }
     },
@@ -448,14 +527,17 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       options~,
     )
 
-    let render = fn(
+    let render_ann = fn(
       world : @core.World,
       sel_start : Int32,
       sel_len : Int32,
       pasted : String,
       hud : String,
+      annotate_progress : Double,
     ) {
-      root.send(SetState(world, sel_start, sel_len, pasted, hud))
+      root.send(
+        SetState(world, sel_start, sel_len, pasted, hud, annotate_progress),
+      )
       root.flush()
       root.relayout()
       for _, pair in agent_tvs {
@@ -469,6 +551,15 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         cv.layout_subtree_if_needed()
       }
       win.display_if_needed()
+    }
+    let render = fn(
+      world : @core.World,
+      sel_start : Int32,
+      sel_len : Int32,
+      pasted : String,
+      hud : String,
+    ) {
+      render_ann(world, sel_start, sel_len, pasted, hud, 0.0)
     }
     // Hard cut (fade=0.0): zero crossfade flashing/ghosting in SVG or WebP.
     let shoot = fn(
@@ -518,9 +609,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     }
 
     let q1 = "Cache tokens in localStorage so sessions survive reloads"
-    let q2 = "Move rate limiting into an in-memory map per worker process"
     let q1_start = agent_proposal_text.find(q1).unwrap_or(55)
-    let q2_start = agent_proposal_text.find(q2).unwrap_or(236)
     let mut world : @core.World = {
       ..@core.World::default(),
       voice: @core.Ready,
@@ -568,42 +657,50 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     shoot("Saved note 1", world, q1_start, q1.length(), "", "", 1.0)
     world = @core.step(world, @core.Cancel).0
 
-    // 3. Real mouse-drag selection sweep across passage #2 (line 5: y ≈ 184)
-    sweep_select(world, q2_start, q2.length(), 56.0, 442.0, 184.0)
-    shoot("Selected second passage", world, q2_start, q2.length(), "", "", 0.45)
-
-    // Press ⌘E and speak over passage #2
-    let (w_rec2, _) = @core.step(
-      world,
-      @core.SpeakDown(selection=q2, now_ms=0L),
-    )
-    let (w_rec2_l, _) = @core.step(w_rec2, @core.SpeakUp(now_ms=80L))
-    world = w_rec2_l
-    cam.hide_cursor()
+    // 3. Frozen-screen annotation (⇧⌘S): circle item #2 while speaking
+    world = @core.step(world, @core.AnnotateStart).0
+    let ann_steps = 20
+    let ann_prog : Ref[Double] = { val: 0.0, }
     cam.burst(
-      1.6,
+      1.2,
       30.0,
       i => {
-        let lvl = ((i * 41 + i / 2 * 9) % 27).to_double() / 27.0
-        world = @core.step(world, @core.MeterTick(lvl)).0
+        let t = (i + 1).to_double() / ann_steps.to_double()
+        let eased = if t > 1.0 { 1.0 } else { t }
+        ann_prog.val = eased
+        let cx = 50.0 + 454.0 * eased
+        cam.point_xy(cx, 164.0)
       },
-      () => render(world, q2_start, q2.length(), "", "⌘E"),
+      () => render_ann(world, 0, 0, "", "⇧⌘S", ann_prog.val),
     ) catch {
       err => {
         @sys.sp_eprintln("Film demo failed: \{err}")
         @sys.sp_exit(1)
       }
     }
-    world = @core.step(world, @core.SpeakStopNow).0
-    shoot("Transcribing note 2", world, q2_start, q2.length(), "", "", 0.65)
+    cam.hide_cursor()
+    render_ann(world, 0, 0, "", "↩", 1.0)
+    cam.snap("Annotated item #2", hold=0.45, fade=0.0) catch {
+      err => {
+        @sys.sp_eprintln("Film demo failed: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+    world = @core.step(
+        world,
+        @core.AnnotateFinish(
+          image_path="Contact sheet: /Users/you/Library/Caches/Sendpoint/attachments/2026-12-05-204512/contact-sheet.png\n- #1 (0:01) [clicked] — .../frame-01.png\n- #2 (0:03) [marked] — .../frame-02.png",
+        ),
+      ).0
+    shoot("Transcribing annotation", world, 0, 0, "", "", 0.65)
     world = @core.step(
         world,
         @core.Final(
           take=world.take,
-          "Keep Redis for rate limiting — we run multiple pods.",
+          "Keep retries at 2 max so failed requests don't stall.",
         ),
       ).0
-    shoot("Saved note 2", world, q2_start, q2.length(), "", "", 1.0)
+    shoot("Saved annotation", world, 0, 0, "", "", 1.0)
     world = @core.step(world, @core.Cancel).0
 
     // 4. Focus the reply box and paste all stacked comments at once (⌃⌘V)

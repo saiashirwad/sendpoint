@@ -106,6 +106,27 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
+fn preview_display_text(body : String) -> String {
+  let markers = ["Contact sheet:", "![Annotation]("]
+  for marker in markers {
+    if body[:].find(marker) is Some(idx) {
+      let before = body[:].clamped_view(start=0, end=idx).trim().to_owned()
+      let suffix = if marker == "Contact sheet:" {
+        "Recording"
+      } else {
+        "Screenshot"
+      }
+      if before.is_empty() {
+        return "\{suffix} saved"
+      } else {
+        return "\{before} · \{suffix}"
+      }
+    }
+  }
+  body
+}
+
+///|
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let (draft, editable) : (@core.Draft, Bool) = match m.world.mode {
     Drafting(d, ..) => (d, true)
@@ -182,7 +203,7 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     }
     VoiceSetup(_, ..) =>
       hint("↩", "Type instead", Some(EditVoiceSetup), "voice-type-instead")
-    Transcribing(_, ..) =>
+    Transcribing(_, ..) | AnnotateTranscribing(..) =>
       @UiNative.hstack(spacing=7.0, align=Center, [
         dot("bg-[#8E8E8A]"),
         ink_text(
@@ -209,9 +230,10 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   match m.world.mode {
     VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
     Recording(_, ..) => kids.push(waveform(m.world.meter, false))
-    Transcribing(_, ..) => kids.push(waveform(m.world.meter, true))
+    Transcribing(_, ..) | AnnotateTranscribing(..) =>
+      kids.push(waveform(m.world.meter, true))
     VoicePreview(d, ..) => {
-      let wrapped = wrap_excerpt_lines(d.body, 52, 3)
+      let wrapped = wrap_excerpt_lines(preview_display_text(d.body), 52, 3)
       let line_nodes : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
       for i in 0..<wrapped.length() {
         if i == 0 {
@@ -241,7 +263,10 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     _ => kids.push(note_editor(m, draft.body, "Add a note…", editable, 64.0))
   }
   let interactive_queue = match m.world.mode {
-    Recording(_, ..) | Transcribing(_, ..) | VoicePreview(_, ..) => false
+    Recording(_, ..)
+    | Transcribing(_, ..)
+    | AnnotateTranscribing(..)
+    | VoicePreview(_, ..) => false
     _ => true
   }
   kids.push(card_footer(m.world, true, status, interactive_queue~))

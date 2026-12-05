@@ -7,6 +7,9 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
+  AnnotateDone(String)
+  AnnotateCancel
+  AnnotateError(String)
 }
 
 ///|
@@ -77,6 +80,15 @@ extern "C" fn cc_sp_speech_cancel() -> Unit = "mbt_sp_speech_cancel"
 extern "C" fn cc_sp_speech_level() -> Double = "mbt_sp_speech_level"
 
 ///|
+extern "C" fn cc_sp_annotate_begin() -> Unit = "mbt_sp_annotate_begin"
+
+///|
+extern "C" fn cc_sp_annotate_key(down : Int32) -> Unit = "mbt_sp_annotate_key"
+
+///|
+extern "C" fn cc_sp_annotate_end() -> Unit = "mbt_sp_annotate_end"
+
+///|
 extern "C" fn cc_sp_exit(code : Int32) -> Unit = "mbt_sp_exit"
 
 ///|
@@ -109,6 +121,15 @@ pub fn sp_drain_events() -> Array[NativeEvent] {
       4 => {
         let text = @utf8.decode_lossy(cc_sp_event_text()[:])
         events.push(SpeechFinal(take=arg1, text~))
+      }
+      5 => {
+        let path = @utf8.decode_lossy(cc_sp_event_text()[:])
+        events.push(AnnotateDone(path))
+      }
+      6 => events.push(AnnotateCancel)
+      7 => {
+        let msg = @utf8.decode_lossy(cc_sp_event_text()[:])
+        events.push(AnnotateError(msg))
       }
       _ => ()
     }
@@ -187,6 +208,21 @@ pub fn sp_speech_cancel() -> Unit {
 ///|
 pub fn sp_speech_level() -> Double {
   cc_sp_speech_level()
+}
+
+///|
+pub fn sp_annotate_begin() -> Unit {
+  cc_sp_annotate_begin()
+}
+
+///|
+pub fn sp_annotate_key(down : Bool) -> Unit {
+  cc_sp_annotate_key(if down { 1 } else { 0 })
+}
+
+///|
+pub fn sp_annotate_end() -> Unit {
+  cc_sp_annotate_end()
 }
 
 ///|

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 195" width="720" height="195">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8E8E93"/>
+    </marker>
+  </defs>
+  <rect width="720" height="195" rx="12" fill="#1C1C1E"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">Capture Signals → Keyframes → Markdown Stack Note</text>
+
+  <!-- Left column: triggers -->
+  <rect x="24" y="48" width="166" height="32" rx="8" fill="#2C2C2E" stroke="#FFFFFF1A"/>
+  <text x="107" y="68" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="11">Global clicks (ripple)</text>
+
+  <rect x="24" y="88" width="166" height="32" rx="8" fill="#2C2C2E" stroke="#FF453A66"/>
+  <text x="107" y="108" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="11">Ink stroke lifted</text>
+
+  <rect x="24" y="128" width="166" height="32" rx="8" fill="#2C2C2E" stroke="#FFFFFF1A"/>
+  <text x="107" y="148" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="11">64×36 luma scene diff</text>
+
+  <line x1="190" y1="64" x2="232" y2="96" stroke="#8E8E93" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="190" y1="104" x2="232" y2="104" stroke="#8E8E93" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="190" y1="144" x2="232" y2="112" stroke="#8E8E93" stroke-width="1.3" marker-end="url(#arr)"/>
+
+  <!-- Middle: ScreenCaptureKit + sherpa-onnx -->
+  <rect x="236" y="54" width="184" height="100" rx="10" fill="#2C2C2E" stroke="#FFFFFF24"/>
+  <text x="328" y="78" text-anchor="middle" fill="#F2F2F0" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">stub_annotate.m</text>
+  <text x="328" y="98" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5">ScreenCaptureKit keyframes</text>
+  <text x="328" y="114" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5">frame-01..NN.png</text>
+  <text x="328" y="130" text-anchor="middle" fill="#FF9F9A" font-family="-apple-system, sans-serif" font-size="10.5">+ numbered contact-sheet.png</text>
+  <text x="328" y="146" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="9.5">+ warm sherpa-onnx transcript</text>
+
+  <line x1="420" y1="104" x2="452" y2="104" stroke="#8E8E93" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Right: Markdown note -->
+  <rect x="456" y="48" width="240" height="114" rx="10" fill="#18181B" stroke="#30D15866"/>
+  <text x="470" y="68" fill="#30D158" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.5" font-weight="600">stack-1.md (pasted via ⌃⌘V)</text>
+  <text x="470" y="88" fill="#F2F2F0" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10">"Keep retries at 2 max..."</text>
+  <text x="470" y="106" fill="#AEAEB2" font-family="ui-monospace, SFMono-Regular, monospace" font-size="9.5">Contact sheet: .../contact-sheet.png</text>
+  <text x="470" y="122" fill="#AEAEB2" font-family="ui-monospace, SFMono-Regular, monospace" font-size="9.5">- #1 (0:00) [start] — frame-01.png</text>
+  <text x="470" y="137" fill="#AEAEB2" font-family="ui-monospace, SFMono-Regular, monospace" font-size="9.5">- #2 (0:03) [clicked] — frame-02.png</text>
+  <text x="470" y="152" fill="#AEAEB2" font-family="ui-monospace, SFMono-Regular, monospace" font-size="9.5">- #3 (0:06) [marked] — frame-03.png</text>
+</svg>

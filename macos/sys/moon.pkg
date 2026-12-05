@@ -12,6 +12,7 @@ options(
     "stub_ax.m",
     "stub_hotkeys.m",
     "stub_speech.m",
+    "stub_annotate.m",
   ],
   link: {
     "native": { "stub-cc-flags": "-O2 -DNDEBUG -Ivendor/sherpa-onnx/include" },

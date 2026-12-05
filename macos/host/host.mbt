@@ -8,6 +8,9 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String) -> Unit
   fn mic_cancel(Self) -> Unit
+  fn annotate_begin(Self) -> Unit
+  fn annotate_key(Self, Bool) -> Unit
+  fn annotate_end(Self) -> Unit
   fn reload_voice_model(Self, String) -> Unit
   fn paste_text(Self, String) -> Unit
   fn open_file(Self, String) -> Unit
@@ -74,6 +77,21 @@ pub impl Host for LiveHost with fn mic_stop(_self, take, quote) {
 ///|
 pub impl Host for LiveHost with fn mic_cancel(_self) {
   @sys.sp_speech_cancel()
+}
+
+///|
+pub impl Host for LiveHost with fn annotate_begin(_self) {
+  @sys.sp_annotate_begin()
+}
+
+///|
+pub impl Host for LiveHost with fn annotate_key(_self, down) {
+  @sys.sp_annotate_key(down)
+}
+
+///|
+pub impl Host for LiveHost with fn annotate_end(_self) {
+  @sys.sp_annotate_end()
 }
 
 ///|

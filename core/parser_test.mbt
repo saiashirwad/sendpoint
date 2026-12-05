@@ -45,6 +45,7 @@ test "format_config and parse_config round-trip" {
       #|note = "ctrl+cmd+n"
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
+      #|annotate = "shift+cmd+s"
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
@@ -81,7 +82,13 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
     (cfg.keys, cfg.names, cfg.voice_model, warnings),
     content=(
       #|(
-      #|  <FixedArray: [Some({ code: 40, mods: Mods(256) }), None, None]>,
+      #|  <FixedArray:
+      #|    [
+      #|      Some({ code: 40, mods: Mods(256) }),
+      #|      None,
+      #|      None,
+      #|      Some({ code: 1, mods: Mods(768) }),
+      #|    ]>,
       #|  <FixedArray:
       #|    ["Reading notes", "Work \"Notes\"", "Questions", "Scratch"]>,
       #|  "parakeet-unified-en-0.6b-int8",

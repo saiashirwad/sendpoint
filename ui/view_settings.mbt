@@ -119,6 +119,13 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         "shortcut-rec-paste",
       ),
       hairline(),
+      key_row(
+        @core.Annotate,
+        "Annotate screen",
+        "Tap to record live, hold to draw",
+        "shortcut-rec-annotate",
+      ),
+      hairline(),
       settings_row(
         "Voice language",
         match m.world.voice {
