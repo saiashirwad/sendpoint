@@ -14,9 +14,6 @@ concurrency:
   group: film-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  MOONBIT_VERSION: "0.1.20261126"
-
 jobs:
   film:
     runs-on: macos-15
@@ -30,12 +27,12 @@ jobs:
           path: |
             ~/.moon
             vendor
-          key: film-${{ runner.os }}-${{ env.MOONBIT_VERSION }}-${{ hashFiles('dev.mbtx') }}
+          key: film-${{ runner.os }}-latest-${{ hashFiles('dev.mbtx') }}
 
       - name: Install MoonBit
         run: |
           if [ ! -x "$HOME/.moon/bin/moon" ]; then
-            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s "$MOONBIT_VERSION"
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash   # installer has no usable pin for 0.1.20261126 (403); uses latest
           fi
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
