@@ -1,0 +1,850 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+}
+----
+
+///|
+/// Unified MoonBit automation script for Sendpoint:
+///   moon run dev.mbtx <check|build|check-app|smoke|shots|install|uninstall|fetch-vendor|package> [args...]
+
+///|
+let app_name : String = "Sendpoint"
+
+///|
+let bundle_id : String = "app.sendpoint"
+
+///|
+let moon_pkgs : ReadOnlyArray[String] = [
+  "core", "ui", "macos/sys", "macos/host", "macos/app", "macos/smoke",
+]
+
+///|
+fn fail(msg : String) -> Unit {
+  println("Error: \{msg}")
+  @env.exit(1)
+}
+
+///|
+async fn run_cmd(
+  prog : String,
+  args : Array[String],
+  extra_env? : Map[String, String],
+  cwd? : StringView,
+) -> Unit {
+  let _ = @process.run(
+    prog,
+    args,
+    extra_env?,
+    cwd?,
+    stdout=Inherit,
+    stderr=Inherit,
+  )
+}
+
+///|
+async fn run_status(
+  prog : String,
+  args : Array[String],
+  extra_env? : Map[String, String],
+) -> Int32 {
+  let res = @process.run(
+    prog,
+    args,
+    extra_env?,
+    stdout=Discard,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  )
+  res.exit_code
+}
+
+///|
+async fn capture(
+  prog : String,
+  args : Array[String],
+  extra_env? : Map[String, String],
+  cwd? : StringView,
+) -> String {
+  let res = @process.run(
+    prog,
+    args,
+    extra_env?,
+    cwd?,
+    stdout=Collect,
+    stderr=Collect,
+  )
+  res.stdout_text().trim().to_owned()
+}
+
+///|
+async fn capture_opt(
+  prog : String,
+  args : Array[String],
+  cwd? : StringView,
+) -> String? {
+  let res = @process.run(
+    prog,
+    args,
+    cwd?,
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  )
+  if res.exit_code == 0 {
+    Some(res.stdout_text().trim().to_owned())
+  } else {
+    None
+  }
+}
+
+///|
+async fn resolve_sdkroot() -> String {
+  match @env.get_env_var("OBJC2_SDKROOT") {
+    Some(s) if !s.is_empty() => s
+    _ => capture("xcrun", ["--sdk", "macosx", "--show-sdk-path"])
+  }
+}
+
+///|
+fn env_with(pairs : Array[(String, String)]) -> Map[String, String] {
+  let m : Map[String, String] = Map([])
+  for p in pairs {
+    m[p.0] = p.1
+  }
+  m
+}
+
+///|
+async fn ensure_vendor() -> Unit {
+  if !@fs.exists("vendor/mbt-ui-native/.git") {
+    cmd_fetch_vendor()
+  }
+}
+
+///|
+async fn copy_file(src : String, dst : String) -> Unit {
+  let data = @fs.read_binary(src)
+  @fs.write_binary(dst, data[:], create_mode=CreateOrTruncate)
+}
+
+///|
+async fn copy_dir(src : String, dst : String) -> Unit {
+  run_cmd("cp", ["-R", src, dst])
+}
+
+///|
+async fn plist_read(plist : String, key : String) -> String {
+  capture("/usr/libexec/PlistBuddy", ["-c", "Print :\{key}", plist])
+}
+
+///|
+async fn plist_set(plist : String, key : String, val : String) -> Unit {
+  run_cmd("/usr/libexec/PlistBuddy", ["-c", "Set :\{key} \{val}", plist])
+}
+
+///|
+async fn find_signing_identity() -> String {
+  if @env.get_env_var("CODESIGN_IDENTITY") is Some(id) && !id.is_empty() {
+    return id
+  }
+  match capture_opt("security", ["find-identity", "-v", "-p", "codesigning"]) {
+    Some(out) => {
+      for line in out.split("\n") {
+        if line.contains("Developer ID Application") ||
+          line.contains("Apple Development") {
+          let parts : Array[StringView] = line.split("\"").collect()
+          if parts.length() >= 2 {
+            return parts[1].to_owned()
+          }
+        }
+      }
+      "-"
+    }
+    None => "-"
+  }
+}
+
+///|
+async fn quit_running_app() -> Unit {
+  println("==> Quitting any running copy")
+  ignore(run_status("pkill", ["-x", app_name]))
+  for _ in 0..<40 {
+    if run_status("pgrep", ["-x", app_name]) != 0 {
+      return
+    }
+    @async.sleep(100)
+  }
+  if run_status("pgrep", ["-x", app_name]) == 0 {
+    println("    Existing copy did not quit; stopping it now")
+    ignore(run_status("pkill", ["-KILL", "-x", app_name]))
+  }
+}
+
+///|
+async fn cmd_fetch_vendor() -> Unit {
+  @fs.mkdir("vendor", recursive=true, allow_existing=true)
+  let repos : ReadOnlyArray[(String, String)] = [
+    ("mbt-ui-native", "f2e171435326da67bd05c9115174267d6dfd8770"),
+    ("mbt-ui", "4cb90988a54bf97435f3ad777e0238ca2201699e"),
+    ("mbt-reactive", "3ad250c1b55d257f25c9a27b3ce9a4872e52bdb5"),
+    ("mbt-reconciler", "8c075f0d0e9e479814d6b9055d6f7273730e7b3d"),
+    ("mbt-taffy", "d086ef345be9d960618c321b6eda14eb5769e492"),
+    ("mbt-tailwind", "25b72569de9c107311c939a9307ee63663ee9b02"),
+    ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
+    ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
+    ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
+  ]
+  let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
+
+  @async.with_task_group(fn(group) {
+    for entry in repos {
+      let (repo, sha) = entry
+      group.spawn_bg(async fn() {
+        let dir = "vendor/\{repo}"
+        if !@fs.exists("\{dir}/.git") {
+          println("Cloning opraying/\{repo} (\{sha})...")
+          run_cmd("git", ["init", "-q", dir])
+          run_cmd("git", [
+            "-C",
+            dir,
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/opraying/\{repo}.git",
+          ])
+        }
+        if capture_opt("git", ["-C", dir, "rev-parse", "HEAD"]) != Some(sha) {
+          run_cmd("git", ["-C", dir, "fetch", "--depth", "1", "origin", sha])
+          run_cmd("git", ["-C", dir, "checkout", "-q", "--detach", sha])
+        }
+        if repo == "mbt-objc2" {
+          run_cmd("git", ["-C", dir, "submodule", "sync", "-q"])
+          let gen_dir = "\{dir}/generated"
+          if !@fs.exists("\{gen_dir}/.git") {
+            run_cmd("git", [
+              "-C",
+              dir,
+              "submodule",
+              "update",
+              "--init",
+              "--depth",
+              "1",
+              "generated",
+            ])
+          }
+          if capture_opt("git", ["-C", gen_dir, "rev-parse", "HEAD"]) !=
+            Some(objc2_gen_sha) {
+            run_cmd("git", [
+              "-C",
+              gen_dir,
+              "fetch",
+              "--depth",
+              "1",
+              "origin",
+              objc2_gen_sha,
+            ])
+            run_cmd("git", [
+              "-C",
+              gen_dir,
+              "checkout",
+              "-q",
+              "--detach",
+              objc2_gen_sha,
+            ])
+          }
+        }
+      })
+    }
+  })
+
+  let unused : ReadOnlyArray[String] = [
+    "vendor/mbt-linux",
+    "vendor/mbt-jni",
+    "vendor/mbt-win32",
+    "vendor/mbt-ui-native/UiGtk",
+    "vendor/mbt-ui-native/UiAndroid",
+    "vendor/mbt-ui-native/UiWin32",
+    "vendor/mbt-ui-native/examples/notebook/linux",
+    "vendor/mbt-ui-native/examples/notebook/android",
+    "vendor/mbt-ui-native/examples/notebook/windows",
+    "vendor/mbt-ui-native/examples/notebook/win32",
+  ]
+  for path in unused {
+    @fs.remove(path, recursive=true, allow_missing=true)
+  }
+
+  let mod_path = "vendor/mbt-ui-native/moon.mod"
+  if @fs.exists(mod_path) {
+    let original = @fs.read_text(mod_path)
+    let kept : Array[String] = []
+    for line in original.split("\n") {
+      if !line.contains("\"opraying/linux@") &&
+        !line.contains("\"opraying/jni@") &&
+        !line.contains("\"opraying/win32@") {
+        kept.push(line.to_owned())
+      }
+    }
+    let filtered = kept.join("\n")
+    if filtered != original {
+      @fs.write_text(mod_path, filtered, create_mode=CreateOrTruncate)
+    }
+  }
+}
+
+///|
+async fn cmd_check() -> Unit {
+  ensure_vendor()
+  let sdkroot = resolve_sdkroot()
+  let mac_env = env_with([("OBJC2_SDKROOT", sdkroot), ("MBT_TARGET", "macos")])
+  let js_env = env_with([("OBJC2_SDKROOT", sdkroot), ("MBT_TARGET", "js")])
+  let pkgs : Array[String] = []
+  for p in moon_pkgs {
+    pkgs.push(p)
+  }
+
+  @async.with_task_group(fn(group) {
+    group.spawn_bg(async fn() {
+      let fmt_args : Array[String] = ["fmt", "--check"]
+      for p in pkgs {
+        fmt_args.push(p)
+      }
+      run_cmd("moon", fmt_args)
+
+      let check_args : Array[String] = [
+        "check", "--deny-warn", "--target", "native",
+      ]
+      for p in pkgs {
+        check_args.push(p)
+      }
+      run_cmd("moon", check_args, extra_env=mac_env)
+      run_cmd("moon", ["test", "--target", "native", "core", "ui"], extra_env=mac_env)
+      run_cmd(
+        "moon",
+        ["check", "--deny-warn", "--target", "js", "core", "ui"],
+        extra_env=js_env,
+      )
+      run_cmd("moon", ["test", "--target", "js", "core", "ui"], extra_env=js_env)
+
+      let info_args : Array[String] = ["info", "--target", "native"]
+      for p in pkgs {
+        info_args.push(p)
+      }
+      run_cmd("moon", info_args, extra_env=mac_env)
+
+      if run_status("git", ["rev-parse", "--is-inside-work-tree"]) == 0 {
+        let mbti_files : Array[String] = []
+        for p in pkgs {
+          let f = "\{p}/pkg.generated.mbti"
+          if @fs.exists(f) {
+            mbti_files.push(f)
+          }
+        }
+        if !mbti_files.is_empty() {
+          let ls_args : Array[String] = ["ls-files", "--error-unmatch"]
+          for f in mbti_files {
+            ls_args.push(f)
+          }
+          if run_status("git", ls_args) == 0 {
+            let diff_args : Array[String] = ["diff", "--exit-code", "--"]
+            for f in mbti_files {
+              diff_args.push(f)
+            }
+            if run_status("git", diff_args) != 0 {
+              fail(
+                "pkg.generated.mbti drifted; run 'moon info' and commit the update.",
+              )
+            }
+          }
+        }
+      }
+    })
+
+    group.spawn_bg(async fn() {
+      @fs.mkdir(".build", recursive=true, allow_existing=true)
+      run_cmd("cc", [
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-DSP_TEST_NO_APPKIT",
+        "-x",
+        "c",
+        "macos/sys/stub_events.m",
+        "macos/sys/asan_test.c",
+        "-lpthread",
+        "-o",
+        ".build/asan_test",
+      ])
+      run_cmd(".build/asan_test", [])
+    })
+
+    group.spawn_bg(async fn() {
+      run_cmd("cargo", ["check", "--manifest-path", "asr/Cargo.toml"])
+    })
+  })
+}
+
+///|
+async fn cmd_check_app(app : String) -> Unit {
+  let plist = "\{app}/Contents/Info.plist"
+  run_cmd("plutil", ["-lint", plist])
+
+  let expected : ReadOnlyArray[(String, String)] = [
+    ("CFBundleIdentifier", bundle_id),
+    ("CFBundleExecutable", app_name),
+    ("CFBundlePackageType", "APPL"),
+    ("LSMinimumSystemVersion", "15.0"),
+    ("LSUIElement", "true"),
+    ("ATSApplicationFontsPath", "Fonts"),
+  ]
+  for pair in expected {
+    let actual = plist_read(plist, pair.0)
+    if actual != pair.1 {
+      fail("App verification failed: \{pair.0}: expected '\{pair.1}', got '\{actual}'")
+    }
+  }
+  let non_empty : ReadOnlyArray[String] = [
+    "CFBundleVersion",
+    "CFBundleShortVersionString",
+    "NSMicrophoneUsageDescription",
+    "NSSpeechRecognitionUsageDescription",
+  ]
+  for key in non_empty {
+    if plist_read(plist, key).is_empty() {
+      fail("App verification failed: \{key} is empty")
+    }
+  }
+
+  let bin = "\{app}/Contents/MacOS/\{app_name}"
+  if !@fs.can_execute(bin) {
+    fail("App verification failed: missing executable: \{bin}")
+  }
+  let bin_file = capture("file", [bin])
+  if !bin_file.contains("Mach-O") || !bin_file.contains("executable") {
+    fail("App verification failed: not a Mach-O executable: \{bin}")
+  }
+
+  let asr_lib = "\{app}/Contents/Frameworks/libsendpoint_asr.dylib"
+  if !@fs.exists(asr_lib) {
+    fail("App verification failed: missing asr dylib: \{asr_lib}")
+  }
+  let asr_file = capture("file", [asr_lib])
+  if !asr_file.contains("Mach-O") || !asr_file.contains("dynamically linked shared library") {
+    fail("App verification failed: not a Mach-O dylib: \{asr_lib}")
+  }
+
+  let otool = capture("otool", ["-L", bin])
+  if !otool.contains("AppKit.framework") {
+    fail("App verification failed: missing AppKit link")
+  }
+  if otool.contains("JavaScriptCore") {
+    fail("App verification failed: unexpected JavaScriptCore link")
+  }
+
+  let icon_src = @fs.read_binary("Resources/AppIcon.icns")
+  let icon_dst = @fs.read_binary("\{app}/Contents/Resources/AppIcon.icns")
+  if icon_src != icon_dst {
+    fail("App verification failed: AppIcon.icns mismatch")
+  }
+
+  for entry in @fs.readdir("Resources/Fonts", sort=true) {
+    if entry.has_suffix(".ttf") {
+      let src_b = @fs.read_binary("Resources/Fonts/\{entry}")
+      let dst_b = @fs.read_binary("\{app}/Contents/Resources/Fonts/\{entry}")
+      if src_b != dst_b {
+        fail("App verification failed: font mismatch (\{entry})")
+      }
+    }
+  }
+
+  run_cmd("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app])
+  let tmp = @fs.tmpdir(prefix="sendpoint-ent")
+  let ent_path = "\{tmp}/entitlements.plist"
+  let ent_xml = capture("codesign", ["--display", "--entitlements", ":-", app])
+  @fs.write_text(ent_path, ent_xml, create_mode=CreateOrTruncate)
+  let audio_ent = plist_read(
+    ent_path,
+    "com.apple.security.device.audio-input",
+  )
+  @fs.remove(tmp, recursive=true, allow_missing=true)
+  if audio_ent != "true" {
+    fail("App verification failed: missing audio-input entitlement")
+  }
+  println("Verified \{app} successfully")
+}
+
+///|
+async fn cmd_build(config : String) -> Unit {
+  ensure_vendor()
+  let sdkroot = resolve_sdkroot()
+  let mac_env = env_with([("OBJC2_SDKROOT", sdkroot), ("MBT_TARGET", "macos")])
+  let is_release = config == "release"
+  let app = "dist/\{app_name}.app"
+  let asr_lib = if is_release {
+    "asr/target/release/libsendpoint_asr.dylib"
+  } else {
+    "asr/target/debug/libsendpoint_asr.dylib"
+  }
+  let macos_exe = if is_release {
+    "_build/native/release/build/texoport/sendpoint/macos/app/app.exe"
+  } else {
+    "_build/native/debug/build/texoport/sendpoint/macos/app/app.exe"
+  }
+
+  @async.with_task_group(fn(group) {
+    group.spawn_bg(async fn() {
+      let args : Array[String] = [
+        "build", "--manifest-path", "asr/Cargo.toml",
+      ]
+      if is_release {
+        args.push("--release")
+      }
+      run_cmd("cargo", args)
+    })
+    group.spawn_bg(async fn() {
+      let args : Array[String] = ["build", "--target", "native"]
+      if is_release {
+        args.push("--release")
+      }
+      args.push("macos/app")
+      run_cmd("moon", args, extra_env=mac_env)
+    })
+  })
+
+  @fs.remove(app, recursive=true, allow_missing=true)
+  @fs.mkdir("\{app}/Contents/MacOS", recursive=true, allow_existing=true)
+  @fs.mkdir("\{app}/Contents/Resources/Fonts", recursive=true, allow_existing=true)
+  @fs.mkdir("\{app}/Contents/Frameworks", recursive=true, allow_existing=true)
+
+  let dest_bin = "\{app}/Contents/MacOS/\{app_name}"
+  let dest_asr = "\{app}/Contents/Frameworks/libsendpoint_asr.dylib"
+  let dest_plist = "\{app}/Contents/Info.plist"
+  copy_file(macos_exe, dest_bin)
+  @fs.chmod(dest_bin, 0o755)
+  copy_file(asr_lib, dest_asr)
+  copy_file("Resources/Info.plist", dest_plist)
+  copy_file("Resources/AppIcon.icns", "\{app}/Contents/Resources/AppIcon.icns")
+  for entry in @fs.readdir("Resources/Fonts", sort=true) {
+    if entry.has_suffix(".ttf") {
+      copy_file(
+        "Resources/Fonts/\{entry}",
+        "\{app}/Contents/Resources/Fonts/\{entry}",
+      )
+    }
+  }
+
+  let build_num = capture_opt("git", ["rev-list", "--count", "HEAD"]).unwrap_or("1")
+  plist_set(dest_plist, "CFBundleVersion", build_num)
+  if @env.get_env_var("VERSION") is Some(ver) && !ver.is_empty() {
+    plist_set(dest_plist, "CFBundleShortVersionString", ver)
+  }
+
+  ignore(
+    run_status("install_name_tool", [
+      "-add_rpath", "@executable_path/../Frameworks", dest_bin,
+    ]),
+  )
+
+  let sign_id = find_signing_identity()
+  let ts_flag = if sign_id.has_prefix("Developer ID Application") {
+    "--timestamp"
+  } else {
+    "--timestamp=none"
+  }
+  let dylib_args : Array[String] = ["--force"]
+  let app_args : Array[String] = ["--force"]
+  if sign_id != "-" {
+    dylib_args.push("--options")
+    dylib_args.push("runtime")
+    app_args.push("--options")
+    app_args.push("runtime")
+  }
+  dylib_args.push("--sign")
+  dylib_args.push(sign_id)
+  dylib_args.push(dest_asr)
+  run_cmd("codesign", dylib_args)
+
+  app_args.push(ts_flag)
+  app_args.push("--entitlements")
+  app_args.push("Resources/Sendpoint.entitlements")
+  app_args.push("--sign")
+  app_args.push(sign_id)
+  app_args.push(app)
+  run_cmd("codesign", app_args)
+
+  cmd_check_app(app)
+  let signed_label = if sign_id == "-" { "ad-hoc" } else { sign_id }
+  println("Built \{app} (signed: \{signed_label})")
+}
+
+///|
+async fn build_smoke_bin() -> String {
+  let sdkroot = resolve_sdkroot()
+  let mac_env = env_with([("OBJC2_SDKROOT", sdkroot), ("MBT_TARGET", "macos")])
+  run_cmd(
+    "moon",
+    ["build", "--target", "native", "--release", "macos/smoke"],
+    extra_env=mac_env,
+  )
+  "_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe"
+}
+
+///|
+async fn run_smoke_case(
+  smoke_bin : String,
+  flag : String,
+  expected : String,
+) -> Unit {
+  let res = @async.with_timeout(20000, async fn() {
+    @process.run(
+      smoke_bin,
+      [flag],
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=fn(_) { true },
+    )
+  })
+  let out = res.stdout_text()
+  let err = res.stderr_text()
+  if !out.is_empty() {
+    println(out.trim())
+  }
+  if !err.is_empty() {
+    println(err.trim())
+  }
+  if res.exit_code != 0 {
+    fail("\{flag} exited with status \{res.exit_code}")
+  }
+  if !out.contains(expected) {
+    fail("\{flag} exited without expected report '\{expected}'")
+  }
+}
+
+///|
+async fn cmd_smoke(app : String) -> Unit {
+  cmd_check_app(app)
+  let smoke_bin = build_smoke_bin()
+  run_smoke_case(smoke_bin, "--bridge-check", "Bridge check: passed")
+  run_smoke_case(
+    smoke_bin, "--integration-smoke", "Integration smoke: passed (",
+  )
+  run_smoke_case(smoke_bin, "--ui-smoke", "UI smoke: passed")
+}
+
+///|
+async fn cmd_shots() -> Unit {
+  @fs.mkdir(".build/shots", recursive=true, allow_existing=true)
+  let smoke_bin = build_smoke_bin()
+  run_cmd(smoke_bin, ["--ui-smoke", "--screenshot", ".build/shots"])
+  run_cmd("ls", ["-lh", ".build/shots"])
+}
+
+///|
+async fn cmd_install() -> Unit {
+  cmd_build("release")
+  quit_running_app()
+  let src = "dist/\{app_name}.app"
+  let dest = "/Applications/\{app_name}.app"
+  println("==> Installing to \{dest}")
+  @fs.remove(dest, recursive=true, allow_missing=true)
+  copy_dir(src, dest)
+  println("==> Launching")
+  run_cmd("open", ["-n", dest])
+  for _ in 0..<40 {
+    if run_status("pgrep", ["-x", app_name]) == 0 {
+      println("")
+      println("Look for the ✎ in the menu bar.")
+      return
+    }
+    @async.sleep(100)
+  }
+  fail("Launch failed: \{app_name} did not start")
+}
+
+///|
+async fn remove_verbose(path : String) -> Unit {
+  if @fs.exists(path) {
+    println("    \{path}")
+    @fs.remove(path, recursive=true, allow_missing=true)
+  }
+}
+
+///|
+async fn cmd_uninstall() -> Unit {
+  let home = @env.get_env_var("HOME").unwrap_or("")
+  let xdg = match @env.get_env_var("XDG_CONFIG_HOME") {
+    Some(s) if !s.is_empty() => s
+    _ => "\{home}/.config"
+  }
+  quit_running_app()
+  println("==> Removing the installed app")
+  remove_verbose("/Applications/\{app_name}.app")
+  println("==> Removing notes and settings")
+  remove_verbose("\{home}/Library/Application Support/\{app_name}")
+  remove_verbose("\{xdg}/sendpoint")
+  if run_status("defaults", ["read", bundle_id]) == 0 {
+    println("    defaults \{bundle_id}")
+    ignore(run_status("defaults", ["delete", bundle_id]))
+  }
+  remove_verbose("\{home}/Library/Preferences/\{bundle_id}.plist")
+  remove_verbose("\{home}/Library/Preferences/\{bundle_id}.plist.lockfile")
+  println("==> Resetting Accessibility and Microphone")
+  if run_status("tccutil", ["reset", "All", bundle_id]) != 0 {
+    ignore(run_status("tccutil", ["reset", "Accessibility", bundle_id]))
+    ignore(run_status("tccutil", ["reset", "Microphone", bundle_id]))
+  }
+  println("==> Removing caches")
+  remove_verbose("\{home}/Library/Caches/\{bundle_id}")
+  remove_verbose("\{home}/Library/Saved Application State/\{bundle_id}.savedState")
+  println("")
+  println("First-run state reset.")
+}
+
+///|
+async fn cmd_package(version : String) -> Unit {
+  let app = "dist/\{app_name}.app"
+  let dmg = "dist/\{app_name}-\{version}.dmg"
+  let mut notarize = false
+  if @env.get_env_var("DEVELOPER_ID_P12") is Some(p12) && !p12.is_empty() {
+    let temp = match @env.get_env_var("RUNNER_TEMP") {
+      Some(t) if !t.is_empty() => t
+      _ => @fs.tmpdir(prefix="sendpoint-sign")
+    }
+    let keychain = "\{temp}/signing.keychain-db"
+    let pw = capture("uuidgen", [])
+    run_cmd("security", ["create-keychain", "-p", pw, keychain])
+    run_cmd("security", ["set-keychain-settings", "-lut", "21600", keychain])
+    run_cmd("security", ["unlock-keychain", "-p", pw, keychain])
+    let p12_path = "\{temp}/developer-id.p12"
+    run_cmd("sh", [
+      "-c", "printf '%s' \"$DEVELOPER_ID_P12\" | base64 --decode > \"$1\"", "_",
+      p12_path,
+    ])
+    let p12_pw = @env.get_env_var("DEVELOPER_ID_P12_PASSWORD").unwrap_or("")
+    run_cmd("security", [
+      "import", p12_path, "-k", keychain, "-P", p12_pw, "-T", "/usr/bin/codesign",
+    ])
+    @fs.remove(p12_path, allow_missing=true)
+    run_cmd("security", [
+      "set-key-partition-list",
+      "-S",
+      "apple-tool:,apple:,codesign:",
+      "-s",
+      "-k",
+      pw,
+      keychain,
+    ])
+    let existing = capture("security", ["list-keychains", "-d", "user"])
+    let kc_args : Array[String] = ["list-keychains", "-d", "user", "-s", keychain]
+    for line in existing.split("\n") {
+      let cleaned = line.trim().replace_all(old="\"", new="").to_owned()
+      if !cleaned.is_empty() {
+        kc_args.push(cleaned)
+      }
+    }
+    run_cmd("security", kc_args)
+    let id_out = capture("security", [
+      "find-identity", "-v", "-p", "codesigning", keychain,
+    ])
+    for line in id_out.split("\n") {
+      if line.contains("Developer ID Application") {
+        let parts : Array[StringView] = line.split("\"").collect()
+        if parts.length() >= 2 {
+          @env.set_env_var("CODESIGN_IDENTITY", parts[1].to_owned())
+          break
+        }
+      }
+    }
+    notarize = true
+  } else {
+    @env.set_env_var("CODESIGN_IDENTITY", "-")
+  }
+
+  @env.set_env_var("VERSION", version)
+  cmd_build("release")
+
+  if notarize {
+    println("==> Notarizing")
+    run_cmd("ditto", ["-c", "-k", "--keepParent", app, "dist/notarize.zip"])
+    run_cmd("xcrun", [
+      "notarytool",
+      "submit",
+      "dist/notarize.zip",
+      "--wait",
+      "--apple-id",
+      @env.get_env_var("NOTARY_APPLE_ID").unwrap_or(""),
+      "--team-id",
+      @env.get_env_var("NOTARY_TEAM_ID").unwrap_or(""),
+      "--password",
+      @env.get_env_var("NOTARY_PASSWORD").unwrap_or(""),
+    ])
+    @fs.remove("dist/notarize.zip", allow_missing=true)
+    run_cmd("xcrun", ["stapler", "staple", app])
+    run_cmd("spctl", ["-a", "-t", "exec", "-vv", app])
+  }
+
+  println("==> Creating \{dmg}")
+  let root = @fs.tmpdir(prefix="sendpoint-dmg")
+  run_cmd("ditto", [app, "\{root}/\{app_name}.app"])
+  @fs.symlink(target="/Applications", "\{root}/Applications")
+  run_cmd("hdiutil", [
+    "create",
+    "-volname",
+    app_name,
+    "-srcfolder",
+    root,
+    "-ov",
+    "-format",
+    "UDZO",
+    dmg,
+  ])
+  @fs.remove(root, recursive=true, allow_missing=true)
+
+  let dmg_name = "\{app_name}-\{version}.dmg"
+  let sha = capture("shasum", ["-a", "256", dmg_name], cwd="dist")
+  @fs.write_text("dist/\{dmg_name}.sha256", "\{sha}\n", create_mode=CreateOrTruncate)
+  if @env.get_env_var("GITHUB_OUTPUT") is Some(gh_out) && !gh_out.is_empty() {
+    @fs.write_text(gh_out, "notarized=\{notarize}\n", append=true)
+  }
+  println("Ready: \{dmg}")
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args.length() >= 2 else {
+    fail(
+      "usage: moon run dev.mbtx <check|build|check-app|smoke|shots|install|uninstall|fetch-vendor|package> [args...]",
+    )
+    return
+  }
+  match args[1] {
+    "check" => cmd_check()
+    "build" => cmd_build(if args.length() >= 3 { args[2] } else { "release" })
+    "check-app" =>
+      cmd_check_app(
+        if args.length() >= 3 { args[2] } else { "dist/\{app_name}.app" },
+      )
+    "smoke" =>
+      cmd_smoke(
+        if args.length() >= 3 { args[2] } else { "dist/\{app_name}.app" },
+      )
+    "shots" => cmd_shots()
+    "install" => cmd_install()
+    "uninstall" => cmd_uninstall()
+    "fetch-vendor" => cmd_fetch_vendor()
+    "package" => {
+      guard args.length() >= 3 else {
+        fail("usage: moon run dev.mbtx package VERSION")
+        return
+      }
+      cmd_package(args[2])
+    }
+    other => fail("unknown command '\{other}'")
+  }
+}

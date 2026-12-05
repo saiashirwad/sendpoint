@@ -26,9 +26,13 @@ Configurable via `[keys]` in `config.toml`:
 
 ## Development & Commands
 
-- `./check.sh`: Run parallel checks for MoonBit and Rust (exporting `OBJC2_SDKROOT`).
-- `./build.sh`: Build and sign `dist/Sendpoint.app` using parallel MoonBit and Rust compilation.
-- `./shots.sh`: Render offscreen Retina PNG screenshots into `.build/shots/`.
-- `./scripts/fetch-vendor.sh`: Fetch pinned vendor repository SHAs and remove unused OS packages (`mbt-linux`, `mbt-jni`, `mbt-win32`).
-- `./scripts/smoke-app.sh`: Run automated integration and UI smoke tests.
-- `./install.sh`: Install the application.
+All project automation lives in `dev.mbtx` (MoonBit script mode):
+
+- `moon run dev.mbtx check`: Run `moon fmt --check`, MoonBit native/JS checks & tests, `.mbti` drift check, C stub ASan/UBSan test, and `cargo check` concurrently.
+- `moon run dev.mbtx build [release|debug]`: Build and sign `dist/Sendpoint.app` using parallel MoonBit and Rust compilation.
+- `moon run dev.mbtx shots`: Render offscreen Retina PNG screenshots into `.build/shots/`.
+- `moon run dev.mbtx fetch-vendor`: Fetch pinned vendor repository SHAs and remove unused OS packages (`mbt-linux`, `mbt-jni`, `mbt-win32`).
+- `moon run dev.mbtx smoke`: Run automated bridge, integration, and UI smoke tests.
+- `moon run dev.mbtx install`: Build, quit any running copy, install to `/Applications/Sendpoint.app`, and relaunch.
+- `moon run dev.mbtx uninstall`: Reset installed app, notes, config, defaults, and TCC permissions.
+- `moon run dev.mbtx package <VERSION>`: Build, optionally notarize, and package `dist/Sendpoint-<VERSION>.dmg`.
