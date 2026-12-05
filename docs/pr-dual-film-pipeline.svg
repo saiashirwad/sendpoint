@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 190" width="720" height="190" role="img" aria-label="Dual film pipeline for product demo and UI states">
+  <rect width="720" height="190" rx="12" fill="#161618"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">Dual Film Pipeline (dev.mbtx film + film-preview.yml)</text>
+
+  <!-- Source -->
+  <rect x="24" y="74" width="160" height="52" rx="8" fill="#242426" stroke="#FFFFFF22"/>
+  <text x="104" y="96" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">dev.mbtx film</text>
+  <text x="104" y="113" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">smoke.exe &lt;/dev/null</text>
+
+  <!-- Top branch: Product Demo -->
+  <line x1="184" y1="88" x2="232" y2="68" stroke="#30D158" stroke-width="1.5"/>
+  <polygon points="230,64 239,65 233,72" fill="#30D158"/>
+  <rect x="242" y="44" width="214" height="48" rx="8" fill="#1E3326" stroke="#30D15866"/>
+  <text x="349" y="64" text-anchor="middle" fill="#98F5B1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">--film-demo → docs/demo.*</text>
+  <text x="349" y="80" text-anchor="middle" fill="#98F5B1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">Staged Agent Chat + real card (130f)</text>
+
+  <line x1="456" y1="68" x2="494" y2="68" stroke="#30D158" stroke-width="1.5"/>
+  <polygon points="494,64 502,68 494,72" fill="#30D158"/>
+  <rect x="504" y="44" width="192" height="48" rx="8" fill="#242426" stroke="#FFFFFF1A"/>
+  <text x="600" y="64" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">README &amp; PR comment</text>
+  <text x="600" y="80" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">"Product demo preview"</text>
+
+  <!-- Bottom branch: UI States -->
+  <line x1="184" y1="112" x2="232" y2="132" stroke="#8E8E93" stroke-width="1.5"/>
+  <polygon points="233,128 239,135 230,136" fill="#8E8E93"/>
+  <rect x="242" y="108" width="214" height="48" rx="8" fill="#242426" stroke="#FFFFFF22"/>
+  <text x="349" y="128" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">--film-states → docs/states.*</text>
+  <text x="349" y="144" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">All 10 card states (87f)</text>
+
+  <line x1="456" y1="132" x2="494" y2="132" stroke="#8E8E93" stroke-width="1.5"/>
+  <polygon points="494,128 502,132 494,136" fill="#8E8E93"/>
+  <rect x="504" y="108" width="192" height="48" rx="8" fill="#242426" stroke="#FFFFFF1A"/>
+  <text x="600" y="128" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">PR regression comment</text>
+  <text x="600" y="144" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">"UI states preview"</text>
+</svg>
