@@ -31,6 +31,9 @@ pub(all) enum CardMsg {
   EditNote(Int32, String)
   DeleteNote(Int32)
   EditVoicePreview
+  RetryVoice
+  EditVoiceSetup
+  OpenMicSettings
   UndoPaste
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
@@ -43,5 +46,6 @@ pub(all) enum CardMsg {
 pub(all) enum Out {
   Core(@core.Event)
   ToggleVoice
+  OpenMicSettings
   RecordingShortcut(@core.Action?)
 }

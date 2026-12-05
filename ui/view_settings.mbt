@@ -121,7 +121,13 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       hairline(),
       settings_row(
         "Voice model",
-        "On-device, Qwen3-ASR",
+        match m.world.voice {
+          Ready => "Ready · on-device sherpa-onnx"
+          Downloading(pct) => "Downloading… \{pct}%"
+          Preparing => "Preparing voice model…"
+          Unavailable(err) => err
+          NotLoaded => "Downloads on first Speak"
+        },
         @UiNative.hstack(
           padding=@UiNative.Insets::make(
             top=2.0,
@@ -132,8 +138,8 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           class="bg-[#FFFFFF0F] rounded-[8px]",
           testid="voice-model-seg",
           [
-            segment("Qwen/Qwen3-ASR-1.7B", "Accurate 1.7B", 0),
-            segment("Qwen/Qwen3-ASR-0.6B", "Fast 0.6B", 1),
+            segment("parakeet-unified-en-0.6b-int8", "Parakeet 0.6B", 0),
+            segment("qwen3-asr-0.6b-int8", "Qwen3 0.6B", 1),
           ],
         ),
       ),
