@@ -6,6 +6,12 @@ import {
   "texoport/sendpoint/macos/sys",
   "texoport/sendpoint/macos/host",
   "opraying/objc2/AppKit",
+  "opraying/objc2/CoreFoundation",
+  "opraying/objc2/Foundation",
+  "opraying/ui/Ui",
+  "opraying/ui-native/UiNative",
+  "opraying/ui-native/UiAppKit",
+  "opraying/ui-native/UiNativeReconciler",
 }
 
 supported_targets = "native"

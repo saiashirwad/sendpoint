@@ -642,11 +642,11 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       title="Sendpoint: note, dictate, paste",
       options~,
     )
-    // Render `w` and take one frame. The cursor stays where it was last pointed.
+    // Render `w` and take one frame (hard cut, fade=0.0, no crossfade ghosting).
     let shoot = fn(name : String, w : @core.World, hold : Double) {
       panels.render(w)
       panels.flush()
-      cam.snap(name, hold~) catch {
+      cam.snap(name, hold~, fade=0.0) catch {
         err => {
           @sys.sp_eprintln("Film failed: \{err}")
           @sys.sp_exit(1)
@@ -670,8 +670,26 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     panels.render(drafting("Restore the clipboard after Cmd+V"))
     panels.flush()
     point("note-editor", true)
-    shoot("Typing a note", drafting("Restore the clipboard after Cmd+V"), 1.8)
+    shoot("Typing a note", drafting("Restore the clipboard after Cmd+V"), 1.6)
     cam.hide_cursor()
+    shoot(
+      "Voice setup downloading",
+      {
+        ..base,
+        voice: @core.Downloading(42),
+        mode: @core.VoiceSetup(@core.Draft::new(quote~, body=""), save=true),
+      },
+      1.4,
+    )
+    shoot(
+      "Voice setup error",
+      {
+        ..base,
+        voice: @core.Unavailable("Microphone access denied"),
+        mode: @core.VoiceSetup(@core.Draft::new(quote="", body=""), save=true),
+      },
+      1.4,
+    )
     let mut w_rec : @core.World = {
       ..drafting(""),
       mode: @core.Recording(
@@ -681,10 +699,10 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
         down_ms=0L,
       ),
     }
-    // 4.4 s of simulated time. The app's meter steps at 30 Hz whatever the
+    // 2.6 s of simulated time. The app's meter steps at 30 Hz whatever the
     // video fps; the SVG keeps a few samples of it, the MP4 every frame.
     cam.burst(
-      4.4,
+      2.6,
       30.0,
       i => {
         let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
@@ -706,7 +724,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
         ..w_rec,
         mode: @core.Transcribing(@core.Draft::new(quote~, body=""), save=true),
       },
-      1.4,
+      1.2,
     )
     shoot(
       "Voice preview",
@@ -720,7 +738,19 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
           preview_id=1,
         ),
       },
-      1.8,
+      1.4,
+    )
+    shoot(
+      "Stack drawer",
+      {
+        ..base,
+        voice: @core.Ready,
+        mode: @core.Drafting(
+          @core.Draft::new(quote="", body=""),
+          view=StackDrawer,
+        ),
+      },
+      1.6,
     )
     shoot(
       "Pasted",
@@ -731,7 +761,16 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
           toast_id=1,
         ),
       },
-      1.8,
+      1.4,
+    )
+    shoot(
+      "Settings",
+      {
+        ..base,
+        voice: @core.Ready,
+        mode: @core.Drafting(@core.Draft::new(quote="", body=""), view=Settings),
+      },
+      1.6,
     )
 
     let written = cam.write(out_base) catch {
@@ -747,7 +786,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     )
     @sys.sp_exit(0)
   })
-  timers.after(60.0, fn() {
+  timers.after(180.0, fn() {
     @sys.sp_eprintln("Film timed out")
     @sys.sp_exit(1)
   })
@@ -772,16 +811,28 @@ fn main {
       run_integration_smoke(args)
       return
     }
-    if arg == "--film" {
-      let i = args.search("--film").unwrap()
+    if arg == "--film" || arg == "--film-states" {
+      let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
-          "--film needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
+          "\{arg} needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
         )
         @sys.sp_exit(2)
         return
       }
       run_film(@AppKit.ns_app(), args[i + 1])
+      return
+    }
+    if arg == "--film-demo" {
+      let i = args.search("--film-demo").unwrap()
+      guard i + 1 < args.length() else {
+        @sys.sp_eprintln(
+          "--film-demo needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
+        )
+        @sys.sp_exit(2)
+        return
+      }
+      run_film_demo(@AppKit.ns_app(), args[i + 1])
       return
     }
     if arg == "--ui-smoke" {

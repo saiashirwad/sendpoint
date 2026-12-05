@@ -2,6 +2,20 @@
 /// Unified Sendpoint card component wired with a single `emit(Out)` callback.
 
 ///|
+/// Pure view for `CardModel`, reusable in both the floating card panel and
+/// staged demo recordings.
+pub fn card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  match m.world.mode {
+    Notice(text, ..) => notice_view(text)
+    PasteToast(archive, ..) => paste_toast_view(m.world, archive)
+    VoicePreview(draft, ..) => voice_preview_view(m.world, draft)
+    Drafting(_, view=Settings) => settings_view(m)
+    Drafting(draft, view=StackDrawer) => drawer_view(m, draft)
+    _ => capture_view(m)
+  }
+}
+
+///|
 pub fn card_app(
   emit~ : (Out) -> Unit,
 ) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv] {
@@ -35,15 +49,6 @@ pub fn card_app(
       }
       ctx.set(next_m)
     },
-    view=fn(_ctx, m) {
-      match m.world.mode {
-        Notice(text, ..) => notice_view(text)
-        PasteToast(archive, ..) => paste_toast_view(m.world, archive)
-        VoicePreview(draft, ..) => voice_preview_view(m.world, draft)
-        Drafting(_, view=Settings) => settings_view(m)
-        Drafting(draft, view=StackDrawer) => drawer_view(m, draft)
-        _ => capture_view(m)
-      }
-    },
+    view=fn(_ctx, m) { card_view(m) },
   )
 }

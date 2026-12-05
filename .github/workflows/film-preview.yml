@@ -12,12 +12,10 @@ permissions:
 
 # Recording settings read by the smoke recorder (Options::from_env). Defaults shown.
 env:
-  FILM_FPS: "30"          # video frame rate (1..240)
-  FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
-  FILM_SVG_BURST: "12"    # most frames of one tick burst kept in the SVG
-  FILM_FORMATS: "svg,mp4" # files to write: svg,mp4 | svg | mp4
-  FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
-  FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
+  FILM_FPS: "30"       # frame rate (1..240)
+  FILM_SCALE: "2"      # pixels per point
+  FILM_FORMATS: "webp" # files to write: webp, mp4, svg (comma list)
+  FILM_MP4_BG: "black" # canvas padding colour behind smaller frames
 
 concurrency:
   group: film-preview-${{ github.event.pull_request.number || github.ref }}
@@ -30,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: saiashirwad/mbt-film/.github/actions/setup@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+      - uses: saiashirwad/mbt-film/.github/actions/setup@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
 
       - name: Cache vendor
         uses: actions/cache@v6
@@ -41,11 +39,19 @@ jobs:
       - name: Fetch vendor deps
         run: moon run - fetch-vendor < dev.mbtx
 
-      - name: Record film
+      - name: Record films (demo + UI states)
         run: moon run dev.mbtx film
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
         with:
-          svg: docs/demo.svg
-          mp4: docs/demo.mp4
-          comment-title: Film preview
+          name: demo
+          webp: docs/demo.webp
+          comment-title: Product demo preview
+          artifact-name: film-demo
+
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
+        with:
+          name: states
+          webp: docs/states.webp
+          comment-title: UI states preview
+          artifact-name: film-states
