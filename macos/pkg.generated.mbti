@@ -7,6 +7,7 @@ import {
   "opraying/objc2/Objc2Runtime",
   "opraying/ui-native/UiAppKit",
   "texoport/sendpoint/core",
+  "texoport/sendpoint/ui",
 }
 
 // Values
@@ -127,6 +128,7 @@ pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
 pub fn Panels::new(@AppKit.NSApplication, on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit, on_select_stack? : (Int32) -> Unit, on_detach_excerpt? : () -> Unit, on_reattach_excerpt? : () -> Unit, on_toggle_voice? : () -> Unit, on_toggle_drawer? : () -> Unit, on_toggle_settings? : () -> Unit, on_rename_stack? : (String) -> Unit, on_set_prompt? : (String) -> Unit, on_edit_note? : (Int32, String) -> Unit, on_delete_note? : (Int32) -> Unit, on_edit_voice_preview? : () -> Unit, on_undo_paste? : () -> Unit, on_set_shortcut? : (@core.Action, @core.Shortcut?) -> Unit, on_set_voice_model? : (String) -> Unit) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit
+pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
 
 pub struct StatusMenu {
   // private fields

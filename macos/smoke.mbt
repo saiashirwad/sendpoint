@@ -310,9 +310,9 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_eprintln("UI smoke failed: note-editor frame invalid")
         sp_exit(1)
       }
-      if cs.text_by_testid("stack-pill-name-1") != Some("1 Inbox") ||
+      if cs.text_by_testid("stack-pill-name-1") != Some("Inbox") ||
         cs.text_by_testid("stack-pill-count-1") != Some("2") ||
-        cs.text_by_testid("excerpt-text") != Some("> let final_w = if next_w.mode != Idle") {
+        cs.text_by_testid("excerpt-text") != Some("let final_w = if next_w.mode != Idle") {
         sp_eprintln("UI smoke failed: drafting excerpt or footer pills mismatch")
         sp_exit(1)
       }
@@ -320,6 +320,22 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_eprintln("UI smoke failed: capture card-drafting.png")
         sp_exit(1)
       }
+
+      // 1b. Empty draft: ghost text sits on the caret line
+      let w_empty : @core.World = {
+        ..w_draft,
+        mode: @core.Drafting(
+          @core.Draft::new(quote="let final_w = if next_w.mode != Idle", body=""),
+        ),
+      }
+      panels.render(w_empty)
+      panels.flush()
+      if !cs.capture_window_png(shot_dir + "/card-empty.png") {
+        sp_eprintln("UI smoke failed: capture card-empty.png")
+        sp_exit(1)
+      }
+      panels.render(w_draft)
+      panels.flush()
 
       // 2. Inline stack drawer unfolded above editor
       let w_drawer : @core.World = { ..w_draft, panel_view: @core.StackDrawer }
@@ -383,6 +399,23 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_exit(1)
       }
 
+      // 4b. Voice take that heard nothing
+      let w_notice : @core.World = {
+        ..w_draft,
+        panel_view: @core.Capture,
+        mode: @core.Notice("Nothing recorded", notice_id=1),
+      }
+      panels.render(w_notice)
+      panels.flush()
+      if cs.text_by_testid("notice-text") != Some("Nothing recorded") {
+        sp_eprintln("UI smoke failed: notice-text missing")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-notice.png") {
+        sp_eprintln("UI smoke failed: capture card-notice.png")
+        sp_exit(1)
+      }
+
       // 5. 4-Control Native Settings
       let w_settings : @core.World = {
         ..w_draft,
@@ -400,18 +433,60 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_exit(1)
       }
 
+      // 5b. Settings while a shortcut is being recorded
+      panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
+      panels.flush()
+      if cs.text_by_testid("shortcut-rec-paste-label") != Some("Type shortcut…") {
+        sp_eprintln("UI smoke failed: shortcut recorder label mismatch")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-settings-recording.png") {
+        sp_eprintln("UI smoke failed: capture card-settings-recording.png")
+        sp_exit(1)
+      }
+      panels.send_card(@ui.CardMsg::ClearRecordShortcut)
+      panels.flush()
+
+      // 5c. Recording: live waveform + red dot + elapsed timer
+      let rec_quote = "pub fn Selection::paste(self, text : String) -> Unit"
+      let w_rec : @core.World = {
+        ..w_draft,
+        panel_view: @core.Capture,
+        mode: @core.Recording(
+          @core.Draft::new(quote=rec_quote, body=""),
+          save=true,
+          latched=true,
+          down_ms=0L,
+        ),
+      }
+      panels.render(w_rec)
+      for i = 0; i < 132; i = i + 1 {
+        let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
+        panels.send_card(@ui.CardMsg::SetLoudness(lvl))
+      }
+      panels.flush()
+      if cs.node_by_testid("voice-wave") is None ||
+        cs.text_by_testid("voice-status") != Some("0:04") {
+        sp_eprintln("UI smoke failed: recording waveform or timer missing")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-recording.png") {
+        sp_eprintln("UI smoke failed: capture card-recording.png")
+        sp_exit(1)
+      }
+
       // 6. Transcribing state
       let w_trans : @core.World = {
         ..w_draft,
         panel_view: @core.Capture,
         mode: @core.Transcribing(
-          @core.Draft::new(quote="Four words selected here", body=""),
+          @core.Draft::new(quote=rec_quote, body=""),
           save=true,
         ),
       }
       panels.render(w_trans)
       panels.flush()
-      if cs.text_by_testid("voice-status") != Some("Transcribing…") {
+      if cs.text_by_testid("voice-status") != Some("Transcribing") {
         sp_eprintln("UI smoke failed: transcribing status label missing")
         sp_exit(1)
       }
@@ -424,7 +499,7 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_rm_rf(shot_dir)
       }
       panels.close()
-      println("UI smoke: passed (all 6 unified panel states)")
+      println("UI smoke: passed (all 8 unified panel states)")
       sp_exit(0)
     },
   )

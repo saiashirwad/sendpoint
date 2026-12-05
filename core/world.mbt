@@ -41,6 +41,8 @@ pub(all) enum Mode {
   Transcribing(Draft, save~ : Bool)
   VoicePreview(Draft, preview_id~ : Int)
   PasteToast(PasteArchive, toast_id~ : Int)
+  /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
+  Notice(String, notice_id~ : Int)
 }
 
 #derive(Eq, Debug)
@@ -246,11 +248,13 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
   match (w.mode, event) {
     (Idle, Capture(selection~))
     | (PasteToast(_, ..), Capture(selection~))
+    | (Notice(_, ..), Capture(selection~))
     | (VoicePreview(_, ..), Capture(selection~)) =>
       ({ ..w, mode: Drafting(Draft::new(quote=selection)), panel_view: Capture }, [])
 
     (Idle, SpeakDown(selection~, now_ms~))
     | (PasteToast(_, ..), SpeakDown(selection~, now_ms~))
+    | (Notice(_, ..), SpeakDown(selection~, now_ms~))
     | (VoicePreview(_, ..), SpeakDown(selection~, now_ms~)) =>
       if w.voice != Ready {
         ({ ..w, mode: Drafting(Draft::new(quote=selection)), panel_view: Capture }, [])
@@ -322,7 +326,19 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
           detached_quote=draft.detached_quote,
           body=joined(draft.body, text),
         )
-        if !save || trimmed(text).is_empty() {
+        if save && trimmed(next_draft.body).is_empty() {
+          // Voice-only take that heard nothing: say so briefly, then close.
+          let next_seq = w.toast_seq + 1
+          (
+            {
+              ..w,
+              toast_seq: next_seq,
+              mode: Notice("Nothing recorded", notice_id=next_seq),
+              panel_view: Capture,
+            },
+            [ExpirePreview(next_seq)],
+          )
+        } else if !save || trimmed(text).is_empty() {
           ({ ..w, mode: Drafting(next_draft) }, [])
         } else {
           let trimmed_quote = trimmed(next_draft.quote)
@@ -366,6 +382,13 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
 
     (VoicePreview(_, preview_id~), PreviewElapsed(id)) =>
       if id == preview_id {
+        ({ ..w, mode: Idle, panel_view: Capture }, [])
+      } else {
+        (w, [])
+      }
+
+    (Notice(_, notice_id~), PreviewElapsed(id)) =>
+      if id == notice_id {
         ({ ..w, mode: Idle, panel_view: Capture }, [])
       } else {
         (w, [])
@@ -454,7 +477,9 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
         StackDrawer | Settings => ({ ..w, panel_view: Capture }, [])
       }
 
-    (VoicePreview(_, ..), Cancel) | (PasteToast(_, ..), Cancel) =>
+    (VoicePreview(_, ..), Cancel)
+    | (PasteToast(_, ..), Cancel)
+    | (Notice(_, ..), Cancel) =>
       ({ ..w, mode: Idle, panel_view: Capture }, [])
 
     (Recording(_, ..), Cancel) | (Transcribing(_, ..), Cancel) =>
@@ -462,6 +487,7 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
 
     (Idle, ToggleDrawer)
     | (PasteToast(_, ..), ToggleDrawer)
+    | (Notice(_, ..), ToggleDrawer)
     | (VoicePreview(_, ..), ToggleDrawer) =>
       ({ ..w, mode: Drafting(Draft::new(quote="")), panel_view: StackDrawer }, [])
 
@@ -475,6 +501,7 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
 
     (Idle, ToggleSettings)
     | (PasteToast(_, ..), ToggleSettings)
+    | (Notice(_, ..), ToggleSettings)
     | (VoicePreview(_, ..), ToggleSettings) =>
       ({ ..w, mode: Drafting(Draft::new(quote="")), panel_view: Settings }, [])
 
@@ -574,7 +601,10 @@ fn decide(w : World, event : Event) -> (World, Array[Effect]) {
         (w, [])
       }
 
-    (Idle, Paste) | (PasteToast(_, ..), Paste) | (VoicePreview(_, ..), Paste) =>
+    (Idle, Paste)
+    | (PasteToast(_, ..), Paste)
+    | (VoicePreview(_, ..), Paste)
+    | (Notice(_, ..), Paste) =>
       if !w.stacks[w.active].is_empty() {
         let md = export_markdown(active_prompt_for(w), w.stacks[w.active])
         let archived : Array[Note] = []

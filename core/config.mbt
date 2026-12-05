@@ -60,9 +60,9 @@ pub fn Config::default() -> Config {
     ]),
     names: FixedArray::from_array(["Reading notes", "Ideas", "Questions", "Scratch"]),
     voice_model: "Qwen/Qwen3-ASR-1.7B",
-    lines: 4,
-    font_size: 14.0,
-    opacity: 0.86,
+    lines: 3,
+    font_size: 15.0,
+    opacity: 1.0,
     width: 460.0,
   }
 }

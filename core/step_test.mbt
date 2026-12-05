@@ -151,15 +151,32 @@ test "speaking into an open card appends and keeps it open" {
   assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote="q")])
 }
 
-test "hearing nothing leaves the card open instead of saving" {
+test "hearing nothing shows a brief notice, saves nothing, then closes" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=0L),
     @core.SpeakUp(now_ms=400L),
     @core.Final(take=1, " "),
   ])
-  assert_eq(w.mode, @core.Drafting(@core.Draft::new(quote="sel", body="")))
+  assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
   assert_true(w.stacks[0].is_empty())
-  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote="sel")])
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote="sel"),
+    @core.ExpirePreview(1),
+  ])
+  let (closed, _) = @core.step(w, @core.PreviewElapsed(1))
+  assert_eq(closed.mode, @core.Idle)
+}
+
+test "hearing nothing while typing keeps the draft open" {
+  let (w, _) = run([
+    @core.Capture(selection="q"),
+    @core.Edit("typed"),
+    @core.SpeakDown(selection="ignored", now_ms=0L),
+    @core.SpeakUp(now_ms=400L),
+    @core.Final(take=1, " "),
+  ])
+  assert_eq(w.mode, @core.Drafting(@core.Draft::new(quote="q", body="typed")))
 }
 
 test "speaking before the model is ready opens the card for typing" {

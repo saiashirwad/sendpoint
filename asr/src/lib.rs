@@ -24,6 +24,35 @@ pub extern "C" fn sp_asr_version() -> i32 {
     1
 }
 
+/// Loads the model on `device` and runs a short warm-up so kernels compile up front.
+fn load_engine(model: &str, device: &Device, dtype: DType) -> Result<Qwen3Asr, String> {
+    let asr = Qwen3Asr::from_pretrained(
+        model,
+        device,
+        &LoadOptions {
+            dtype,
+            use_flash_attn: false,
+        },
+    )
+    .map_err(|e| format!("Failed to load Qwen3Asr model: {}", e))?;
+
+    // 0.2s of silence (3200 samples at 16kHz).
+    let warmup = [0.0f32; 3200];
+    asr.transcribe(
+        vec![AudioInput::Waveform {
+            samples: &warmup,
+            sample_rate: 16000,
+        }],
+        TranscribeOptions {
+            context: Batch::one(String::new()),
+            max_new_tokens: 4,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| format!("Warm-up transcription failed: {}", e))?;
+    Ok(asr)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sp_asr_load(
     model_id: *const c_char,
@@ -43,39 +72,26 @@ pub unsafe extern "C" fn sp_asr_load(
             }
         };
 
-        let (device, dtype) = match Device::new_metal(0) {
-            Ok(dev) => (dev, DType::F16),
-            Err(_) => (Device::Cpu, DType::F32),
+        // Prefer Metal (F16); if the device, a kernel compile, or the warm-up fails
+        // (error or panic), retry on the CPU (F32, Accelerate) so voice stays available.
+        let metal = match Device::new_metal(0) {
+            Ok(dev) => catch_unwind(AssertUnwindSafe(|| load_engine(model_str, &dev, DType::F16)))
+                .unwrap_or_else(|_| Err("panic while loading on Metal".to_string())),
+            Err(e) => Err(format!("Metal unavailable: {}", e)),
         };
-
-        let asr = match Qwen3Asr::from_pretrained(
-            model_str,
-            &device,
-            &LoadOptions {
-                dtype,
-                use_flash_attn: false,
-            },
-        ) {
+        let asr = match metal {
             Ok(a) => a,
-            Err(e) => {
-                set_error(err_out, &format!("Failed to load Qwen3Asr model: {}", e));
-                return std::ptr::null_mut();
+            Err(metal_err) => {
+                eprintln!("sendpoint_asr: {}; falling back to CPU", metal_err);
+                match load_engine(model_str, &Device::Cpu, DType::F32) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        set_error(err_out, &e);
+                        return std::ptr::null_mut();
+                    }
+                }
             }
         };
-
-        // Warm up Metal kernels with a 0.2s silent buffer (3200 samples at 16kHz)
-        let warmup = [0.0f32; 3200];
-        let _ = asr.transcribe(
-            vec![AudioInput::Waveform {
-                samples: &warmup,
-                sample_rate: 16000,
-            }],
-            TranscribeOptions {
-                context: Batch::one(String::new()),
-                max_new_tokens: 4,
-                ..Default::default()
-            },
-        );
 
         Box::into_raw(Box::new(QwenAsrEngine { asr }))
     }));

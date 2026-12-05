@@ -23,4 +23,8 @@ Sendpoint is a native macOS scratchpad and voice note utility built with a clean
 - **`./shots.sh`**: Renders offscreen Retina PNG screenshots into `.build/shots/` for visual regression testing.
 - **`./scripts/fetch-vendor.sh`**: Fetches pinned vendor SHAs and strips unused OS packages.
 - **`./scripts/smoke-app.sh`**: Executes app validation checks (`--bridge-check`, `--integration-smoke`, `--ui-smoke`).
-- **`./install.sh`**: Installs the built application.
+- **`./install.sh`**: Builds, quits the running copy, installs to `/Applications/Sendpoint.app`, and relaunches it.
+
+## After Every Change
+
+Whenever you change the app and report the change to the user, first run `./install.sh` from the checkout or worktree you changed, so the user can try the new build right away. Do this without asking. If the install fails, report the failure instead of the change being ready.

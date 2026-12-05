@@ -401,6 +401,7 @@ fn main {
               2 => @core.Ready
               _ => @core.Unavailable(msg)
             }
+            sp_eprintln("voice: " + (if v == @core.Ready { "ready" } else { v.label() }))
             ctrl.send(@core.VoiceChanged(v))
           }
           SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))

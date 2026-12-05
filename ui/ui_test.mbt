@@ -71,10 +71,10 @@ test "card_app unified panel headless tests" {
   root.flush()
 
   assert_true(host.node_by_testid("excerpt-chip") is None)
-  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()), "1 Reading")
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()), "Reading")
   assert_eq(host.text_of(host.node_by_testid("stack-pill-count-1").unwrap()), "1")
-  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()), "2 Ideas")
-  assert_eq(host.text_of(host.node_by_testid("stack-pill-count-2").unwrap()), "0")
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()), "Ideas")
+  assert_true(host.node_by_testid("stack-pill-count-2") is None)
   let editor_id = host.node_by_testid("note-editor").unwrap()
   let frame = host.frame_of(editor_id).unwrap()
   assert_true(frame.w > 0.0 && frame.h > 0.0)
@@ -87,7 +87,7 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::SyncWorld(world_quote))
   root.flush()
 
-  assert_eq(host.text_of(host.node_by_testid("excerpt-text").unwrap()), "> one two three")
+  assert_eq(host.text_of(host.node_by_testid("excerpt-text").unwrap()), "one two three")
   assert_true(host.node_by_testid("detach-excerpt") is Some(_))
 
   let world_detached : @core.World = {
@@ -120,17 +120,18 @@ test "card_app unified panel headless tests" {
   let world_rec : @core.World = {
     ..world_empty,
     mode: Recording(@core.Draft::new(quote="", body=""), save=true, latched=false, down_ms=0L),
+    voice: @core.Ready,
   }
   root.send(@ui.CardMsg::SyncWorld(world_rec))
   root.flush()
-  match editor_props.val.get("placeholder") {
-    Some(Str(p)) => assert_eq(p, "Listening…")
-    _ => assert_true(false)
+  assert_true(host.node_by_testid("voice-wave") is Some(_))
+  assert_true(host.node_by_testid("note-editor") is None)
+  assert_eq(host.text_of(host.node_by_testid("voice-status").unwrap()), "0:00")
+  for _ in 0..<31 {
+    root.send(@ui.CardMsg::SetLoudness(0.5))
   }
-  match editor_props.val.get("editable") {
-    Some(Bool(b)) => assert_true(!b)
-    _ => assert_true(false)
-  }
+  root.flush()
+  assert_eq(host.text_of(host.node_by_testid("voice-status").unwrap()), "0:01")
 
   let world_trans : @core.World = {
     ..world_empty,
@@ -138,7 +139,7 @@ test "card_app unified panel headless tests" {
   }
   root.send(@ui.CardMsg::SyncWorld(world_trans))
   root.flush()
-  assert_eq(host.text_of(host.node_by_testid("voice-status").unwrap()), "Transcribing…")
+  assert_eq(host.text_of(host.node_by_testid("voice-status").unwrap()), "Transcribing")
 
   let world_preview : @core.World = {
     ..world_empty,
@@ -169,7 +170,7 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::ToggleRecordShortcut(@core.Note))
   root.flush()
   assert_eq(rec_action.val, Some(@core.Note))
-  assert_eq(host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()), "Press keys…")
+  assert_eq(host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()), "Type shortcut…")
   root.send(@ui.CardMsg::SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
   assert_eq(voice_model_set.val, "Qwen/Qwen3-ASR-0.6B")
   root.send(@ui.CardMsg::EditVoicePreview)

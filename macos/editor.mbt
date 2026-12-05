@@ -15,20 +15,46 @@ pub struct NoteEditor {
 }
 
 ///|
-fn make_typing_attrs(size : Double) -> (@AppKit.NSFont, @Foundation.NSDictionary) {
-  let font = @AppKit.NSFont::font_with_name_size("Geist-Regular", size).unwrap_or(
-    @AppKit.NSFont::system_font_of_size(size),
+fn ink_primary_color() -> @AppKit.NSColor {
+  @AppKit.NSColor::color_with_srgb_red(
+    242.0 / 255.0,
+    green=242.0 / 255.0,
+    blue=240.0 / 255.0,
+    alpha=1.0,
   )
+}
+
+///|
+fn make_typing_attrs(
+  size : Double,
+) -> (@AppKit.NSFont, @Foundation.NSDictionary) {
+  // Graphite: SF Pro 15/22 in primary ink #F2F2F0.
+  let font = @AppKit.NSFont::system_font_of_size(size)
   let para = @AppKit.NSMutableParagraphStyle::new()
-  para.set_line_spacing(3.0)
-  let fg = @AppKit.NSColor::color_with_srgb_red(0.93, green=0.93, blue=0.93, alpha=1.0)
+  let line_h = (size * 22.0 / 15.0).round()
+  para.set_minimum_line_height(line_h)
+  para.set_maximum_line_height(line_h)
+  let fg = ink_primary_color()
   let dict = @Foundation.NSMutableDictionary::new()
   let font_k = @AppKit.ns_font_attribute_name().unwrap_or("NSFont")
-  let color_k = @AppKit.ns_foreground_color_attribute_name().unwrap_or("NSColor")
-  let para_k = @AppKit.ns_paragraph_style_attribute_name().unwrap_or("NSParagraphStyle")
-  dict.set_object_for_key(font.as_nsobject(), @Foundation.NSString::of(font_k).as_nsobject())
-  dict.set_object_for_key(fg.as_nsobject(), @Foundation.NSString::of(color_k).as_nsobject())
-  dict.set_object_for_key(para.as_nsobject(), @Foundation.NSString::of(para_k).as_nsobject())
+  let color_k = @AppKit.ns_foreground_color_attribute_name().unwrap_or(
+    "NSColor",
+  )
+  let para_k = @AppKit.ns_paragraph_style_attribute_name().unwrap_or(
+    "NSParagraphStyle",
+  )
+  dict.set_object_for_key(
+    font.as_nsobject(),
+    @Foundation.NSString::of(font_k).as_nsobject(),
+  )
+  dict.set_object_for_key(
+    fg.as_nsobject(),
+    @Foundation.NSString::of(color_k).as_nsobject(),
+  )
+  dict.set_object_for_key(
+    para.as_nsobject(),
+    @Foundation.NSString::of(para_k).as_nsobject(),
+  )
   (font, dict.as_nsdictionary())
 }
 
@@ -39,7 +65,7 @@ pub fn NoteEditor::attach(
   on_edit~ : (String) -> Unit,
   on_commit~ : () -> Unit,
   on_cancel~ : () -> Unit,
-  on_select_stack~ : (Int) -> Unit = fn(_) { () },
+  on_select_stack~ : (Int32) -> Unit = fn(_) { () },
   on_toggle_drawer~ : () -> Unit = fn() { () },
 ) -> NoteEditor {
   let bounds = container.bounds()
@@ -64,7 +90,7 @@ pub fn NoteEditor::attach(
   text_view.set_rich_text(false)
   text_view.set_allows_undo(true)
   text_view.set_draws_background(false)
-  text_view.set_insertion_point_color(@AppKit.NSColor::system_pink_color())
+  text_view.set_insertion_point_color(ink_primary_color())
   text_view.set_text_container_inset(@CoreFoundation.CGSize::new(0.0, 0.0))
   match text_view.text_container() {
     Some(tc) => {
@@ -76,39 +102,45 @@ pub fn NoteEditor::attach(
   text_view.as_nstext().set_vertically_resizable(true)
   text_view
   .as_nsview()
-  .set_autoresizing_mask(@AppKit.NSAutoresizingMaskOptions::view_width_sizable())
+  .set_autoresizing_mask(
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable(),
+  )
 
   let (init_font, init_attrs) = make_typing_attrs(14.0)
   text_view.as_nstext().set_font(Some(init_font))
-  text_view
-  .as_nstext()
-  .set_text_color(
-    Some(@AppKit.NSColor::color_with_srgb_red(0.93, green=0.93, blue=0.93, alpha=1.0)),
-  )
+  text_view.as_nstext().set_text_color(Some(ink_primary_color()))
   text_view.set_typing_attributes(init_attrs)
 
   scroll.set_document_view(Some(text_view.as_nsview()))
   container.add_subview(scroll.as_nsview())
 
   let placeholder = @AppKit.NSTextField::label("Add a note…")
-  placeholder
-  .as_nscontrol()
-  .set_font(Some(init_font))
+  placeholder.as_nscontrol().set_font(Some(init_font))
+  // Tertiary ink #8E8E8A
   placeholder.set_text_color(
-    Some(@AppKit.NSColor::color_with_srgb_red(1.0, green=1.0, blue=1.0, alpha=0.32)),
+    Some(
+      @AppKit.NSColor::color_with_srgb_red(
+        142.0 / 255.0,
+        green=142.0 / 255.0,
+        blue=138.0 / 255.0,
+        alpha=1.0,
+      ),
+    ),
   )
+  // Ghost text lives inside the (flipped) text view, on the first line where
+  // the caret sits. -2 cancels NSTextField's own cell padding so the ghost
+  // text lines up with typed text (the text view has zero insets).
   placeholder
   .as_nsview()
-  .set_frame(@CoreFoundation.CGRect::new(0.0, (h - 22.0).max(0.0), w, 22.0))
+  .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, 22.0))
   placeholder
   .as_nsview()
   .set_autoresizing_mask(
-    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-    @AppKit.NSAutoresizingMaskOptions::view_min_y_margin(),
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable(),
   )
-  container.add_subview(placeholder.as_nsview())
+  text_view.as_nsview().add_subview(placeholder.as_nsview())
 
-  let suppress_change : Ref[Bool] = { val: false }
+  let suppress_change : Ref[Bool] = { val: false, }
   let subs : Array[@Objc2Runtime.Subscription] = []
   subs.push(
     @Foundation.NSNotificationCenter::default_center().on_notification(
@@ -147,7 +179,8 @@ pub fn NoteEditor::attach(
         if code == 53 {
           on_cancel()
           None
-        } else if flags == cmd && (code == 18 || code == 19 || code == 20 || code == 21) {
+        } else if flags == cmd &&
+          (code == 18 || code == 19 || code == 20 || code == 21) {
           let idx = match code {
             18 => 0
             19 => 1
@@ -159,7 +192,14 @@ pub fn NoteEditor::attach(
         } else if (code == 36 || code == 76) && is_editor_focused {
           if flags == shift {
             Some(ev)
-          } else if flags == cmd || (flags & (cmd | shift | @AppKit.NSEventModifierFlags::option() | @AppKit.NSEventModifierFlags::control())).is_empty() {
+          } else if flags == cmd ||
+            (flags &
+            (
+              cmd |
+              shift |
+              @AppKit.NSEventModifierFlags::option() |
+              @AppKit.NSEventModifierFlags::control()
+            )).is_empty() {
             on_commit()
             None
           } else {
@@ -171,7 +211,13 @@ pub fn NoteEditor::attach(
         } else if code == 126 &&
           is_editor_focused &&
           text_view.as_nstext().string().is_empty() &&
-          (flags & (cmd | shift | @AppKit.NSEventModifierFlags::option() | @AppKit.NSEventModifierFlags::control())).is_empty() {
+          (flags &
+          (
+            cmd |
+            shift |
+            @AppKit.NSEventModifierFlags::option() |
+            @AppKit.NSEventModifierFlags::control()
+          )).is_empty() {
           on_toggle_drawer()
           None
         } else {
@@ -205,7 +251,7 @@ pub fn NoteEditor::layout_fill(self : NoteEditor) -> Unit {
   let ph_h = if ph_fit.height > 0.0 { ph_fit.height.ceil() } else { 20.0 }
   self.placeholder
   .as_nsview()
-  .set_frame(@CoreFoundation.CGRect::new(0.0, (h - ph_h).max(0.0), w, ph_h))
+  .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, ph_h))
 }
 
 ///|

@@ -8,17 +8,18 @@ fn make_card_backdrop(
   opacity : Double,
 ) -> @AppKit.NSView {
   let cv = @AppKit.NSView::with_frame(@CoreFoundation.CGRect::new(0.0, 0.0, width, height))
-  cv.set_corner_radius(14.0)
-  cv.set_background_rgba(0.06, 0.06, 0.06, opacity)
+  cv.set_corner_radius(panel_corner_radius(height))
+  set_graphite_background(cv, opacity)
   match cv.layer() {
     Some(layer) => {
       layer.set_corner_curve(
         @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
       )
-      layer.set_border_width(0.5)
+      // 1px hairline rgba(255,255,255,0.07)
+      layer.set_border_width(1.0)
       layer.set_border_color(
         Some(
-          @AppKit.NSColor::color_with_srgb_red(1.0, green=1.0, blue=1.0, alpha=0.16)
+          @AppKit.NSColor::color_with_srgb_red(1.0, green=1.0, blue=1.0, alpha=0.07)
           .cg_color(),
         ),
       )
@@ -26,6 +27,12 @@ fn make_card_backdrop(
     None => ()
   }
   cv
+}
+
+///|
+/// Graphite panel fill #1C1C1E.
+fn set_graphite_background(cv : @AppKit.NSView, opacity : Double) -> Unit {
+  cv.set_background_rgba(28.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, opacity)
 }
 
 ///|
@@ -138,8 +145,8 @@ fn layout_panel(
   match win.content_view() {
     Some(cv) => {
       cv.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, width, height))
-      cv.set_corner_radius(14.0)
-      cv.set_background_rgba(0.06, 0.06, 0.06, opacity)
+      cv.set_corner_radius(panel_corner_radius(height))
+      set_graphite_background(cv, opacity)
       match cv.layer() {
         Some(layer) =>
           layer.set_corner_curve(
@@ -233,45 +240,99 @@ pub struct Panels {
 }
 
 ///|
+/// Short panels (the one-line notice) become a pill; everything else uses the
+/// Graphite 14px radius.
+fn panel_corner_radius(height : Double) -> Double {
+  if height <= 40.0 {
+    height / 2.0
+  } else {
+    14.0
+  }
+}
+
+///|
+/// Panel width per state: the notice hugs its one short line.
+fn card_width_for_world(world : @core.World) -> Double {
+  match world.mode {
+    Notice(_, ..) => 172.0
+    _ => world.config.width
+  }
+}
+
+///|
+/// Panel height per state; mirrors the Graphite layout in `ui/card.mbt`
+/// (padding 16/13, 12px row gap, 24px footer). Growable rows absorb slack.
 fn card_height_for_world(world : @core.World) -> Double {
   match world.mode {
-    PasteToast(_, ..) => return 100.0
-    VoicePreview(_, ..) => return 148.0
+    Notice(_, ..) => return 36.0
+    PasteToast(_, ..) => return 50.0
+    VoicePreview(_, ..) => return 71.0
     _ => ()
   }
+  let pad = 16.0 + 13.0
+  let gap = 12.0
+  let footer = 24.0
   if world.panel_view == @core.Settings {
-    return 240.0
+    // 4 rows (10 + ~32 text + 10) + 3 hairlines, then the Done row.
+    return pad + 4.0 * 52.0 + 3.0 + gap + footer
   }
-  let line_h = (world.config.font_size * 1.45).ceil() + 2.0
-  let drawer_open = world.panel_view == @core.StackDrawer
-  let editor_lines = if drawer_open { 2.0 } else { world.config.lines.to_double() }
-  let base_h = 12.0 + editor_lines * line_h + 8.0 + 26.0 + 12.0
-
-  if drawer_open {
+  let line_h = (world.config.font_size * 22.0 / 15.0).round()
+  if world.panel_view == @core.StackDrawer {
     let notes = if world.active >= 0 && world.active < world.stacks.length() {
       world.stacks[world.active]
     } else {
       []
     }
-    let mut notes_h = 0.0
-    if notes.is_empty() {
-      notes_h = 28.0
-    } else {
-      for n in notes {
-        notes_h += if n.quote.is_empty() { 40.0 } else { 62.0 }
+    // title 22, prompt label + field 52, list, then hairline + one-line editor.
+    let drawer_h = 22.0 + 14.0 + 52.0 + 14.0 + @ui.drawer_notes_height(notes)
+    return pad + drawer_h + gap + (1.0 + 10.0 + line_h) + gap + footer
+  }
+  let (quote_row, body) = match world.mode {
+    Recording(d, ..) | Transcribing(d, ..) =>
+      (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
+    Drafting(d) => {
+      let row = if !d.quote.is_empty() {
+        24.0 + gap
+      } else if !d.detached_quote.is_empty() {
+        16.0 + gap
+      } else {
+        0.0
       }
-      if notes_h > 176.0 {
-        notes_h = 176.0
+      (row, (world.config.lines.to_double() * line_h).max(64.0))
+    }
+    _ => (0.0, (world.config.lines.to_double() * line_h).max(64.0))
+  }
+  pad + quote_row + body + gap + footer
+}
+
+///|
+/// Drawer text fields render as plain text (no bezel) to match the Graphite
+/// spec; their font and ink come from Tailwind classes in `ui/card.mbt`.
+fn unbezel_field(cs : @UiAppKit.AppKitSurface, testid : String) -> Bool {
+  match cs.node_by_testid(testid) {
+    Some(id) =>
+      match cs.view_of(id) {
+        Some(v) => {
+          let tf = @AppKit.NSTextField::from_object(v.as_object())
+          tf.set_bezeled(false)
+          tf.set_bordered(false)
+          tf.set_draws_background(false)
+          v.set_focus_ring_type(@AppKit.NSFocusRingType::none())
+          true
+        }
+        None => false
       }
-    }
-    base_h + 98.0 + notes_h
-  } else {
-    let has_excerpt_row = match world.mode {
-      Drafting(d) | Recording(d, ..) | Transcribing(d, ..) =>
-        !d.quote.is_empty() || !d.detached_quote.is_empty()
-      _ => false
-    }
-    if has_excerpt_row { base_h + 34.0 } else { base_h }
+    None => false
+  }
+}
+
+///|
+fn unbezel_drawer_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
+  ignore(unbezel_field(cs, "stack-title-input"))
+  ignore(unbezel_field(cs, "stack-prompt-input"))
+  let mut i = 0
+  while unbezel_field(cs, "stack-note-body-" + i.to_string()) {
+    i += 1
   }
 }
 
@@ -552,7 +613,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     }
     self.stop_pulse()
   } else {
-    let target_w = world.config.width
+    let target_w = card_width_for_world(world)
     let target_h = card_height_for_world(world)
     let target_opacity = world.config.opacity
     let geom_changed = target_w != self.card_w ||
@@ -570,6 +631,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     }
     self.card_root.send(@ui.CardMsg::SyncWorld(world))
     self.card_root.flush()
+    unbezel_drawer_fields(self.card_surface)
     self.card_root.relayout()
     for _, ed in self.editors {
       ed.layout_fill()
@@ -614,10 +676,17 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
 ///|
 pub fn Panels::flush(self : Panels) -> Unit {
   self.card_root.flush()
+  unbezel_drawer_fields(self.card_surface)
   self.card_root.relayout()
   for _, ed in self.editors {
     ed.layout_fill()
   }
+}
+
+///|
+/// Sends a message straight to the card (used by the UI smoke screenshots).
+pub fn Panels::send_card(self : Panels, msg : @ui.CardMsg) -> Unit {
+  self.card_root.send(msg)
 }
 
 ///|

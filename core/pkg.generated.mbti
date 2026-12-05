@@ -140,6 +140,7 @@ pub(all) enum Mode {
   Transcribing(Draft, save~ : Bool)
   VoicePreview(Draft, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
+  Notice(String, notice_id~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
