@@ -120,11 +120,11 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ),
       hairline(),
       settings_row(
-        "Voice model",
+        "Voice language",
         match m.world.voice {
-          Ready => "Ready · on-device sherpa-onnx"
+          Ready => "Ready · on-device"
           Downloading(pct) => "Downloading… \{pct}%"
-          Preparing => "Preparing voice model…"
+          Preparing => "Preparing voice…"
           Unavailable(err) => err
           NotLoaded => "Downloads on first Speak"
         },
@@ -138,8 +138,8 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           class="bg-[#FFFFFF0F] rounded-[8px]",
           testid="voice-model-seg",
           [
-            segment("parakeet-unified-en-0.6b-int8", "Parakeet 0.6B", 0),
-            segment("qwen3-asr-0.6b-int8", "Qwen3 0.6B", 1),
+            segment("parakeet-unified-en-0.6b-int8", "English", 0),
+            segment("qwen3-asr-0.6b-int8", "Multilingual", 1),
           ],
         ),
       ),

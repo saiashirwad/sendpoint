@@ -533,7 +533,7 @@ test "inline stack drawer toggle, edit, delete, rename, and prompt" {
       w1.active_stack().notes,
       fx1,
       w2.active_stack().notes,
-      w2.mode.panel_view(),
+      w2.mode,
       fx2,
     ),
     content=(
@@ -544,11 +544,44 @@ test "inline stack drawer toggle, edit, delete, rename, and prompt" {
       #|  [{ quote: "q1", body: "first edited" }, { quote: "", body: "second" }],
       #|  [Save, SaveConfig, Save, Save, Save],
       #|  [{ quote: "", body: "second" }],
-      #|  Capture,
+      #|  Idle,
       #|  [Save],
       #|)
     ),
   )
+}
+
+///|
+test "Cancel in StackDrawer preserves an active draft and Paste works in StackDrawer" {
+  let start = run([
+      @core.Capture(selection="q1"),
+      @core.Edit("first"),
+      @core.Commit,
+    ]).0
+  let (returned, _) = run(
+    [
+      @core.Capture(selection="q2"),
+      @core.Edit("unsaved"),
+      @core.ToggleDrawer,
+      @core.Cancel,
+    ],
+    start~,
+  )
+  assert_eq(
+    returned.mode,
+    @core.Drafting(
+      @core.Draft::new(quote="q2", body="unsaved"),
+      view=@core.Capture,
+    ),
+  )
+  let (pasted, paste_fx) = run([@core.ToggleDrawer, @core.Paste], start~)
+  assert_true(pasted.active_stack().notes.is_empty())
+  assert_true(pasted.mode is @core.PasteToast(_, ..))
+  assert_eq(paste_fx, [
+    @core.PasteText("> q1\n\nfirst"),
+    @core.Save,
+    @core.ExpireToast(1),
+  ])
 }
 
 ///|

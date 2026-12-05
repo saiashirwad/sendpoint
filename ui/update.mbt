@@ -25,8 +25,22 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
       } else {
         m.recording_action
       }
+      let next_drawer_opts = if w.mode.panel_view() == @core.StackDrawer {
+        m.drawer_options_open
+      } else {
+        if m.drawer_options_open {
+          outs.push(DrawerOptionsChanged(false))
+        }
+        false
+      }
       (
-        { ..m, world: w, focus_seq: next_seq, recording_action: next_rec, },
+        {
+          ..m,
+          world: w,
+          focus_seq: next_seq,
+          recording_action: next_rec,
+          drawer_options_open: next_drawer_opts,
+        },
         outs,
       )
     }
@@ -40,7 +54,12 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     ReattachExcerpt => (m, [Core(@core.ReattachExcerpt)])
     ToggleVoice => (m, [Out::ToggleVoice])
     ToggleDrawer => (m, [Core(@core.ToggleDrawer)])
+    ToggleDrawerOptions => {
+      let next = !m.drawer_options_open
+      ({ ..m, drawer_options_open: next, }, [DrawerOptionsChanged(next)])
+    }
     ToggleSettings => (m, [Core(@core.ToggleSettings)])
+    RequestPaste => (m, [Core(@core.Paste)])
     RenameStack(name) => (m, [Core(@core.RenameStack(name))])
     SetStackPrompt(prompt) => (m, [Core(@core.SetStackPrompt(prompt))])
     EditNote(idx, body) => (m, [Core(@core.EditNote(index=idx, body~))])

@@ -189,7 +189,7 @@ pub fn[H : Host] AppController::handle_ui_out(
         _ => self.send(@core.SpeakDown(selection="", now_ms=now_ms()))
       }
     OpenMicSettings => open_microphone_settings()
-    RecordingShortcut(_) => ()
+    RecordingShortcut(_) | DrawerOptionsChanged(_) => ()
   }
 }
 

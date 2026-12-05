@@ -252,6 +252,8 @@ pub struct Panels {
   ]
   priv editors : Map[Int32, NoteEditor]
   priv current_mode : Ref[@core.Mode]
+  priv drawer_options_open : Ref[Bool]
+  priv last_world : Ref[@core.World]
   priv emit : (@ui.Out) -> Unit
   priv on_meter_tick : (Double) -> Unit
   priv mut panel_key_monitor : @Foundation.NSObject?
@@ -284,7 +286,25 @@ fn card_width_for_world(world : @core.World) -> Double {
 }
 
 ///|
-fn card_height_for_world(world : @core.World) -> Double {
+/// Only interactive text/settings states steal key focus; passive voice and
+/// toast states stay non-activating so the user's reading app keeps focus.
+fn mode_needs_key(mode : @core.Mode) -> Bool {
+  match mode {
+    Drafting(_, ..) | VoiceSetup(_, ..) => true
+    Idle
+    | Recording(_, ..)
+    | Transcribing(_, ..)
+    | VoicePreview(_, ..)
+    | PasteToast(_, ..)
+    | Notice(_, ..) => false
+  }
+}
+
+///|
+fn card_height_for_world(
+  world : @core.World,
+  drawer_options_open : Bool,
+) -> Double {
   match world.mode {
     Notice(_, ..) => return 36.0
     PasteToast(_, ..) => return 50.0
@@ -299,9 +319,15 @@ fn card_height_for_world(world : @core.World) -> Double {
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   if world.mode.panel_view() == @core.StackDrawer {
-    let notes = world.active_stack().notes
-    let drawer_h = 22.0 + 14.0 + 52.0 + 14.0 + @ui.drawer_notes_height(notes)
-    return pad + drawer_h + gap + (1.0 + 10.0 + line_h) + gap + footer
+    let stack = world.active_stack()
+    let mut drawer_h = 22.0 + 12.0 + @ui.drawer_notes_height(stack.notes)
+    if drawer_options_open {
+      drawer_h += 22.0 + 12.0
+    }
+    if drawer_options_open || !stack.prompt.is_empty() {
+      drawer_h += 52.0 + 12.0
+    }
+    return pad + drawer_h + gap + footer
   }
   let (quote_row, body) = match world.mode {
     VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
@@ -389,6 +415,8 @@ pub fn Panels::new(
   let editors : Map[Int32, NoteEditor] = Map([])
   let last_focus_seq : Ref[Double] = { val: 0.0, }
   let current_mode : Ref[@core.Mode] = { val: @core.Idle, }
+  let drawer_options_open : Ref[Bool] = { val: false, }
+  let last_world : Ref[@core.World] = { val: @core.World::default(), }
   let recording_action : Ref[@core.Action?] = { val: None, }
 
   card_surface.define_view(
@@ -434,6 +462,20 @@ pub fn Panels::new(
     @ui.card_app(emit=fn(out) {
       match out {
         RecordingShortcut(act) => recording_action.val = act
+        DrawerOptionsChanged(open) => {
+          drawer_options_open.val = open
+          let w = last_world.val
+          if w.mode.panel_view() == @core.StackDrawer {
+            let target_w = card_width_for_world(w)
+            let target_h = card_height_for_world(w, open)
+            resize_panel_bottom_anchored(
+              card_win,
+              target_w,
+              target_h,
+              w.config.opacity,
+            )
+          }
+        }
         other => emit(other)
       }
     }),
@@ -478,33 +520,21 @@ pub fn Panels::new(
         return None
       }
 
-      // 2. ⌘, toggles Settings
+      // 2. ⌘, toggles Settings; ⌘L toggles Queue Drawer
       if code == @sys.key_comma && flags == cmd {
         emit(@ui.Core(@core.ToggleSettings))
         return None
       }
+      if code == @sys.key_l && flags == cmd {
+        emit(@ui.Core(@core.ToggleDrawer))
+        return None
+      }
 
-      // 3. Space during VoicePreview / Return during VoiceSetup / ⌘Z during PasteToast
+      // 3. Return/Esc during VoiceSetup
       match current_mode.val {
         VoiceSetup(_, ..) =>
           if code == @sys.key_return && flags.is_empty() {
             emit(@ui.Core(@core.EditVoiceSetup))
-            return None
-          } else if code == @sys.key_escape {
-            emit(@ui.Core(@core.Cancel))
-            return None
-          }
-        VoicePreview(_, ..) =>
-          if code == @sys.key_space && flags.is_empty() {
-            emit(@ui.Core(@core.EditVoicePreview))
-            return None
-          } else if code == @sys.key_escape {
-            emit(@ui.Core(@core.Cancel))
-            return None
-          }
-        PasteToast(_, ..) =>
-          if code == @sys.key_z && flags == cmd {
-            emit(@ui.Core(@core.UndoPaste))
             return None
           } else if code == @sys.key_escape {
             emit(@ui.Core(@core.Cancel))
@@ -537,6 +567,8 @@ pub fn Panels::new(
     card_root,
     editors,
     current_mode,
+    drawer_options_open,
+    last_world,
     emit,
     on_meter_tick,
     panel_key_monitor,
@@ -564,6 +596,10 @@ fn Panels::stop_pulse(self : Panels) -> Unit {
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   ignore(self.emit)
   self.current_mode.val = world.mode
+  self.last_world.val = world
+  if world.mode.panel_view() != @core.StackDrawer {
+    self.drawer_options_open.val = false
+  }
   if world.mode == Idle {
     if self.card_visible {
       self.card_win.order_out()
@@ -573,7 +609,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     return
   }
   let target_w = card_width_for_world(world)
-  let target_h = card_height_for_world(world)
+  let target_h = card_height_for_world(world, self.drawer_options_open.val)
   let target_opacity = world.config.opacity
   let geom_changed = target_w != self.card_w ||
     target_h != self.card_h ||
@@ -621,16 +657,20 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     self.stop_pulse()
   }
 
+  let needs_key = mode_needs_key(world.mode)
   if !self.card_visible {
     present_panel_bottom_centre(
       self.card_win,
       self.card_w,
       self.card_h,
-      true,
+      needs_key,
       self.offscreen,
     )
     self.card_visible = true
   } else {
+    if needs_key && !self.offscreen && !self.card_win.is_key_window() {
+      self.card_win.make_key_and_order_front()
+    }
     self.card_win.display_if_needed()
   }
 }

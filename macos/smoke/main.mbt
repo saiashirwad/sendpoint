@@ -407,12 +407,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: note-editor frame invalid")
       @sys.sp_exit(1)
     }
-    if cs.text_by_testid("stack-pill-name-1") != Some("Inbox") ||
-      cs.text_by_testid("stack-pill-count-1") != Some("2") ||
+    if cs.text_by_testid("queue-pill-label") != Some("Inbox · 2") ||
       cs.text_by_testid("excerpt-text") !=
       Some("let final_w = if next_w.mode != Idle") {
       @sys.sp_eprintln(
-        "UI smoke failed: drafting excerpt or footer pills mismatch",
+        "UI smoke failed: drafting excerpt or queue pill mismatch",
       )
       @sys.sp_exit(1)
     }
@@ -450,11 +449,12 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_drawer)
     panels.flush()
     let drawer_root_fr = cs.frame_by_testid("card-root").unwrap()
-    if !(drawer_root_fr.h > root_fr.h + 80.0) {
+    if !(drawer_root_fr.h > root_fr.h + 40.0) {
       @sys.sp_eprintln("UI smoke failed: drawer did not expand panel upward")
       @sys.sp_exit(1)
     }
     if cs.node_by_testid("stack-drawer") is None ||
+      cs.node_by_testid("drawer-paste-btn") is None ||
       cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
       @sys.sp_eprintln("UI smoke failed: inline stack drawer nodes missing")
       @sys.sp_exit(1)

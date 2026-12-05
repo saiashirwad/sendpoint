@@ -32,7 +32,7 @@ fn paste_toast_view(
         flex_shrink=1.0,
         testid="paste-toast-text",
       ),
-      hint("⌘Z", "Undo", Some(UndoPaste), "undo-paste-btn"),
+      action_pill("Undo", Some(UndoPaste), "undo-paste-btn"),
     ]),
   ])
 }
@@ -65,7 +65,7 @@ fn voice_preview_view(
             testid="voice-preview-transcript",
           ),
         ]),
-        hint("Space", "Edit", Some(EditVoicePreview), "edit-voice-preview-btn"),
+        action_pill("Edit", Some(EditVoicePreview), "edit-voice-preview-btn"),
       ],
     ),
   ])

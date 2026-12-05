@@ -289,8 +289,31 @@ fn step_drafting(
       match view {
         Capture => Some(({ ..w, mode: Idle, }, []))
         StackDrawer | Settings =>
-          Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+          if draft.quote.is_empty() && draft.body.is_empty() {
+            Some(({ ..w, mode: Idle, }, []))
+          } else {
+            Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+          }
       }
+    Paste if view == StackDrawer => {
+      let cur = w.active_stack()
+      guard !cur.notes.is_empty() else { return Some((w, [])) }
+      let md = export_markdown(cur.trimmed_prompt(), cur.notes)
+      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
+      let next_seq = w.toast_seq + 1
+      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
+      Some(
+        (
+          {
+            ..next_w,
+            paste_archive: Some(archive),
+            toast_seq: next_seq,
+            mode: PasteToast(archive, toast_id=next_seq),
+          },
+          [PasteText(md), Save, ExpireToast(next_seq)],
+        ),
+      )
+    }
     ToggleDrawer => {
       let next_view : PanelView = match view {
         StackDrawer => Capture

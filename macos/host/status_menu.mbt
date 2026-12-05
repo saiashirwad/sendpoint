@@ -15,7 +15,7 @@ pub fn StatusMenu::new(
   on_event~ : (@core.Event) -> Unit,
   on_quit~ : () -> Unit,
 ) -> StatusMenu {
-  let tray = @AppKit.SystemTrayItem::new(title="✎ 1")
+  let tray = @AppKit.SystemTrayItem::new(title="✎")
   { tray, shown_key: "", on_event, on_quit, }
 }
 
@@ -63,8 +63,24 @@ fn apply_shortcut(item : @AppKit.NSMenuItem, sc_opt : @core.Shortcut?) -> Unit {
 pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   let active_stack = world.active_stack()
   let active_count = active_stack.notes.length()
-  let count_suffix = if active_count > 0 { "·\{active_count}" } else { "" }
-  self.tray.set_title("✎ \{world.active.index() + 1}\{count_suffix}")
+  let mut multi_stack = world.active != @core.StackId::first()
+  if !multi_stack {
+    for id in @core.StackId::all() {
+      if id != @core.StackId::first() && !world.stack(id).notes.is_empty() {
+        multi_stack = true
+        break
+      }
+    }
+  }
+  let title = if multi_stack {
+    let count_suffix = if active_count > 0 { "·\{active_count}" } else { "" }
+    "✎ \{world.active.index() + 1}\{count_suffix}"
+  } else if active_count > 0 {
+    "✎ \{active_count}"
+  } else {
+    "✎"
+  }
+  self.tray.set_title(title)
 
   let ax_trusted = @sys.sp_ax_trusted(false)
   let has_undo = world.paste_archive is Some(_)
@@ -91,20 +107,20 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   let menu = self.tray.ensure_menu()
   menu.set_autoenables_items(false)
 
-  for id in @core.StackId::all() {
-    let stack = world.stack(id)
-    let n = stack.notes.length()
-    let plural = if n == 1 { "" } else { "s" }
-    ignore(
-      self.tray.add_menu_item(
-        "\{stack.name} — \{n} note\{plural}",
-        fn(_item) { (self.on_event)(@core.Select(id)) },
-        checked=id == world.active,
-      ),
-    )
+  let review_label = if active_count == 1 {
+    "Review 1 note…"
+  } else if active_count > 1 {
+    "Review \{active_count} notes…"
+  } else {
+    "Open Queue…"
   }
-
-  self.tray.add_separator()
+  ignore(
+    self.tray.add_menu_item(
+      review_label,
+      fn(_item) { (self.on_event)(@core.ToggleDrawer) },
+      enabled=world.mode == Idle,
+    ),
+  )
 
   let paste_item = self.tray.add_menu_item(
     "Paste \{active_stack.name}",
@@ -126,6 +142,21 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
       (self.on_event)(@core.Open)
     }),
   )
+
+  self.tray.add_separator()
+
+  for id in @core.StackId::all() {
+    let stack = world.stack(id)
+    let n = stack.notes.length()
+    let plural = if n == 1 { "" } else { "s" }
+    ignore(
+      self.tray.add_menu_item(
+        "\{stack.name} — \{n} note\{plural}",
+        fn(_item) { (self.on_event)(@core.Select(id)) },
+        checked=id == world.active,
+      ),
+    )
+  }
 
   self.tray.add_separator()
 

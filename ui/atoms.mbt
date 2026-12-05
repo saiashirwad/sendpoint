@@ -192,6 +192,78 @@ fn card_root(
 }
 
 ///|
+/// Whether the user has engaged secondary stacks (either switched away from the
+/// default stack or has notes waiting in another stack).
+fn has_multiple_active_stacks(world : @core.World) -> Bool {
+  if world.active != @core.StackId::first() {
+    return true
+  }
+  for id in @core.StackId::all() {
+    if id != @core.StackId::first() && !world.stack(id).notes.is_empty() {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Single explicit queue pill in the capture footer (opens the Queue Drawer).
+fn queue_pill(
+  world : @core.World,
+  interactive : Bool,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let stack = world.active_stack()
+  let cnt = stack.notes.length()
+  let multi = has_multiple_active_stacks(world)
+  let label = if multi {
+    let name = short_stack_name(stack.name)
+    if cnt > 0 {
+      "\{name} · \{cnt}"
+    } else {
+      name
+    }
+  } else if cnt == 1 {
+    "1 note"
+  } else {
+    "\{cnt} notes"
+  }
+  let parts : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
+    ink_text(
+      label,
+      12.0,
+      if cnt > 0 || multi {
+        ink_primary
+      } else {
+        ink_tertiary
+      },
+      weight=Medium,
+      testid="queue-pill-label",
+    ),
+  ]
+  if interactive {
+    parts.push(ink_text("▾", 10.5, ink_tertiary, weight=Medium))
+  }
+  let content = @UiNative.hstack(
+    height=22.0,
+    spacing=5.0,
+    align=Center,
+    padding=@UiNative.Insets::make(left=8.0, right=8.0),
+    class=if interactive {
+      "bg-[#FFFFFF0D] rounded-[6px]"
+    } else {
+      "rounded-[6px]"
+    },
+    parts,
+  )
+  if interactive {
+    @UiNative.pressable(on_press=ToggleDrawer, testid="queue-pill", [content])
+  } else {
+    @UiNative.hstack(testid="queue-pill", [content])
+  }
+}
+
+///|
+/// Progressive-disclosure stack switcher shown inside the Drawer options.
 fn stacks_nav(world : @core.World) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let stack_nodes : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   for id in @core.StackId::all() {
@@ -225,7 +297,7 @@ fn stacks_nav(world : @core.World) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     }
     stack_nodes.push(
       @UiNative.pressable(
-        on_press=if is_active { ToggleDrawer } else { SelectStack(id) },
+        on_press=SelectStack(id),
         testid="stack-pill-\{num}",
         [@UiNative.hstack(spacing=5.0, align=End, parts)],
       ),
@@ -242,12 +314,13 @@ fn stacks_nav(world : @core.World) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 ///|
 fn card_footer(
   world : @core.World,
-  show_stacks : Bool,
+  show_queue : Bool,
   status : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  interactive_queue~ : Bool = true,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if show_stacks {
-    kids.push(stacks_nav(world))
+  if show_queue {
+    kids.push(queue_pill(world, interactive_queue))
   }
   kids.push(@UiNative.spacer(grow=true))
   kids.push(status)
@@ -259,6 +332,33 @@ fn card_footer(
     testid="card-footer",
     kids,
   )
+}
+
+///|
+fn action_pill(
+  label : String,
+  on_press : CardMsg?,
+  testid : String,
+  primary~ : Bool = false,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let bg = if primary {
+    "bg-[#3A3A3C] rounded-[6px] border border-[#FFFFFF1A]"
+  } else {
+    "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF14]"
+  }
+  let text_ink = if primary { ink_primary } else { ink_key }
+  let content = @UiNative.hstack(
+    height=24.0,
+    align=Center,
+    justify=Center,
+    padding=@UiNative.Insets::make(left=10.0, right=10.0),
+    class=bg,
+    [ink_text(label, 12.0, text_ink, weight=Medium)],
+  )
+  match on_press {
+    Some(msg) => @UiNative.pressable(on_press=msg, testid~, [content])
+    None => @UiNative.hstack(testid~, [content])
+  }
 }
 
 ///|

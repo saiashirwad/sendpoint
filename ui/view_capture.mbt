@@ -198,6 +198,10 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     Transcribing(_, ..) => kids.push(waveform(m.world.meter, true))
     _ => kids.push(note_editor(m, draft.body, "Add a note…", editable, 64.0))
   }
-  kids.push(card_footer(m.world, true, status))
+  let interactive_queue = match m.world.mode {
+    Recording(_, ..) | Transcribing(_, ..) => false
+    _ => true
+  }
+  kids.push(card_footer(m.world, true, status, interactive_queue~))
   card_root(false, kids)
 }

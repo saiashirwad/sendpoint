@@ -32,7 +32,7 @@ test "card_app unified panel headless tests" {
 
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
-  // 1. Drafting with empty quote + 4 stack pills
+  // 1. Drafting with empty quote + single queue pill
   let world_empty = @core.World::default()
     .with_stack(sid(0), fn(s) {
       { ..s, name: "Reading notes", notes: [{ quote: "q1", body: "b1", }], }
@@ -47,18 +47,10 @@ test "card_app unified panel headless tests" {
 
   assert_true(host.node_by_testid("excerpt-chip") is None)
   assert_eq(
-    host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()),
-    "Reading",
+    host.text_of(host.node_by_testid("queue-pill-label").unwrap()),
+    "1 note",
   )
-  assert_eq(
-    host.text_of(host.node_by_testid("stack-pill-count-1").unwrap()),
-    "1",
-  )
-  assert_eq(
-    host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()),
-    "Ideas",
-  )
-  assert_true(host.node_by_testid("stack-pill-count-2") is None)
+  assert_true(host.node_by_testid("stack-pills") is None)
   let editor_id = host.node_by_testid("note-editor").unwrap()
   let frame = host.frame_of(editor_id).unwrap()
   assert_true(frame.w > 0.0 && frame.h > 0.0)
@@ -93,7 +85,7 @@ test "card_app unified panel headless tests" {
   assert_true(host.node_by_testid("excerpt-chip") is None)
   assert_true(host.node_by_testid("restore-excerpt") is Some(_))
 
-  // 3. Inline stack drawer
+  // 3. Inline stack drawer (clean notes list + Paste CTA + progressive-disclosure options)
   let world_drawer : @core.World = {
     ..world_empty.with_stack(sid(0), fn(s) {
       { ..s, prompt: "Review context", }
@@ -106,12 +98,29 @@ test "card_app unified panel headless tests" {
   assert_true(host.node_by_testid("stack-drawer") is Some(_))
   assert_true(host.node_by_testid("stack-title-input") is Some(_))
   assert_true(host.node_by_testid("stack-prompt-input") is Some(_))
+  assert_true(host.node_by_testid("drawer-paste-btn") is Some(_))
+  assert_true(host.node_by_testid("drawer-options-toggle") is Some(_))
+  assert_true(host.node_by_testid("drawer-options-section") is None)
+  assert_true(host.node_by_testid("note-editor") is None)
   assert_eq(
     host.text_of(host.node_by_testid("stack-note-quote-0").unwrap()),
     "q1",
   )
   assert_true(host.node_by_testid("stack-note-body-0") is Some(_))
   assert_true(host.node_by_testid("stack-note-delete-0") is Some(_))
+
+  // Expanding drawer options reveals the stack switcher
+  root.send(@ui.CardMsg::ToggleDrawerOptions)
+  root.flush()
+  assert_true(host.node_by_testid("drawer-options-section") is Some(_))
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()),
+    "Reading",
+  )
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()),
+    "Ideas",
+  )
 
   // 4. Recording (meter driven by core), Transcribing, VoicePreview, PasteToast, and Settings
   let mut world_rec : @core.World = {
@@ -207,6 +216,7 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::ReattachExcerpt)
   root.send(@ui.CardMsg::ToggleVoice)
   root.send(@ui.CardMsg::ToggleDrawer)
+  root.send(@ui.CardMsg::RequestPaste)
   root.send(@ui.CardMsg::RenameStack("New Name"))
   root.send(@ui.CardMsg::SetStackPrompt("Prompt:"))
   root.send(@ui.CardMsg::EditNote(0, "updated"))
@@ -231,6 +241,7 @@ test "card_app unified panel headless tests" {
       #|  Core(ReattachExcerpt),
       #|  ToggleVoice,
       #|  Core(ToggleDrawer),
+      #|  Core(Paste),
       #|  Core(RenameStack("New Name")),
       #|  Core(SetStackPrompt("Prompt:")),
       #|  Core(EditNote(index=0, body="updated")),

@@ -24,6 +24,8 @@ pub let key_escape : Int32
 
 pub let key_kp_enter : Int32
 
+pub let key_l : Int32
+
 pub let key_return : Int32
 
 pub let key_space : Int32

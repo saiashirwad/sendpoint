@@ -26,6 +26,9 @@ pub let key_4 : Int32 = 21
 pub let key_return : Int32 = 36
 
 ///|
+pub let key_l : Int32 = 37
+
+///|
 pub let key_comma : Int32 = 43
 
 ///|

@@ -69,6 +69,11 @@ fn main {
   let is_first_run = ctrl.load_config_once()
   @sys.sp_keys_bind(ctrl.world.config.keys)
 
+  // Preload the configured voice model into memory at launch so pressing Speak
+  // starts recording immediately instead of pausing for setup.
+  ctrl.send(@core.VoiceChanged(@core.Preparing))
+  @sys.sp_speech_load_model(ctrl.world.config.voice_model)
+
   ignore(
     timers.every(1.0, fn(_t) {
       ctrl.poll_stacks()
