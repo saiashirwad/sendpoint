@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "texoport/sendpoint/core",
+  "texoport/sendpoint/ui",
+  "texoport/sendpoint/macos/sys",
+  "opraying/ui-native/UiNative",
+  "opraying/ui-native/UiNativeReconciler",
+  "opraying/ui-native/UiAppKit",
+  "opraying/objc2/Objc2Runtime",
+  "opraying/objc2/CoreFoundation",
+  "opraying/objc2/Foundation",
+  "opraying/objc2/QuartzCore",
+  "opraying/objc2/AppKit",
+}
+
+supported_targets = "native"

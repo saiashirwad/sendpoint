@@ -1,0 +1,133 @@
+///|
+/// Property-based tests using moonbitlang/core/quickcheck.
+
+///|
+fn safe_text(raw : String) -> String {
+  let buf = StringBuilder()
+  for ch in raw {
+    if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ' {
+      buf.write_char(ch)
+    }
+  }
+  let s = @core.trimmed(buf.to_string())
+  if s.is_empty() {
+    "x"
+  } else {
+    s
+  }
+}
+
+///|
+fn pos_mod(x : Int32, m : Int32) -> Int32 {
+  let r = x % m
+  if r < 0 {
+    r + m
+  } else {
+    r
+  }
+}
+
+///|
+test "prop: config format and parse round-trip" {
+  @quickcheck.check(fn(input : (String, String, Int32, Int32)) -> Bool {
+    let (raw_name, raw_model, k_idx_raw, mod_bits_raw) = input
+    let name = safe_text(raw_name)
+    let model = safe_text(raw_model)
+    let all_keys = @core.Key::all()
+    let k_idx = pos_mod(k_idx_raw, all_keys.length())
+    let mods = match pos_mod(mod_bits_raw, 4) {
+      0 => @core.Mods::cmd()
+      1 => @core.Mods::ctrl() | @core.Mods::cmd()
+      2 => @core.Mods::opt()
+      _ => @core.Mods::ctrl() | @core.Mods::shift()
+    }
+    let sc : @core.Shortcut = { code: all_keys[k_idx].code, mods, }
+    let cfg = @core.Config::default()
+      .with_name(0, name)
+      .with_key(0, Some(sc))
+      .with_key(1, None)
+      .with_key(2, None)
+    let cfg = { ..cfg, voice_model: model, }
+    let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
+    parsed == cfg && warnings.is_empty()
+  })
+}
+
+///|
+fn tricky_line(seed : Int32, s : String) -> String {
+  match pos_mod(seed, 7) {
+    0 => "---"
+    1 => "\\---"
+    2 => "_No notes yet._"
+    3 => "\\_No notes yet._"
+    4 => "> quoted-looking \{safe_text(s)}"
+    5 => "--> comment end"
+    _ => safe_text(s)
+  }
+}
+
+///|
+test "prop: markdown stack_document lossless round-trip" {
+  @quickcheck.check(fn(
+    input : (String, Array[(Int32, String, Int32, String)]),
+  ) -> Bool {
+    let (raw_prompt, raw_notes) = input
+    let prompt = tricky_line(raw_prompt.length(), raw_prompt)
+    let notes : Array[@core.Note] = []
+    for item in raw_notes {
+      let (q_tag, q_raw, b_tag, b_raw) = item
+      let q = if pos_mod(q_tag, 3) == 0 { "" } else { safe_text(q_raw) }
+      let b = tricky_line(b_tag, b_raw)
+      notes.push({ quote: q, body: b, })
+    }
+    let doc = @core.stack_document(name="Stack", notes~, prompt~)
+    let (parsed_prompt, parsed_notes) = @core.parse_stack_document_full(doc)
+    parsed_prompt == prompt && parsed_notes == notes
+  })
+}
+
+///|
+fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
+  let id = @core.StackId::all()[pos_mod(n, @core.stack_count)]
+  match pos_mod(tag, 25) {
+    0 => @core.Capture(selection=text)
+    1 => @core.SpeakDown(selection=text, now_ms=n.to_int64())
+    2 => @core.Quoted(text)
+    3 => @core.SpeakUp(now_ms=n.to_int64())
+    4 => @core.SpeakStopNow
+    5 => @core.Final(take=pos_mod(n, 5), text)
+    6 => @core.Edit(text)
+    7 => @core.DetachExcerpt
+    8 => @core.ReattachExcerpt
+    9 => @core.Commit
+    10 => @core.Cancel
+    11 => @core.Select(id)
+    12 => @core.ToggleDrawer
+    13 => @core.ToggleSettings
+    14 => @core.CloseOverlay
+    15 => @core.EditNote(index=pos_mod(n, 5) - 1, body=text)
+    16 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
+    17 => @core.RenameStack(text)
+    18 => @core.SetStackPrompt(text)
+    19 => @core.Paste
+    20 => @core.UndoPaste
+    21 => @core.Clear
+    22 => @core.EditVoicePreview
+    23 => @core.MeterTick(0.5)
+    _ =>
+      @core.VoiceChanged(if n % 2 == 0 { @core.Ready } else { @core.Preparing })
+  }
+}
+
+///|
+test "prop: no event sequence panics" {
+  @quickcheck.check(fn(steps : Array[(Int32, String, Int32)]) -> Bool {
+    let mut w = @core.World::default()
+    for s in steps {
+      let ev = gen_event(s.0, s.1, s.2)
+      let (next_w, _) = @core.step(w, ev)
+      w = next_w
+    }
+    w.active.index() >= 0 && w.active.index() < @core.stack_count
+  })
+}

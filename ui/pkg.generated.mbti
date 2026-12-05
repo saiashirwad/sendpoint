@@ -9,7 +9,11 @@ import {
 }
 
 // Values
-pub fn card_app(on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit, on_select_stack? : (Int32) -> Unit, on_detach_excerpt? : () -> Unit, on_reattach_excerpt? : () -> Unit, on_toggle_voice? : () -> Unit, on_toggle_drawer? : () -> Unit, on_toggle_settings? : () -> Unit, on_rename_stack? : (String) -> Unit, on_set_prompt? : (String) -> Unit, on_edit_note? : (Int32, String) -> Unit, on_delete_note? : (Int32) -> Unit, on_edit_voice_preview? : () -> Unit, on_undo_paste? : () -> Unit, on_recording_shortcut? : (@core.Action?) -> Unit, on_set_voice_model? : (String) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
+pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
+
+pub fn drawer_notes_height(Array[@core.Note]) -> Double
+
+pub fn update_model(CardModel, CardMsg) -> (CardModel, Array[Out])
 
 // Errors
 
@@ -31,7 +35,7 @@ pub(all) enum CardMsg {
   EditorInput(String)
   RequestCommit
   RequestCancel
-  SelectStack(Int32)
+  SelectStack(@core.StackId)
   DetachExcerpt
   ReattachExcerpt
   ToggleVoice
@@ -46,6 +50,13 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Out {
+  Core(@core.Event)
+  ToggleVoice
+  RecordingShortcut(@core.Action?)
 }
 
 // Type aliases

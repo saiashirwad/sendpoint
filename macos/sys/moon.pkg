@@ -1,0 +1,17 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "texoport/sendpoint/core",
+}
+
+supported_targets = "native"
+
+options(
+  "native-stub": [
+    "stub_events.m",
+    "stub_fonts.m",
+    "stub_ax.m",
+    "stub_hotkeys.m",
+    "stub_speech.m",
+  ],
+  link: { "native": { "stub-cc-flags": "-O2 -DNDEBUG" } },
+)

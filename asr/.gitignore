@@ -1,0 +1,2 @@
+# The root .gitignore ignores vendor/ (MoonBit deps); keep the patched candle crate tracked.
+!vendor/

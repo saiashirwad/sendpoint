@@ -1,0 +1,135 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/macos/host"
+
+import {
+  "moonbitlang/core/debug",
+  "opraying/objc2/AppKit",
+  "opraying/objc2/Foundation",
+  "opraying/ui-native/UiAppKit",
+  "texoport/sendpoint/core",
+  "texoport/sendpoint/ui",
+}
+
+// Values
+pub fn copy_selection_fallback(Double, (String) -> Unit, Timers) -> Unit
+
+pub fn default_config_path() -> String
+
+pub fn default_data_dir() -> String
+
+pub fn file_mtime_ms(String) -> Int64
+
+pub fn load_world_from_disk(String) -> (@core.World, FixedArray[String])
+
+pub fn mkdir_p(String) -> Unit raise IoError
+
+pub fn mkdtemp(String) -> String raise IoError
+
+pub fn now_ms() -> Int64
+
+pub fn open_accessibility_settings() -> Unit
+
+pub fn open_in_editor(String) -> Unit
+
+pub fn paste_text_with_restore(String, Timers) -> Unit
+
+pub fn read_text_file(String) -> String?
+
+pub fn rm_rf(String) -> Unit
+
+pub fn setup_edit_menu(@AppKit.NSApplication) -> Unit
+
+pub fn stack_path(String, @core.StackId) -> String
+
+pub fn write_text_atomic(String, String) -> Unit raise IoError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror IoError {
+  EmptyPath
+  MkdirFailed(String)
+  WriteFailed(String)
+}
+pub impl Show for IoError
+
+// Types and methods
+pub struct AppController[H] {
+  mut world : @core.World
+  data_dir : String
+  config_path : String
+  stack_files : FixedArray[String]
+  host : H
+}
+pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
+pub fn[H : Host] AppController::load_config_once(Self[H]) -> Unit
+pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
+pub fn[H : Host] AppController::on_key(Self[H], Int32, Bool, () -> String?, () -> Unit, ts_ms? : Int64) -> Unit
+pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit
+pub fn[H : Host] AppController::poll_stacks(Self[H]) -> Unit
+pub fn[H : Host] AppController::render(Self[H]) -> Unit
+pub fn[H] AppController::save_config(Self[H]) -> Unit
+pub fn[H] AppController::save_stacks(Self[H]) -> Unit
+pub fn[H : Host] AppController::send(Self[H], @core.Event) -> Unit
+pub fn[H] AppController::stack_path_in(Self[H], @core.StackId) -> String
+
+pub struct LiveHost {
+  // private fields
+}
+pub fn LiveHost::new(Timers) -> Self
+pub fn LiveHost::render_status_menu(Self, @core.World) -> Unit
+pub fn LiveHost::set_panels(Self, Panels) -> Unit
+pub fn LiveHost::set_status_menu(Self, StatusMenu) -> Unit
+pub impl Host for LiveHost
+
+pub struct NoteEditor {
+  // private fields
+}
+pub fn NoteEditor::attach(@AppKit.NSView, @AppKit.NSWindow, emit~ : (@ui.Out) -> Unit) -> Self
+pub fn NoteEditor::destroy(Self) -> Unit
+pub fn NoteEditor::focus(Self, @AppKit.NSWindow) -> Unit
+pub fn NoteEditor::layout_fill(Self) -> Unit
+pub fn NoteEditor::set_editable(Self, Bool) -> Unit
+pub fn NoteEditor::set_font_size(Self, Double) -> Unit
+pub fn NoteEditor::set_placeholder(Self, String) -> Unit
+pub fn NoteEditor::set_value(Self, String) -> Unit
+
+pub struct Panels {
+  // private fields
+}
+pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
+pub fn Panels::card_window(Self) -> @AppKit.NSWindow
+pub fn Panels::close(Self) -> Unit
+pub fn Panels::flush(Self) -> Unit
+pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit) -> Self
+pub fn Panels::render(Self, @core.World) -> Unit
+pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
+
+pub struct StatusMenu {
+  // private fields
+}
+pub fn StatusMenu::new(on_event~ : (@core.Event) -> Unit, on_quit~ : () -> Unit) -> Self
+pub fn StatusMenu::render(Self, @core.World) -> Unit
+
+pub struct Timers {
+  // private fields
+}
+pub fn Timers::after(Self, Double, () -> Unit) -> Unit
+pub fn Timers::every(Self, Double, (@Foundation.NSTimer) -> Unit) -> @Foundation.NSTimer
+pub fn Timers::invalidate_all(Self) -> Unit
+pub fn Timers::new() -> Self
+
+// Type aliases
+
+// Traits
+pub(open) trait Host {
+  fn render(Self, @core.World) -> Unit
+  fn mic_start(Self, Int32) -> Unit
+  fn mic_stop(Self, Int32, String) -> Unit
+  fn mic_cancel(Self) -> Unit
+  fn reload_voice_model(Self, String) -> Unit
+  fn paste_text(Self, String) -> Unit
+  fn open_file(Self, String) -> Unit
+  fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
+  fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
+  fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
+}

@@ -1,0 +1,79 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/macos/sys"
+
+import {
+  "texoport/sendpoint/core",
+}
+
+// Values
+pub let key_1 : Int32
+
+pub let key_2 : Int32
+
+pub let key_3 : Int32
+
+pub let key_4 : Int32
+
+pub let key_c : Int32
+
+pub let key_comma : Int32
+
+pub let key_delete : Int32
+
+pub let key_escape : Int32
+
+pub let key_kp_enter : Int32
+
+pub let key_return : Int32
+
+pub let key_space : Int32
+
+pub let key_up : Int32
+
+pub let key_v : Int32
+
+pub let key_z : Int32
+
+pub fn sp_ax_trusted(Bool) -> Bool
+
+pub fn sp_bridge_check() -> Bool
+
+pub fn sp_drain_events() -> Array[NativeEvent]
+
+pub fn sp_eprintln(String) -> Unit
+
+pub fn sp_exit(Int32) -> Unit
+
+pub fn sp_held_modifiers() -> Bool
+
+pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
+
+pub fn sp_keys_install() -> Unit
+
+pub fn sp_post_command_key(Int32) -> Unit
+
+pub fn sp_selection_read() -> String?
+
+pub fn sp_speech_cancel() -> Unit
+
+pub fn sp_speech_level() -> Double
+
+pub fn sp_speech_load_model(String) -> Unit
+
+pub fn sp_speech_start(Int32) -> Unit
+
+pub fn sp_speech_stop(Int32, String) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) enum NativeEvent {
+  Hotkey(action~ : Int32, down~ : Bool)
+  KeyProblem(String)
+  VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
+  SpeechFinal(take~ : Int32, text~ : String)
+}
+
+// Type aliases
+
+// Traits
