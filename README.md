@@ -22,4 +22,7 @@ moon run - fetch-vendor < dev.mbtx   # fresh clone
 moon run dev.mbtx install            # build, sign, install to /Applications, and launch
 ```
 
-Stacks are plain Markdown files in `~/Library/Application Support/Sendpoint/stack-1..4.md`. Config is at `~/.config/sendpoint/config.toml`, and downloaded voice models live in `~/Library/Caches/app.sendpoint/models/`. See [AGENTS.md](AGENTS.md) and [dev.mbtx](dev.mbtx) for dev commands.
+- Stacks: `~/Library/Application Support/Sendpoint/stack-1..4.md`
+- Config: `~/.config/sendpoint/config.toml`
+- Voice models: `~/Library/Caches/app.sendpoint/models/`
+- Dev commands: [AGENTS.md](AGENTS.md) and [dev.mbtx](dev.mbtx)
