@@ -204,7 +204,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
     ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
-    ("mbt-film", "651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02"),
+    ("mbt-film", "9cb651a29a698e87e12f1b9c4b8019cba5c3cff3"),
   ]
   let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
 
@@ -675,14 +675,9 @@ async fn run_film_target(
   for ext in ["svg", "mp4", "webp"] {
     @fs.remove("\{base}.\{ext}", allow_missing=true)
   }
-  let extra_env : Map[String, String] = match @env.get_env_var("FILM_FORMATS") {
-    Some(s) if !s.is_empty() => Map([])
-    _ => env_with([("FILM_FORMATS", "webp,mp4")])
-  }
   let res = @process.run(
     "sh",
     ["-c", "\"$1\" \"$2\" \"$3\" </dev/null", "_", smoke_bin, flag, base],
-    extra_env~,
     stdout=Inherit,
     stderr=Inherit,
     accepted_exit_code=fn(_) { true },

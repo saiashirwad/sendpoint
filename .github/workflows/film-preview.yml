@@ -29,10 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: saiashirwad/mbt-film/.github/actions/setup@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
-
-      - name: Ensure webp encoder (img2webp)
-        run: command -v img2webp >/dev/null || brew install -q webp
+      - uses: saiashirwad/mbt-film/.github/actions/setup@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
 
       - name: Cache vendor
         uses: actions/cache@v6
@@ -46,7 +43,7 @@ jobs:
       - name: Record films (demo + UI states)
         run: moon run dev.mbtx film
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
         with:
           name: demo
           webp: docs/demo.webp
@@ -54,7 +51,7 @@ jobs:
           comment-title: Product demo preview
           artifact-name: film-demo
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9cb651a29a698e87e12f1b9c4b8019cba5c3cff3
         with:
           name: states
           webp: docs/states.webp
