@@ -631,6 +631,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     let cam = @FilmAppKit.Camera::new(
       panels.card_surface(),
       title="Sendpoint: note, dictate, paste",
+      scale=2.0, // pixels per point, whatever the display (CI runners are 1x)
     )
     // Render `w` and take one frame. The cursor stays where it was last pointed.
     let shoot = fn(name : String, w : @core.World, hold : Double) {

@@ -197,7 +197,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
     ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
-    ("mbt-film", "0334b5c4ffe4339b04c2a74c42a95fa1924c0f66"),
+    ("mbt-film", "54efdbf0eac2964c68b2018bdecb96aa45d9899a"),
   ]
   let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
 
