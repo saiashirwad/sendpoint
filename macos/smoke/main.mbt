@@ -665,7 +665,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     // The pill and editor only exist once the world is rendered.
     panels.render(drafting(""))
     panels.flush()
-    point("stack-pill-1", false)
+    point("queue-pill", false)
     shoot("Empty card", drafting(""), 1.4)
     panels.render(drafting("Restore the clipboard after Cmd+V"))
     panels.flush()

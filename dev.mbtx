@@ -262,7 +262,7 @@ async fn cmd_build(config : String) -> Unit {
   let opts = if id != "-" { ["--options", "runtime"] } else { [] }
   let ts = if id.has_prefix("Developer ID Application") { "--timestamp" } else { "--timestamp=none" }
   for lib in [onnx, sherpa] {
-    sh("codesign", ["--force", ..opts, "--sign", id, lib])
+    sh("codesign", ["--force", ..opts, ts, "--sign", id, lib])
   }
   sh("codesign", [
     "--force", ..opts, ts, "--entitlements", "Resources/Sendpoint.entitlements", "--sign", id, app,
@@ -356,18 +356,26 @@ async fn cmd_uninstall() -> Unit {
 }
 
 ///|
-async fn cmd_package(version : String) -> Unit {
+/// Build a release bundle and package it as a compressed Apple Silicon DMG
+/// alongside a `SHA256SUMS.txt` checksum file under `dist/`.
+async fn cmd_package(raw_version : String) -> Unit {
+  let version = match raw_version[:] {
+    ['v', .. rest] => rest.to_owned()
+    _ => raw_version
+  }
   @env.set_env_var("VERSION", version)
   cmd_build("release")
-  let dmg = "dist/\{app_name}-\{version}.dmg"
+  let dmg_name = "\{app_name}-\{version}-arm64.dmg"
+  let dmg = "dist/\{dmg_name}"
   let root = @fs.tmpdir(prefix="sendpoint-dmg")
   sh("ditto", ["dist/\{app_name}.app", "\{root}/\{app_name}.app"])
   @fs.symlink(target="/Applications", "\{root}/Applications")
   sh("hdiutil", ["create", "-volname", app_name, "-srcfolder", root, "-ov", "-format", "UDZO", dmg])
   @fs.remove(root, recursive=true, allow_missing=true)
-  let sha = out("shasum", ["-a", "256", "\{app_name}-\{version}.dmg"], cwd="dist")
-  @fs.write_text("\{dmg}.sha256", "\{sha}\n", create_mode=CreateOrTruncate)
+  let sha = out("shasum", ["-a", "256", dmg_name], cwd="dist")
+  @fs.write_text("dist/SHA256SUMS.txt", "\{sha}\n", create_mode=CreateOrTruncate)
   println("Ready: \{dmg}")
+  println("Checksums: dist/SHA256SUMS.txt")
 }
 
 ///|
