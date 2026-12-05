@@ -147,6 +147,231 @@ static CGPoint sp_demo_underline_pt(CGFloat t) {
 
 @end
 
+
+/* ---- Aurora glow + selection margin rail for the staged demo -------------
+ * The real app draws the capsule glow (Panels) and the margin rail
+ * (SelectionRail) with Core Animation in their own windows, which an
+ * offscreen cacheDisplayInRect capture never sees. This view redraws both
+ * with Core Graphics from a deterministic film clock: same aurora palette,
+ * same "gradient masked by a pill whose soft shadow is the glow" look. */
+
+@interface SPDemoAuroraView : NSView {
+@public
+  CGRect _glowPill;
+  CGFloat _glowRadius, _glowAlpha, _glowBlur;
+  NSInteger _railStart, _railLen;
+  CGFloat _railAlpha, _railHalo;
+  CGFloat _phase;
+}
+@end
+
+static SPDemoAuroraView *s_demo_aurora = nil;
+
+static CGGradientRef sp_demo_aurora_gradient(void) {
+  static CGGradientRef g = NULL;
+  if (g == NULL) {
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    const CGFloat comps[] = {
+        1.0,   0.416, 0.239, 1.0, /* ember #FF6A3D */
+        1.0,   0.710, 0.278, 1.0, /* amber #FFB547 */
+        0.239, 0.863, 0.592, 1.0, /* mint  #3DDC97 */
+        0.169, 0.765, 0.788, 1.0, /* teal  #2BC3C9 */
+        1.0,   0.416, 0.239, 1.0, /* ember again: seamless loop */
+    };
+    const CGFloat locs[] = {0.0, 0.25, 0.5, 0.75, 1.0};
+    g = CGGradientCreateWithColorComponents(cs, comps, locs, 5);
+    CGColorSpaceRelease(cs);
+  }
+  return g;
+}
+
+/* Flowing gradient along a..b (the visible span), like aurora.mbt's
+ * locations loop from [-1..1] to [0..2]: phase 0..1 over 3.5s. */
+static void sp_demo_flow_fill(CGContextRef ctx, CGPoint a, CGPoint b,
+                              CGFloat phase) {
+  CGFloat dx = b.x - a.x, dy = b.y - a.y;
+  CGPoint s = CGPointMake(a.x + dx * (-1.0 + phase), a.y + dy * (-1.0 + phase));
+  CGPoint e = CGPointMake(a.x + dx * (1.0 + phase), a.y + dy * (1.0 + phase));
+  CGContextDrawLinearGradient(
+      ctx, sp_demo_aurora_gradient(), s, e,
+      kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+}
+
+static NSTextView *sp_demo_find_text_view(NSView *v) {
+  if ([v isKindOfClass:[NSTextView class]]) return (NSTextView *)v;
+  for (NSView *sub in v.subviews) {
+    NSTextView *tv = sp_demo_find_text_view(sub);
+    if (tv != nil) return tv;
+  }
+  return nil;
+}
+
+@implementation SPDemoAuroraView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+  self = [super initWithFrame:frame];
+  if (self) {
+    [self setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    s_demo_aurora = self;
+  }
+  return self;
+}
+
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isOpaque { return NO; }
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+
+/* Union of the selected lines (top, bottom, left) in this view's space. */
+- (BOOL)railSpan:(CGFloat *)top bottom:(CGFloat *)bottom left:(CGFloat *)left {
+  if (_railLen <= 0 || self.window == nil) return NO;
+  NSTextView *tv = sp_demo_find_text_view(self.window.contentView);
+  if (tv == nil) return NO;
+  NSLayoutManager *lm = tv.layoutManager;
+  NSTextContainer *tc = tv.textContainer;
+  if (lm == nil || tc == nil) return NO;
+  NSUInteger total = tv.textStorage.length;
+  if ((NSUInteger)_railStart >= total) return NO;
+  NSUInteger len = MIN((NSUInteger)_railLen, total - (NSUInteger)_railStart);
+  NSRange gr = [lm glyphRangeForCharacterRange:NSMakeRange((NSUInteger)_railStart, len)
+                          actualCharacterRange:NULL];
+  [lm ensureLayoutForGlyphRange:gr];
+  __block CGFloat t = INFINITY, b = -INFINITY, l = INFINITY;
+  NSPoint origin = tv.textContainerOrigin;
+  NSTextView *tvb = tv;
+  SPDemoAuroraView *me = self;
+  [lm enumerateEnclosingRectsForGlyphRange:gr
+                  withinSelectedGlyphRange:gr
+                           inTextContainer:tc
+                                usingBlock:^(NSRect r, BOOL *stop) {
+                                  (void)stop;
+                                  NSRect rr = NSOffsetRect(r, origin.x, origin.y);
+                                  NSRect v = [tvb convertRect:rr toView:me];
+                                  t = MIN(t, NSMinY(v));
+                                  b = MAX(b, NSMaxY(v));
+                                  l = MIN(l, NSMinX(v));
+                                }];
+  if (!isfinite(t) || !isfinite(l)) return NO;
+  *top = t;
+  *bottom = b;
+  *left = l;
+  return YES;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+  (void)dirtyRect;
+  CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
+  if (ctx == NULL) return;
+
+  /* 1. Capsule glow: flowing gradient masked by the pill and its soft
+   *    shadow (CA shadowRadius r ~ CG blur 2r). */
+  if (_glowAlpha > 0.003 && _glowPill.size.width > 1.0) {
+    CGRect pill = _glowPill;
+    CGFloat pad = 64.0;
+    CGRect gb = CGRectInset(pill, -pad, -pad);
+    CGFloat r = MIN(_glowRadius, pill.size.height * 0.5);
+    CGPathRef path = CGPathCreateWithRoundedRect(pill, r, r, NULL);
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, _glowAlpha);
+    CGContextBeginTransparencyLayerWithRect(ctx, gb, NULL);
+    CGColorRef white = CGColorCreateGenericRGB(1.0, 1.0, 1.0, 1.0);
+    CGContextSetShadowWithColor(ctx, CGSizeZero, _glowBlur * 2.0, white);
+    CGColorRelease(white);
+    CGContextAddPath(ctx, path);
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+    CGContextFillPath(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeZero, 0.0, NULL);
+    CGContextSetBlendMode(ctx, kCGBlendModeSourceIn);
+    sp_demo_flow_fill(ctx, CGPointMake(CGRectGetMinX(gb), CGRectGetMidY(gb)),
+                      CGPointMake(CGRectGetMaxX(gb), CGRectGetMidY(gb)), _phase);
+    CGContextEndTransparencyLayer(ctx);
+    CGContextRestoreGState(ctx);
+    CGPathRelease(path);
+  }
+
+  /* 2. Margin rail: 2.5px aurora bar 9px left of the selected lines, over a
+   *    7px soft halo; vertical flow with ember at the bottom. */
+  CGFloat top, bottom, left;
+  if (_railAlpha > 0.003 && [self railSpan:&top bottom:&bottom left:&left]) {
+    CGFloat span = MAX(bottom - top, 4.0);
+    CGFloat cx = left - 9.0;
+    CGFloat pad = 14.0;
+    CGPoint up0 = CGPointMake(cx, top + span + pad); /* bottom of the strip */
+    CGPoint up1 = CGPointMake(cx, top - pad);        /* top of the strip */
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, _railAlpha);
+    CGContextBeginTransparencyLayer(ctx, NULL);
+    /* halo */
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, _railHalo);
+    CGRect halo = CGRectMake(cx - 3.5, top - 2.0, 7.0, span + 4.0);
+    CGPathRef hp = CGPathCreateWithRoundedRect(halo, 3.5, 3.5, NULL);
+    CGContextAddPath(ctx, hp);
+    CGContextClip(ctx);
+    sp_demo_flow_fill(ctx, up0, up1, _phase);
+    CGPathRelease(hp);
+    CGContextRestoreGState(ctx);
+    /* bar */
+    CGContextSaveGState(ctx);
+    CGRect bar = CGRectMake(cx - 1.25, top, 2.5, span);
+    CGPathRef bp = CGPathCreateWithRoundedRect(bar, 1.25, 1.25, NULL);
+    CGContextAddPath(ctx, bp);
+    CGContextClip(ctx);
+    sp_demo_flow_fill(ctx, up0, up1, _phase);
+    CGPathRelease(bp);
+    CGContextRestoreGState(ctx);
+    CGContextEndTransparencyLayer(ctx);
+    CGContextRestoreGState(ctx);
+  }
+}
+
+@end
+
+static NSView *sp_demo_find_tooltip(NSView *v, NSString *tip) {
+  if ([v.toolTip isEqualToString:tip]) return v;
+  for (NSView *sub in v.subviews) {
+    NSView *hit = sp_demo_find_tooltip(sub, tip);
+    if (hit != nil) return hit;
+  }
+  return nil;
+}
+
+/* Put the aurora view inside the stage's "demo-aurora" custom view (tagged
+ * by tooltip), which sits above the chat backdrop and below the card. */
+void mbt_sp_demo_aurora_attach(void) {
+  NSWindow *win = [[NSApp windows] lastObject];
+  if (win == nil || win.contentView == nil) return;
+  NSView *host = sp_demo_find_tooltip(win.contentView, @"sp-demo-aurora");
+  if (host == nil) return;
+  [host setToolTip:nil];
+  if (s_demo_aurora != nil) {
+    [s_demo_aurora removeFromSuperview];
+    [s_demo_aurora release];
+    s_demo_aurora = nil;
+  }
+  SPDemoAuroraView *v = [[SPDemoAuroraView alloc] initWithFrame:host.bounds];
+  [host addSubview:v];
+}
+
+void mbt_sp_demo_aurora_update(double gx, double gy, double gw, double gh,
+                               double radius, double glow_alpha,
+                               double glow_blur, int32_t rail_start,
+                               int32_t rail_len, double rail_alpha,
+                               double rail_halo, double phase) {
+  SPDemoAuroraView *v = s_demo_aurora;
+  if (v == nil) return;
+  v->_glowPill = CGRectMake(gx, gy, gw, gh);
+  v->_glowRadius = (CGFloat)radius;
+  v->_glowAlpha = (CGFloat)glow_alpha;
+  v->_glowBlur = (CGFloat)glow_blur;
+  v->_railStart = rail_start;
+  v->_railLen = rail_len;
+  v->_railAlpha = (CGFloat)rail_alpha;
+  v->_railHalo = (CGFloat)rail_halo;
+  v->_phase = (CGFloat)phase;
+  if (v.superview != nil) [v setFrame:v.superview.bounds];
+  [v setNeedsDisplay:YES];
+}
+
 static SPDemoInkView *s_demo_ink = nil;
 
 void mbt_sp_demo_ink_attach(void) {
@@ -184,6 +409,14 @@ void mbt_sp_demo_ink_update(int32_t active, double ripple_x, double ripple_y,
   }
   [s_demo_ink setNeedsDisplay:YES];
   [s_demo_ink displayIfNeeded];
+}
+
+void mbt_sp_demo_aurora_detach(void) {
+  if (s_demo_aurora != nil) {
+    [s_demo_aurora removeFromSuperview];
+    [s_demo_aurora release];
+    s_demo_aurora = nil;
+  }
 }
 
 void mbt_sp_demo_ink_detach(void) {
