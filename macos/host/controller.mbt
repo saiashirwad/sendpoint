@@ -192,6 +192,7 @@ pub fn[H : Host] AppController::handle_ui_out(
         _ => self.send(@core.SpeakDown(selection="", now_ms=now_ms()))
       }
     OpenMicSettings => open_microphone_settings()
+    OpenFile(path) => self.host.open_file(path)
     RecordingShortcut(_) | DrawerOptionsChanged(_) => ()
   }
 }
@@ -227,6 +228,7 @@ pub fn[H : Host] AppController::on_key(
     (Speak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
     (Paste, true) => self.send(@core.Paste)
     (Annotate, down) => self.send(@core.AnnotateKey(down~))
+    (Clear, true) => self.send(@core.Clear)
     _ => ()
   }
 }

@@ -2,6 +2,12 @@
 /// Standalone smoke-test and Retina screenshot runner (excluded from prod binary).
 
 ///|
+
+///|
+#borrow(dir)
+extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Unit = "mbt_sp_compose_all_screens"
+
+///|
 struct MockHost {
   mut renders : Int32
   pasted : Array[String]
@@ -484,8 +490,14 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_draft)
     panels.flush()
 
+    let w_drawer_base = w_draft.with_active_stack(fn(s) {
+      s.push_note({
+        quote: "",
+        body: "Keep retries at 2 max and align the footer pill.\n\nContact sheet: \{shot_dir}/card-drafting.png\n- #1 (0:00) [start] — \{shot_dir}/card-drafting.png\n- #2 (0:02) [marked] — \{shot_dir}/card-drafting.png\n- #3 (0:04) [marked] — \{shot_dir}/card-drafting.png",
+      })
+    })
     let w_drawer : @core.World = {
-      ..w_draft,
+      ..w_drawer_base,
       mode: @core.Drafting(
         @core.Draft::new(
           quote="let final_w = if next_w.mode != Idle",
@@ -641,8 +653,26 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_exit(1)
     }
 
+    let w_setup : @core.World = {
+      ..w_rec,
+      voice: @core.Downloading(64),
+      mode: @core.VoiceSetup(
+        @core.Draft::new(quote=rec_quote, body=""),
+        save=true,
+      ),
+    }
+    panels.render(w_setup)
+    panels.flush()
+    if !cs.capture_window_png("\{shot_dir}/card-voice-setup.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-voice-setup.png")
+      @sys.sp_exit(1)
+    }
+
     if temporary_dir {
       @host.rm_rf(shot_dir)
+    } else {
+      cc_sp_compose_all_screens(@utf8.encode("\{shot_dir}\u{00}"))
+      println("All screens sheet: \{shot_dir}/all-screens.png")
     }
     panels.close()
     println("UI smoke: passed (all 8 unified panel states)")

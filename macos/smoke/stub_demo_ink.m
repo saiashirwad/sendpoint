@@ -3,8 +3,11 @@
 #include <moonbit.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <ImageIO/ImageIO.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 @interface SPDemoInkView : NSView {
 @public
@@ -188,5 +191,245 @@ void mbt_sp_demo_ink_detach(void) {
     [s_demo_ink removeFromSuperview];
     [s_demo_ink release];
     s_demo_ink = nil;
+  }
+}
+
+static bool sp_sheet_write_png(CGImageRef img, const char *path) {
+  if (img == NULL || path == NULL) return false;
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+      kCFAllocatorDefault, (const UInt8 *)path, (CFIndex)strlen(path), false);
+  if (url == NULL) return false;
+  bool ok = false;
+  CGImageDestinationRef dest =
+      CGImageDestinationCreateWithURL(url, CFSTR("public.png"), 1, NULL);
+  if (dest != NULL) {
+    CGImageDestinationAddImage(dest, img, NULL);
+    ok = CGImageDestinationFinalize(dest);
+    CFRelease(dest);
+  }
+  CFRelease(url);
+  return ok;
+}
+
+static void sp_render_annotate_hud_shot(const char *out_path) {
+  /* Render the unified Graphite Annotate HUD pill at 2x Retina (860x76 px). */
+  size_t w = 860, h = 76;
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx = CGBitmapContextCreate(
+      NULL, w, h, 8, w * 4, cs,
+      kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+  CGColorSpaceRelease(cs);
+  if (ctx == NULL) return;
+  CGContextScaleCTM(ctx, 2.0, 2.0);
+  NSGraphicsContext *nsCtx =
+      [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+  [NSGraphicsContext saveGraphicsState];
+  [NSGraphicsContext setCurrentContext:nsCtx];
+
+  CGRect b = CGRectMake(0, 0, 430.0, 38.0);
+  NSBezierPath *bg =
+      [NSBezierPath bezierPathWithRoundedRect:CGRectInset(b, 0.5, 0.5)
+                                      xRadius:12.0
+                                      yRadius:12.0];
+  [[NSColor colorWithSRGBRed:28.0 / 255.0 green:28.0 / 255.0 blue:30.0 / 255.0 alpha:0.96] setFill];
+  [bg fill];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setStroke];
+  [bg setLineWidth:1.0];
+  [bg stroke];
+
+  CGRect dot = CGRectMake(14.0, (b.size.height - 7.0) * 0.5, 7.0, 7.0);
+  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
+  [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+
+  NSDictionary *statusAttrs = @{
+    NSFontAttributeName : [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
+  };
+  NSString *status = @"0:04 · 3";
+  NSSize ssz = [status sizeWithAttributes:statusAttrs];
+  [status drawAtPoint:NSMakePoint(27.0, (b.size.height - ssz.height) * 0.5)
+       withAttributes:statusAttrs];
+
+  CGFloat bh = 22.0, by = (b.size.height - bh) * 0.5, x = b.size.width - 12.0;
+  x -= 18.0;
+  NSDictionary *xAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:14.0 weight:NSFontWeightRegular],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:142.0 / 255.0 green:142.0 / 255.0 blue:147.0 / 255.0 alpha:1.0],
+  };
+  NSSize xsz = [@"×" sizeWithAttributes:xAttrs];
+  [@"×" drawAtPoint:NSMakePoint(x + (18.0 - xsz.width) * 0.5, by + (bh - xsz.height) * 0.5)
+      withAttributes:xAttrs];
+
+  x -= 8.0 + 74.0;
+  CGRect cap = CGRectMake(x, by + 1.0, 36.0, 20.0);
+  NSBezierPath *cp = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.0 yRadius:5.0];
+  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
+  [cp fill];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
+  [cp setLineWidth:1.0];
+  [cp stroke];
+  NSDictionary *capAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+  };
+  NSSize csz = [@"⇧⌘S" sizeWithAttributes:capAttrs];
+  [@"⇧⌘S" drawAtPoint:NSMakePoint(cap.origin.x + (cap.size.width - csz.width) * 0.5,
+                                  cap.origin.y + (cap.size.height - csz.height) * 0.5)
+       withAttributes:capAttrs];
+  NSDictionary *doneAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
+  };
+  NSSize dsz = [@"Done" sizeWithAttributes:doneAttrs];
+  [@"Done" drawAtPoint:NSMakePoint(cap.origin.x + cap.size.width + 6.0, by + (bh - dsz.height) * 0.5)
+        withAttributes:doneAttrs];
+
+  /* Freeze (inactive) & Pen (active with coral dot) */
+  x -= 10.0 + 58.0;
+  NSBezierPath *fp = [NSBezierPath bezierPathWithRoundedRect:CGRectMake(x, by, 58.0, bh) xRadius:6.0 yRadius:6.0];
+  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
+  [fp fill];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
+  [fp stroke];
+  NSDictionary *btnAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+  };
+  NSSize fsz = [@"Freeze" sizeWithAttributes:btnAttrs];
+  [@"Freeze" drawAtPoint:NSMakePoint(x + (58.0 - fsz.width) * 0.5, by + (bh - fsz.height) * 0.5)
+          withAttributes:btnAttrs];
+
+  x -= 6.0 + 48.0;
+  NSBezierPath *pp = [NSBezierPath bezierPathWithRoundedRect:CGRectMake(x, by, 48.0, bh) xRadius:6.0 yRadius:6.0];
+  [[NSColor colorWithSRGBRed:58.0 / 255.0 green:58.0 / 255.0 blue:60.0 / 255.0 alpha:1.0] setFill];
+  [pp fill];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.14] setStroke];
+  [pp stroke];
+  NSSize psz = [@"Pen" sizeWithAttributes:doneAttrs];
+  CGFloat pw = 6.0 + 5.0 + psz.width;
+  CGFloat px = x + (48.0 - pw) * 0.5;
+  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
+  [[NSBezierPath bezierPathWithOvalInRect:CGRectMake(px, by + (bh - 6.0) * 0.5, 6.0, 6.0)] fill];
+  [@"Pen" drawAtPoint:NSMakePoint(px + 11.0, by + (bh - psz.height) * 0.5)
+       withAttributes:doneAttrs];
+
+  [NSGraphicsContext restoreGraphicsState];
+  CGImageRef img = CGBitmapContextCreateImage(ctx);
+  CGContextRelease(ctx);
+  if (img != NULL) {
+    sp_sheet_write_png(img, out_path);
+    CGImageRelease(img);
+  }
+}
+
+void mbt_sp_compose_all_screens(const char *dir_utf8) {
+  if (dir_utf8 == NULL || dir_utf8[0] == '\0') return;
+  @autoreleasepool {
+    char hudPath[1024];
+    snprintf(hudPath, sizeof(hudPath), "%s/card-annotate-hud.png", dir_utf8);
+    sp_render_annotate_hud_shot(hudPath);
+
+    static const char *const kNames[] = {
+      "card-empty.png",
+      "card-drafting.png",
+      "card-recording.png",
+      "card-transcribing.png",
+      "card-voice-preview.png",
+      "card-voice-setup.png",
+      "card-annotate-hud.png",
+      "card-paste-toast.png",
+      "card-notice.png",
+      "card-drawer.png",
+      "card-settings.png",
+      "card-settings-recording.png",
+    };
+    const size_t nNames = sizeof(kNames) / sizeof(kNames[0]);
+    CGImageRef imgs[16];
+    const char *labels[16];
+    size_t count = 0;
+
+    for (size_t i = 0; i < nNames && count < 16; i++) {
+      char path[1024];
+      snprintf(path, sizeof(path), "%s/%s", dir_utf8, kNames[i]);
+      CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+          kCFAllocatorDefault, (const UInt8 *)path, (CFIndex)strlen(path), false);
+      if (url == NULL) continue;
+      CGImageSourceRef src = CGImageSourceCreateWithURL(url, NULL);
+      CFRelease(url);
+      if (src == NULL) continue;
+      CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+      CFRelease(src);
+      if (img != NULL) {
+        imgs[count] = img;
+        labels[count] = kNames[i];
+        count++;
+      }
+    }
+    if (count == 0) return;
+
+    const size_t cols = 2;
+    const CGFloat pad = 48.0;
+    const CGFloat labelH = 34.0;
+    const CGFloat colW = 1140.0;
+    CGFloat colY[2] = {pad, pad};
+    CGRect rects[16];
+    CGPoint lpts[16];
+
+    for (size_t i = 0; i < count; i++) {
+      size_t c = i % cols;
+      CGFloat w = (CGFloat)CGImageGetWidth(imgs[i]);
+      CGFloat h = (CGFloat)CGImageGetHeight(imgs[i]);
+      CGFloat x = pad + (CGFloat)c * (colW + pad);
+      CGFloat y = colY[c];
+      rects[i] = CGRectMake(x, y + labelH, w, h);
+      lpts[i] = CGPointMake(x, y);
+      colY[c] = y + labelH + h + pad;
+    }
+
+    size_t totalW = (size_t)(cols * colW + (cols + 1) * pad);
+    size_t totalH = (size_t)(colY[0] > colY[1] ? colY[0] : colY[1]);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(
+        NULL, totalW, totalH, 8, totalW * 4, cs,
+        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+    CGColorSpaceRelease(cs);
+    if (ctx != NULL) {
+      CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
+      CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
+      NSGraphicsContext *nsCtx =
+          [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+      [NSGraphicsContext saveGraphicsState];
+      [NSGraphicsContext setCurrentContext:nsCtx];
+      NSDictionary *attrs = @{
+        NSFontAttributeName : [NSFont monospacedSystemFontOfSize:22.0 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName : [NSColor colorWithWhite:0.72 alpha:1.0],
+      };
+      for (size_t i = 0; i < count; i++) {
+        CGRect r = rects[i];
+        CGRect cgRect = CGRectMake(r.origin.x, (CGFloat)totalH - r.origin.y - r.size.height,
+                                   r.size.width, r.size.height);
+        CGContextDrawImage(ctx, cgRect, imgs[i]);
+        NSString *raw = [NSString stringWithUTF8String:labels[i]];
+        NSString *lbl = [[raw stringByReplacingOccurrencesOfString:@"card-" withString:@""]
+            stringByReplacingOccurrencesOfString:@".png" withString:@""];
+        [lbl drawAtPoint:NSMakePoint(lpts[i].x + 4.0, (CGFloat)totalH - lpts[i].y - 28.0)
+            withAttributes:attrs];
+      }
+      [NSGraphicsContext restoreGraphicsState];
+      CGImageRef sheet = CGBitmapContextCreateImage(ctx);
+      CGContextRelease(ctx);
+      if (sheet != NULL) {
+        char outPath[1024];
+        snprintf(outPath, sizeof(outPath), "%s/all-screens.png", dir_utf8);
+        sp_sheet_write_png(sheet, outPath);
+        CGImageRelease(sheet);
+      }
+    }
+    for (size_t i = 0; i < count; i++) CGImageRelease(imgs[i]);
   }
 }

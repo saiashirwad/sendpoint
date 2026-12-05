@@ -190,9 +190,25 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
         ),
       )
     }
-    Clear if w.mode == Idle => {
-      guard !w.active_stack().notes.is_empty() else { return Some((w, [])) }
-      Some((w.with_active_stack(fn(s) { s.with_notes([]) }), [Save]))
+    Clear => {
+      let cur = w.active_stack()
+      guard !cur.notes.is_empty() else { return Some((w, [])) }
+      let n = cur.notes.length()
+      let plural = if n == 1 { "" } else { "s" }
+      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
+      let next_seq = w.toast_seq + 1
+      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
+      Some(
+        (
+          {
+            ..next_w,
+            paste_archive: Some(archive),
+            toast_seq: next_seq,
+            mode: Notice("Cleared \{n} note\{plural}", notice_id=next_seq),
+          },
+          [Save, ExpirePreview(next_seq)],
+        ),
+      )
     }
     Open if w.mode == Idle => Some((w, [OpenStack(w.active)]))
     Cancel if w.mode != Idle => Some(({ ..w, mode: Idle, }, []))
@@ -352,6 +368,13 @@ fn step_drafting(
           [PasteText(md), Save, ExpireToast(next_seq)],
         ),
       )
+    }
+    Clear => {
+      let cur = w.active_stack()
+      guard !cur.notes.is_empty() else { return Some((w, [])) }
+      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
+      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
+      Some(({ ..next_w, paste_archive: Some(archive), }, [Save]))
     }
     ToggleDrawer => {
       let next_view : PanelView = match view {

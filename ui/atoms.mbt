@@ -101,6 +101,12 @@ fn dot(
 }
 
 ///|
+let control_pill_class : String = "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF14]"
+
+///|
+let control_pill_active_class : String = "bg-[#3A3A3C] rounded-[6px] border border-[#FFFFFF1F]"
+
+///|
 fn keycap(key : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   @UiNative.hstack(
     height=20.0,
@@ -249,9 +255,9 @@ fn queue_pill(
     align=Center,
     padding=@UiNative.Insets::make(left=8.0, right=8.0),
     class=if interactive {
-      "bg-[#FFFFFF0D] rounded-[6px]"
+      control_pill_class
     } else {
-      "rounded-[6px]"
+      "bg-[#FFFFFF08] rounded-[6px] border border-[#FFFFFF0A]"
     },
     parts,
   )
@@ -341,11 +347,7 @@ fn action_pill(
   testid : String,
   primary~ : Bool = false,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let bg = if primary {
-    "bg-[#3A3A3C] rounded-[6px] border border-[#FFFFFF1A]"
-  } else {
-    "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF14]"
-  }
+  let bg = if primary { control_pill_active_class } else { control_pill_class }
   let text_ink = if primary { ink_primary } else { ink_key }
   let content = @UiNative.hstack(
     height=24.0,

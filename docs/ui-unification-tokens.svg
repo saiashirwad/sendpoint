@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 185" width="720" height="185">
+  <defs>
+    <marker id="uarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8E8E93"/>
+    </marker>
+  </defs>
+  <rect width="720" height="185" rx="12" fill="#1C1C1E"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">Unified Graphite Design Grammar Across All 12 Screens</text>
+
+  <!-- Before -->
+  <rect x="24" y="48" width="290" height="114" rx="10" fill="#252528" stroke="#FFFFFF14"/>
+  <text x="40" y="70" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">BEFORE (mixed styles)</text>
+  <rect x="40" y="82" width="54" height="22" rx="6" fill="#FF453AE6"/>
+  <text x="67" y="97" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="600">Pen</text>
+  <rect x="102" y="82" width="56" height="22" rx="6" fill="#30D158EB"/>
+  <text x="130" y="97" text-anchor="middle" fill="#0D140F" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="600">Done</text>
+  <rect x="166" y="82" width="132" height="22" rx="6" fill="#141416" stroke="#FFFFFF1A"/>
+  <text x="232" y="97" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10">Letterboxed 2×2 thumb</text>
+  <text x="40" y="128" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10.5">• Bright filled HUD buttons vs quiet cards</text>
+  <text x="40" y="145" fill="#8E8E93" font-family="-apple-system, sans-serif" font-size="10.5">• "Capture note" / "Paste stack" copy drift</text>
+
+  <line x1="322" y1="105" x2="354" y2="105" stroke="#8E8E93" stroke-width="1.5" marker-end="url(#uarr)"/>
+
+  <!-- After -->
+  <rect x="362" y="48" width="334" height="114" rx="10" fill="#252528" stroke="#30D15855"/>
+  <text x="378" y="70" fill="#30D158" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">AFTER (unified Graphite tokens)</text>
+  <!-- Unified Pen active -->
+  <rect x="378" y="82" width="52" height="22" rx="6" fill="#3A3A3C" stroke="#FFFFFF24"/>
+  <circle cx="390" cy="93" r="3" fill="#FF5A4E"/>
+  <text x="410" y="97" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="500">Pen</text>
+  <!-- Unified keycap Done -->
+  <rect x="438" y="83" width="36" height="20" rx="5" fill="#2C2C2E" stroke="#FFFFFF14"/>
+  <text x="456" y="97" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10" font-weight="500">⇧⌘S</text>
+  <text x="494" y="97" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, sans-serif" font-size="11" font-weight="500">Done</text>
+  <!-- Unified control pill -->
+  <rect x="526" y="82" width="60" height="22" rx="6" fill="#2C2C2E" stroke="#FFFFFF14"/>
+  <text x="556" y="97" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="500">Inbox · 2</text>
+  <rect x="594" y="82" width="84" height="22" rx="6" fill="#2C2C2E" stroke="#FFFFFF14"/>
+  <text x="636" y="97" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="500">⌃⌘⌫ Clear</text>
+  <text x="378" y="128" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5">• Shared #2C2C2E + hairline token everywhere</text>
+  <text x="378" y="145" fill="#D1D1D6" font-family="-apple-system, sans-serif" font-size="10.5">• Consistent "notes" copy + all-screens.png sheet</text>
+</svg>

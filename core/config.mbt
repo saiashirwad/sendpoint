@@ -1,5 +1,5 @@
 ///|
-/// Sendpoint configuration: 4 global shortcuts, 4 stack names, and voice model.
+/// Sendpoint configuration: 5 global shortcuts, 4 stack names, and voice model.
 
 ///|
 pub let stack_count : Int32 = 4
@@ -11,11 +11,12 @@ pub(all) enum Action {
   Speak
   Paste
   Annotate
+  Clear
 }
 
 ///|
 pub fn Action::all() -> ReadOnlyArray[Action] {
-  [Note, Speak, Paste, Annotate]
+  [Note, Speak, Paste, Annotate, Clear]
 }
 
 ///|
@@ -25,6 +26,7 @@ pub fn Action::index(self : Action) -> Int32 {
     Speak => 1
     Paste => 2
     Annotate => 3
+    Clear => 4
   }
 }
 
@@ -35,6 +37,7 @@ pub fn Action::name(self : Action) -> String {
     Speak => "speak"
     Paste => "paste"
     Annotate => "annotate"
+    Clear => "clear"
   }
 }
 
@@ -92,6 +95,7 @@ pub fn Config::default() -> Config {
       Some({ code: 14, mods: Mods::cmd(), }), // speak     ⌘E
       Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste     ⌃⌘V
       Some({ code: 1, mods: Mods::shift() | Mods::cmd(), }), // annotate  ⇧⌘S
+      Some({ code: 51, mods: Mods::ctrl() | Mods::cmd(), }), // clear     ⌃⌘⌫
     ]),
     names: FixedArray::from_array([
       "Reading notes", "Ideas", "Questions", "Scratch",
@@ -315,12 +319,14 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
       ("keys", "note")
       | ("keys", "speak")
       | ("keys", "paste")
-      | ("keys", "annotate") => {
+      | ("keys", "annotate")
+      | ("keys", "clear") => {
         let idx = match k {
           "note" => 0
           "speak" => 1
           "paste" => 2
-          _ => 3
+          "annotate" => 3
+          _ => 4
         }
         if trimmed(val).is_empty() {
           keys[idx] = None

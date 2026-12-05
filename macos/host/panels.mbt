@@ -251,6 +251,7 @@ pub struct Panels {
     @ui.CardMsg,
   ]
   priv editors : Map[Int32, NoteEditor]
+  priv thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])]
   priv current_mode : Ref[@core.Mode]
   priv drawer_options_open : Ref[Bool]
   priv last_world : Ref[@core.World]
@@ -281,6 +282,7 @@ fn panel_corner_radius(height : Double) -> Double {
 fn card_width_for_world(world : @core.World) -> Double {
   match world.mode {
     Notice(_, ..) => 172.0
+    Drafting(_, view=StackDrawer) => 560.0
     _ => world.config.width
   }
 }
@@ -316,7 +318,7 @@ fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 5.0 * 52.0 + 4.0 + gap + footer
+    return pad + 6.0 * 52.0 + 5.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   if world.mode.panel_view() == @core.StackDrawer {
@@ -418,6 +420,8 @@ pub fn Panels::new(
   let card_surface = @UiAppKit.AppKitSurface::new(card_win)
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
+  let thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])] = Map([],
+  )
   let last_focus_seq : Ref[Double] = { val: 0.0, }
   let current_mode : Ref[@core.Mode] = { val: @core.Idle, }
   let drawer_options_open : Ref[Bool] = { val: false, }
@@ -457,6 +461,75 @@ pub fn Panels::new(
         if editors.get(id) is Some(ed) {
           editors.remove(id)
           ed.destroy()
+        }
+      },
+    ),
+  )
+
+  card_surface.define_view(
+    "attachment-thumb",
+    @UiNativeReconciler.CustomViewSpec::make(
+      create=fn() {
+        let id = (ops.create_node)(
+          @UiNative.NativeKind::Custom("attachment-thumb"),
+        )
+        if card_surface.view_of(id) is Some(container) {
+          let iv = @AppKit.NSImageView::alloc().init_with_frame(
+            @CoreFoundation.CGRect::new(0.0, 0.0, 106.0, 66.0),
+          )
+          let sizable = @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+            @AppKit.NSAutoresizingMaskOptions::view_height_sizable()
+          iv.as_nsview().set_autoresizing_mask(sizable)
+          iv.set_image_scaling(
+            @AppKit.NSImageScaling::scale_axes_independently(),
+          )
+          iv.as_nsview().set_corner_radius(6.0)
+          iv
+          .as_nsview()
+          .set_background_rgba(20.0 / 255.0, 20.0 / 255.0, 22.0 / 255.0, 1.0)
+          if iv.as_nsview().layer() is Some(layer) {
+            layer.set_masks_to_bounds(true)
+            layer.set_border_width(1.0)
+            layer.set_border_color(
+              Some(
+                @AppKit.NSColor::color_with_srgb_red(
+                  1.0,
+                  green=1.0,
+                  blue=1.0,
+                  alpha=0.12,
+                ).cg_color(),
+              ),
+            )
+          }
+          container.add_subview(iv.as_nsview())
+          thumbs[id] = (container, iv, { val: "", })
+        }
+        id
+      },
+      set_prop=fn(id, prop) {
+        guard thumbs.get(id) is Some((container, iv, last_path)) else { return }
+        let b = container.bounds()
+        if b.size.width > 0.0 && b.size.height > 0.0 {
+          iv.as_nsview().set_frame(b)
+        }
+        match prop {
+          CustomProp("path", Str(path)) =>
+            if path != last_path.val {
+              last_path.val = path
+              let img = @AppKit.NSImage::init_with_contents_of_file(
+                @AppKit.NSImage::alloc(),
+                path,
+              )
+              iv.set_image(img)
+            }
+          _ => ()
+        }
+      },
+      measure_leaf=fn(_id, aw, ah) { (aw.unwrap_or(106.0), ah.unwrap_or(66.0)) },
+      destroy=fn(id) {
+        if thumbs.get(id) is Some((_, iv, _)) {
+          thumbs.remove(id)
+          iv.as_nsview().remove_from_superview()
         }
       },
     ),
@@ -562,6 +635,13 @@ pub fn Panels::new(
         for _, ed in editors {
           ed.layout_fill()
         }
+        for _, pair in thumbs {
+          let (c, iv, _) = pair
+          let b = c.bounds()
+          if b.size.width > 0.0 && b.size.height > 0.0 {
+            iv.as_nsview().set_frame(b)
+          }
+        }
       },
     ),
   )
@@ -571,6 +651,7 @@ pub fn Panels::new(
     card_surface,
     card_root,
     editors,
+    thumbs,
     current_mode,
     drawer_options_open,
     last_world,
@@ -643,6 +724,13 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   for _, ed in self.editors {
     ed.layout_fill()
   }
+  for _, pair in self.thumbs {
+    let (c, iv, _) = pair
+    let b = c.bounds()
+    if b.size.width > 0.0 && b.size.height > 0.0 {
+      iv.as_nsview().set_frame(b)
+    }
+  }
 
   let animating = match world.mode {
     Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) => true
@@ -689,6 +777,13 @@ pub fn Panels::flush(self : Panels) -> Unit {
   self.card_root.relayout()
   for _, ed in self.editors {
     ed.layout_fill()
+  }
+  for _, pair in self.thumbs {
+    let (c, iv, _) = pair
+    let b = c.bounds()
+    if b.size.width > 0.0 && b.size.height > 0.0 {
+      iv.as_nsview().set_frame(b)
+    }
   }
 }
 

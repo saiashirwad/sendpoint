@@ -49,6 +49,7 @@ pub(all) enum Action {
   Speak
   Paste
   Annotate
+  Clear
 }
 pub fn Action::all() -> ReadOnlyArray[Self]
 pub fn Action::index(Self) -> Int32

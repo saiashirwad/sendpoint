@@ -687,94 +687,147 @@ static uint64_t s_session_seq = 0;
   return YES;
 }
 
-- (void)drawButton:(CGRect)rect
-             title:(NSString *)title
-            active:(BOOL)active
-           primary:(BOOL)primary {
+- (void)drawPillButton:(CGRect)rect
+                 title:(NSString *)title
+                active:(BOOL)active
+           accentColor:(NSColor *)accent {
   NSBezierPath *p =
-      [NSBezierPath bezierPathWithRoundedRect:rect xRadius:7.0 yRadius:7.0];
-  if (primary) {
-    [[NSColor colorWithSRGBRed:0.19 green:0.82 blue:0.35 alpha:0.92] setFill];
-  } else if (active) {
-    [[NSColor colorWithSRGBRed:1.0 green:0.27 blue:0.23 alpha:0.90] setFill];
+      [NSBezierPath bezierPathWithRoundedRect:rect xRadius:6.0 yRadius:6.0];
+  if (active) {
+    [[NSColor colorWithSRGBRed:58.0 / 255.0 green:58.0 / 255.0 blue:60.0 / 255.0 alpha:1.0] setFill];
+    [p fill];
+    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.14] setStroke];
   } else {
-    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setFill];
+    [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
+    [p fill];
+    [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
   }
-  [p fill];
+  [p setLineWidth:1.0];
+  [p stroke];
 
   NSDictionary *attrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
-        primary ? [NSColor colorWithSRGBRed:0.05 green:0.08 blue:0.06 alpha:1.0]
-                : [NSColor colorWithSRGBRed:0.96 green:0.96 blue:0.95 alpha:0.96],
+        active ? [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:1.0]
+               : [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
   };
   NSSize sz = [title sizeWithAttributes:attrs];
-  [title drawAtPoint:NSMakePoint(rect.origin.x + (rect.size.width - sz.width) * 0.5,
-                                 rect.origin.y + (rect.size.height - sz.height) * 0.5)
-      withAttributes:attrs];
+  if (active && accent != nil) {
+    CGFloat dotR = 3.0;
+    CGFloat contentW = dotR * 2.0 + 5.0 + sz.width;
+    CGFloat startX = rect.origin.x + (rect.size.width - contentW) * 0.5;
+    CGRect dot = CGRectMake(startX, rect.origin.y + (rect.size.height - dotR * 2.0) * 0.5,
+                            dotR * 2.0, dotR * 2.0);
+    [accent setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+    [title drawAtPoint:NSMakePoint(startX + dotR * 2.0 + 5.0,
+                                   rect.origin.y + (rect.size.height - sz.height) * 0.5)
+        withAttributes:attrs];
+  } else {
+    [title drawAtPoint:NSMakePoint(rect.origin.x + (rect.size.width - sz.width) * 0.5,
+                                   rect.origin.y + (rect.size.height - sz.height) * 0.5)
+        withAttributes:attrs];
+  }
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
   (void)dirtyRect;
   CGRect b = self.bounds;
+  /* Unified Graphite card surface (#1C1C1E, 12px radius, 1px hairline border). */
   NSBezierPath *bg =
       [NSBezierPath bezierPathWithRoundedRect:CGRectInset(b, 0.5, 0.5)
-                                      xRadius:19.0
-                                      yRadius:19.0];
-  [[NSColor colorWithSRGBRed:0.11 green:0.11 blue:0.12 alpha:0.94] setFill];
+                                      xRadius:12.0
+                                      yRadius:12.0];
+  [[NSColor colorWithSRGBRed:28.0 / 255.0 green:28.0 / 255.0 blue:30.0 / 255.0 alpha:0.96] setFill];
   [bg fill];
-  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.16] setStroke];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setStroke];
   [bg setLineWidth:1.0];
   [bg stroke];
 
-  /* Live dot */
-  CGRect dot = CGRectMake(14.0, (b.size.height - 8.0) * 0.5, 8.0, 8.0);
-  [[NSColor colorWithSRGBRed:1.0 green:0.27 blue:0.23 alpha:1.0] setFill];
+  /* Live recording dot (#FF5A4E, matching card Recording status dot). */
+  CGRect dot = CGRectMake(14.0, (b.size.height - 7.0) * 0.5, 7.0, 7.0);
+  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
   [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
 
-  /* Timer + status */
+  /* Monospaced timer + frame count */
   char tbuf[16];
   sp_format_time(_elapsed, tbuf, sizeof(tbuf));
   NSString *status =
       _holdDrawing
-          ? [NSString stringWithFormat:@"%s  Drawing…", tbuf]
-          : [NSString stringWithFormat:@"%s  ·  %zu %s", tbuf, _frameCount,
-                                       _frameCount == 1 ? "frame" : "frames"];
+          ? [NSString stringWithFormat:@"%s  Drawing", tbuf]
+          : [NSString stringWithFormat:@"%s · %zu", tbuf, _frameCount];
   NSDictionary *statusAttrs = @{
     NSFontAttributeName : [NSFont monospacedDigitSystemFontOfSize:12.0
                                                            weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
-        [NSColor colorWithSRGBRed:0.95 green:0.95 blue:0.94 alpha:0.95],
+        [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
   };
   NSSize ssz = [status sizeWithAttributes:statusAttrs];
-  [status drawAtPoint:NSMakePoint(28.0, (b.size.height - ssz.height) * 0.5)
+  [status drawAtPoint:NSMakePoint(27.0, (b.size.height - ssz.height) * 0.5)
        withAttributes:statusAttrs];
 
-  /* Right-aligned compact buttons */
-  CGFloat bh = 24.0;
+  /* Right-aligned unified Graphite controls */
+  CGFloat bh = 22.0;
   CGFloat by = (b.size.height - bh) * 0.5;
-  CGFloat x = b.size.width - 10.0;
+  CGFloat x = b.size.width - 12.0;
 
-  x -= 24.0;
-  _btnCancel = CGRectMake(x, by, 24.0, bh);
-  [self drawButton:_btnCancel title:@"×" active:NO primary:NO];
+  /* Quiet × close glyph matching drafting/drawer cards */
+  x -= 18.0;
+  _btnCancel = CGRectMake(x, by, 18.0, bh);
+  NSDictionary *xAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:14.0 weight:NSFontWeightRegular],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:142.0 / 255.0 green:142.0 / 255.0 blue:147.0 / 255.0 alpha:1.0],
+  };
+  NSSize xsz = [@"×" sizeWithAttributes:xAttrs];
+  [@"×" drawAtPoint:NSMakePoint(_btnCancel.origin.x + (_btnCancel.size.width - xsz.width) * 0.5,
+                                _btnCancel.origin.y + (_btnCancel.size.height - xsz.height) * 0.5)
+      withAttributes:xAttrs];
 
-  x -= 6.0 + 50.0;
-  _btnDone = CGRectMake(x, by, 50.0, bh);
-  [self drawButton:_btnDone title:@"Done" active:NO primary:YES];
+  /* Keycap + label Done hint ([⇧⌘S] Done), matching card footers */
+  x -= 8.0 + 74.0;
+  _btnDone = CGRectMake(x, by, 74.0, bh);
+  CGRect cap = CGRectMake(x, by + 1.0, 36.0, 20.0);
+  NSBezierPath *cp = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.0 yRadius:5.0];
+  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
+  [cp fill];
+  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
+  [cp setLineWidth:1.0];
+  [cp stroke];
+  NSDictionary *capAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+  };
+  NSSize csz = [@"⇧⌘S" sizeWithAttributes:capAttrs];
+  [@"⇧⌘S" drawAtPoint:NSMakePoint(cap.origin.x + (cap.size.width - csz.width) * 0.5,
+                                  cap.origin.y + (cap.size.height - csz.height) * 0.5)
+       withAttributes:capAttrs];
+  NSDictionary *doneAttrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
+    NSForegroundColorAttributeName :
+        [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
+  };
+  NSSize dsz = [@"Done" sizeWithAttributes:doneAttrs];
+  [@"Done" drawAtPoint:NSMakePoint(cap.origin.x + cap.size.width + 6.0,
+                                   by + (bh - dsz.height) * 0.5)
+        withAttributes:doneAttrs];
 
-  x -= 6.0 + 56.0;
-  _btnFreeze = CGRectMake(x, by, 56.0, bh);
-  [self drawButton:_btnFreeze title:@"Freeze" active:_freezeOn primary:NO];
+  /* Freeze & Pen pills in unified Graphite token */
+  NSColor *coral = [NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0];
+  NSColor *amber = [NSColor colorWithSRGBRed:1.0 green:159.0 / 255.0 blue:10.0 / 255.0 alpha:1.0];
+  x -= 10.0 + 58.0;
+  _btnFreeze = CGRectMake(x, by, 58.0, bh);
+  [self drawPillButton:_btnFreeze title:@"Freeze" active:_freezeOn accentColor:amber];
 
-  x -= 6.0 + 44.0;
-  _btnPen = CGRectMake(x, by, 44.0, bh);
-  [self drawButton:_btnPen title:@"Pen" active:_penOn primary:NO];
+  x -= 6.0 + 48.0;
+  _btnPen = CGRectMake(x, by, 48.0, bh);
+  [self drawPillButton:_btnPen title:@"Pen" active:_penOn accentColor:coral];
 
   if (_hasStrokes) {
-    x -= 6.0 + 48.0;
-    _btnClear = CGRectMake(x, by, 48.0, bh);
-    [self drawButton:_btnClear title:@"Clear" active:NO primary:NO];
+    x -= 6.0 + 46.0;
+    _btnClear = CGRectMake(x, by, 46.0, bh);
+    [self drawPillButton:_btnClear title:@"Clear" active:NO accentColor:nil];
   } else {
     _btnClear = CGRectZero;
   }

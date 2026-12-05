@@ -2,14 +2,72 @@
 /// Inline Stack Drawer view (rename stack, edit prompt, manage notes).
 
 ///|
+/// Extract `(spoken_text, attachment_suffix, open_path, thumb_paths)` from a note body.
+fn parse_note_attachment(
+  body : String,
+) -> (String, String, String, Array[String]) {
+  let cs_marker = "Contact sheet:"
+  if body[:].find(cs_marker) is Some(idx) {
+    let spoken = body[:].clamped_view(start=0, end=idx).trim().to_owned()
+    let suffix = body[:].clamped_view(start=idx).trim().to_owned()
+    let lines : Array[StringView] = suffix[:].split("\n").collect()
+    let cs_path = if lines.length() > 0 {
+      lines[0].clamped_view(start=cs_marker.length()).trim().to_owned()
+    } else {
+      ""
+    }
+    let thumbs : Array[String] = []
+    let dash_sep = " — "
+    for i in 1..<lines.length() {
+      let ln = lines[i].trim()
+      if ln.has_prefix("- #") {
+        if ln.find(dash_sep) is Some(d_idx) {
+          let fpath = ln
+            .clamped_view(start=d_idx + dash_sep.length())
+            .trim()
+            .to_owned()
+          if !fpath.is_empty() {
+            thumbs.push(fpath)
+          }
+        }
+      }
+    }
+    if thumbs.is_empty() && !cs_path.is_empty() {
+      thumbs.push(cs_path)
+    }
+    return (spoken, suffix, cs_path, thumbs)
+  }
+  let img_marker = "![Annotation]("
+  if body[:].find(img_marker) is Some(idx) {
+    let spoken = body[:].clamped_view(start=0, end=idx).trim().to_owned()
+    let suffix = body[:].clamped_view(start=idx).trim().to_owned()
+    let after = suffix[:].clamped_view(start=img_marker.length())
+    let path = match after.find(")") {
+      Some(end_idx) =>
+        after.clamped_view(start=0, end=end_idx).trim().to_owned()
+      None => ""
+    }
+    let thumbs = if path.is_empty() { [] } else { [path] }
+    return (spoken, suffix, path, thumbs)
+  }
+  (body, "", "", [])
+}
+
+///|
 /// Height of the drawer's scrolling notes list; shared with panel sizing.
 pub fn drawer_notes_height(notes : Array[@core.Note]) -> Double {
   guard !notes.is_empty() else { return 40.0 }
   let mut h = 0.0
   for n in notes {
+    let (_, _, _, thumbs) = parse_note_attachment(n.body)
     h += if n.quote.is_empty() { 43.0 } else { 62.0 }
+    if thumbs.length() == 1 {
+      h += 116.0
+    } else if thumbs.length() > 1 {
+      h += 96.0
+    }
   }
-  h.min(248.0)
+  h.min(420.0)
 }
 
 ///|
@@ -33,16 +91,92 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         ),
       )
     }
+    let (spoken, suffix, open_path, thumbs) = parse_note_attachment(note.body)
     text_col.push(
       @UiNative.text_field(
-        value=note.body,
-        on_edit=fn(s) { EditNote(idx, s) },
-        placeholder="(empty note)",
+        value=spoken,
+        on_edit=fn(s) {
+          let next_body = if suffix.is_empty() {
+            s
+          } else if s.trim().is_empty() {
+            suffix
+          } else {
+            "\{s}\n\n\{suffix}"
+          }
+          EditNote(idx, next_body)
+        },
+        placeholder=if thumbs.is_empty() {
+          "(empty note)"
+        } else {
+          "Add a caption…"
+        },
         height=20.0,
         class="text-[14.5px] text-[#F2F2F0]",
         testid="stack-note-body-\{idx}",
       ),
     )
+    if !thumbs.is_empty() {
+      let total = thumbs.length()
+      let tiles : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+      if total == 1 {
+        tiles.push(
+          @UiNative.custom_view(
+            "attachment-thumb",
+            width=144.0,
+            height=88.0,
+            testid="stack-note-thumb-\{idx}-0",
+            props=[("path", @Ui.PropValue::Str(thumbs[0]))],
+          ),
+        )
+      } else {
+        let shown = if total > 4 { 4 } else { total }
+        for j in 0..<shown {
+          tiles.push(
+            @UiNative.custom_view(
+              "attachment-thumb",
+              width=106.0,
+              height=66.0,
+              testid="stack-note-thumb-\{idx}-\{j}",
+              props=[("path", @Ui.PropValue::Str(thumbs[j]))],
+            ),
+          )
+        }
+        if total > 4 {
+          tiles.push(
+            @UiNative.hstack(
+              width=38.0,
+              height=66.0,
+              align=Center,
+              justify=Center,
+              class=control_pill_class,
+              [ink_text("+\{total - 4}", 12.0, ink_tertiary, weight=Medium)],
+            ),
+          )
+        }
+      }
+      let badge_label = if total > 1 {
+        "\{total} frames ↗"
+      } else {
+        "Screenshot ↗"
+      }
+      text_col.push(
+        @UiNative.pressable(
+          on_press=OpenAttachment(open_path),
+          testid="stack-note-attachment-\{idx}",
+          [
+            @UiNative.vstack(
+              spacing=5.0,
+              align=Start,
+              padding=@UiNative.Insets::make(top=6.0),
+              [
+                @UiNative.hstack(spacing=6.0, align=Center, tiles),
+                ink_text(badge_label, 11.5, ink_tertiary, weight=Medium),
+              ],
+            ),
+          ],
+        ),
+      )
+    }
     note_nodes.push(
       @UiNative.vstack(key="note-\{idx}", [
         hairline(),
@@ -111,9 +245,9 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             justify=Center,
             padding=@UiNative.Insets::make(left=6.0, right=6.0),
             class=if m.drawer_options_open {
-              "bg-[#3A3A3C] rounded-[6px]"
+              control_pill_active_class
             } else {
-              "bg-[#FFFFFF0D] rounded-[6px]"
+              control_pill_class
             },
             [
               ink_text(

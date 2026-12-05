@@ -33,6 +33,7 @@ pub(all) enum CardMsg {
   SetStackPrompt(String)
   EditNote(Int32, String)
   DeleteNote(Int32)
+  OpenAttachment(String)
   EditVoicePreview
   RetryVoice
   EditVoiceSetup
@@ -50,6 +51,7 @@ pub(all) enum Out {
   Core(@core.Event)
   ToggleVoice
   OpenMicSettings
+  OpenFile(String)
   RecordingShortcut(@core.Action?)
   DrawerOptionsChanged(Bool)
 }
