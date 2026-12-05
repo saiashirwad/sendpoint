@@ -218,11 +218,18 @@ fn present_panel_bottom_centre(
   width : Double,
   height : Double,
   make_key : Bool,
+  offscreen : Bool,
 ) -> Unit {
-  let frame = bottom_centre_frame(width, height)
+  // Offscreen (smoke/film capture): park the window far outside every screen
+  // so nothing flashes on the user's display, and never take key/focus.
+  let frame = if offscreen {
+    @CoreFoundation.CGRect::new(-30000.0, -30000.0, width, height)
+  } else {
+    bottom_centre_frame(width, height)
+  }
   win.set_frame(frame, display=true)
   win.set_alpha_value(1.0)
-  if make_key {
+  if make_key && !offscreen {
     win.make_key_and_order_front()
   } else {
     win.order_front_regardless()
@@ -252,6 +259,7 @@ pub struct Panels {
   priv mut card_w : Double
   priv mut card_h : Double
   priv mut card_visible : Bool
+  priv offscreen : Bool
   priv timers : Timers
   priv mut pulse_timer : @Foundation.NSTimer?
   priv mut pulse_phase : Double
@@ -370,6 +378,7 @@ pub fn Panels::new(
   app : @AppKit.NSApplication,
   emit~ : (@ui.Out) -> Unit,
   on_meter_tick~ : (Double) -> Unit = fn(_) { () },
+  offscreen~ : Bool = false,
 ) -> Panels {
   @UiAppKit.set_app_appearance(app, Some(true))
   let card_win = create_card_panel(460.0, 148.0, 0.86, on_cancel=fn() {
@@ -527,6 +536,7 @@ pub fn Panels::new(
     card_w: 460.0,
     card_h: 148.0,
     card_visible: false,
+    offscreen,
     timers: Timers::new(),
     pulse_timer: None,
     pulse_phase: 0.0,
@@ -604,7 +614,13 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   }
 
   if !self.card_visible {
-    present_panel_bottom_centre(self.card_win, self.card_w, self.card_h, true)
+    present_panel_bottom_centre(
+      self.card_win,
+      self.card_w,
+      self.card_h,
+      true,
+      self.offscreen,
+    )
     self.card_visible = true
   } else {
     self.card_win.display_if_needed()

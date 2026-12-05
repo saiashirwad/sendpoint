@@ -376,7 +376,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     ),
   )
 
-  let panels = @host.Panels::new(app, emit=fn(_out) { () })
+  let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
   let timers = @host.Timers::new()
 
   timers.after(0.15, fn() {
@@ -610,13 +610,13 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 }
 
 ///|
-fn run_film(app : @AppKit.NSApplication, out_path : String) -> Unit {
+fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
   ignore(
     app.set_activation_policy(
       @AppKit.NSApplicationActivationPolicy::accessory(),
     ),
   )
-  let panels = @host.Panels::new(app, emit=fn(_out) { () })
+  let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
     let base = smoke_base_world()
@@ -671,11 +671,20 @@ fn run_film(app : @AppKit.NSApplication, out_path : String) -> Unit {
         down_ms=0L,
       ),
     }
+    // One tick per meter step: the waveform scrolls in real time (132 ticks
+    // at 30 fps is 4.4s); the SVG keeps 8 samples of it, the MP4 all of them.
     for i in 0..<132 {
       let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
       w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
+      panels.render(w_rec)
+      panels.flush()
+      cam.tick() catch {
+        err => {
+          @sys.sp_eprintln("Film failed: \{err}")
+          @sys.sp_exit(1)
+        }
+      }
     }
-    shoot("Recording", w_rec, 1.8)
     shoot(
       "Transcribing",
       {
@@ -710,17 +719,27 @@ fn run_film(app : @AppKit.NSApplication, out_path : String) -> Unit {
       1.8,
     )
 
-    @host.write_text_atomic(out_path, cam.to_svg()) catch {
+    let svg_path = "\{out_base}.svg"
+    let mp4_path = "\{out_base}.mp4"
+    @host.write_text_atomic(svg_path, cam.to_svg()) catch {
       err => {
-        @sys.sp_eprintln("Film failed: write \{out_path}: \{err}")
+        @sys.sp_eprintln("Film failed: write \{svg_path}: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+    cam.to_mp4(mp4_path) catch {
+      err => {
+        @sys.sp_eprintln("Film failed: \{mp4_path}: \{err}")
         @sys.sp_exit(1)
       }
     }
     panels.close()
-    println("Film: wrote \{out_path} (\{cam.reel().frames.length()} frames)")
+    println(
+      "Film: wrote \{svg_path} and \{mp4_path} (\{cam.reel().frames.length()} frames)",
+    )
     @sys.sp_exit(0)
   })
-  timers.after(15.0, fn() {
+  timers.after(60.0, fn() {
     @sys.sp_eprintln("Film timed out")
     @sys.sp_exit(1)
   })
@@ -748,7 +767,9 @@ fn main {
     if arg == "--film" {
       let i = args.search("--film").unwrap()
       guard i + 1 < args.length() else {
-        @sys.sp_eprintln("--film needs an output path")
+        @sys.sp_eprintln(
+          "--film needs an output base path (writes BASE.svg and BASE.mp4)",
+        )
         @sys.sp_exit(2)
         return
       }
@@ -761,7 +782,7 @@ fn main {
     }
   }
   @sys.sp_eprintln(
-    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --film OUT.svg]",
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --film OUT_BASE]",
   )
   @sys.sp_exit(2)
 }

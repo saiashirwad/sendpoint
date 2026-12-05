@@ -197,7 +197,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
     ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
-    ("mbt-film", "2c5f3c34a5e80e4e7fc26231a16c654a55eda0cb"),
+    ("mbt-film", "0334b5c4ffe4339b04c2a74c42a95fa1924c0f66"),
   ]
   let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
 
@@ -650,8 +650,9 @@ async fn cmd_shots() -> Unit {
 async fn cmd_film() -> Unit {
   @fs.mkdir("docs", recursive=true, allow_existing=true)
   let smoke_bin = build_smoke_bin()
-  run_cmd(smoke_bin, ["--film", "docs/demo.svg"])
-  run_cmd("ls", ["-lh", "docs/demo.svg"])
+  // Writes docs/demo.svg and docs/demo.mp4 (the MP4 needs ffmpeg).
+  run_cmd(smoke_bin, ["--film", "docs/demo"])
+  run_cmd("ls", ["-lh", "docs/demo.svg", "docs/demo.mp4"])
 }
 
 ///|

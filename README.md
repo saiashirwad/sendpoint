@@ -32,6 +32,8 @@ All project automation lives in `dev.mbtx` (MoonBit script mode):
 - `moon run dev.mbtx build [release|debug]`: Build and sign `dist/Sendpoint.app` using parallel MoonBit and Rust compilation.
 - `moon run dev.mbtx shots`: Render offscreen Retina PNG screenshots into `.build/shots/`.
 - `moon run dev.mbtx fetch-vendor`: Fetch pinned vendor repository SHAs and remove unused OS packages (`mbt-linux`, `mbt-jni`, `mbt-win32`).
+  **First run on a fresh clone** (no `vendor/` yet): use `moon run - fetch-vendor < dev.mbtx` instead. `moon.work` lists `./vendor/*`, so `moon run dev.mbtx ...` cannot start until the members exist; reading the script from stdin avoids the workspace.
+- `moon run dev.mbtx film`: Records `docs/demo.svg` and `docs/demo.mp4` offscreen (the MP4 needs `ffmpeg`).
 - `moon run dev.mbtx smoke`: Run automated bridge, integration, and UI smoke tests.
 - `moon run dev.mbtx install`: Build, quit any running copy, install to `/Applications/Sendpoint.app`, and relaunch.
 - `moon run dev.mbtx uninstall`: Reset installed app, notes, config, defaults, and TCC permissions.
