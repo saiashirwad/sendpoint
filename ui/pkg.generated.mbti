@@ -11,6 +11,8 @@ import {
 // Values
 pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
 
+pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
+
 pub fn drawer_notes_height(Array[@core.Note]) -> Double
 
 pub fn update_model(CardModel, CardMsg) -> (CardModel, Array[Out])

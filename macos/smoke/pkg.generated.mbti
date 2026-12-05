@@ -8,6 +8,10 @@ package "texoport/sendpoint/macos/smoke"
 // Types and methods
 type MockHost
 
+type StageModel
+
+type StageMsg
+
 // Type aliases
 
 // Traits
