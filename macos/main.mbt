@@ -1,5 +1,5 @@
 ///|
-pub(all) struct AppController {
+pub struct AppController {
   mut world : @core.World
   data_dir : String
   config_path : String
@@ -81,9 +81,8 @@ pub fn AppController::poll_config(self : AppController) -> Unit {
   }
   self.config_mtime = mtime
   match sp_read_text_file(self.config_path) {
-    None => {
+    None =>
       ignore(sp_write_text_atomic(self.config_path, @core.default_config_text))
-    }
     Some(text) => {
       let cfg = @core.parse_config(text)
       if cfg != self.world.config {
@@ -113,7 +112,10 @@ pub fn AppController::render(self : AppController) -> Unit {
 }
 
 ///|
-pub fn AppController::perform_effect(self : AppController, effect : @core.Effect) -> Unit {
+pub fn AppController::perform_effect(
+  self : AppController,
+  effect : @core.Effect,
+) -> Unit {
   match self.custom_effect_handler {
     Some(handler) =>
       if handler(self, effect) {
@@ -126,7 +128,7 @@ pub fn AppController::perform_effect(self : AppController, effect : @core.Effect
     MicStop(take~, quote~) => sp_speech_stop(take, quote)
     MicCancel => sp_speech_cancel()
     ReloadVoiceModel(model) => sp_speech_load_model(model)
-    PasteText(text) => sp_selection_paste(text)
+    PasteText(text) => sp_selection_paste(text, self.timers)
     Save => self.save_stacks()
     OpenStack(idx) => {
       self.save_stacks()
@@ -277,7 +279,7 @@ fn main {
         println("Bridge check: passed")
         sp_exit(0)
       } else {
-        sp_eprintln("Bridge check failed")
+        sp_eprintln("ASR check failed")
         sp_exit(1)
       }
       return
@@ -348,13 +350,18 @@ fn main {
               action,
               down,
               fn() { sp_selection_read() },
-              fn() { sp_selection_copy_fallback(0.3) },
+              fn() {
+                copy_selection_fallback(
+                  0.3,
+                  fn(q) { ctrl.send(@core.Quoted(q)) },
+                  ctrl.timers,
+                )
+              },
             )
           KeyProblem(prob) => {
             ctrl.key_problems.push(prob)
             ctrl.render()
           }
-          FallbackQuote(quote) => ctrl.send(@core.Quoted(quote))
           VoiceState(state~, pct~, msg~) => {
             let v = match state {
               0 => @core.Preparing
@@ -365,16 +372,12 @@ fn main {
             ctrl.send(@core.VoiceChanged(v))
           }
           SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))
-          EditorInput(text) => ctrl.send(@core.Edit(text))
-          EditorCommit => ctrl.send(@core.Commit)
-          EditorCancel => ctrl.send(@core.Cancel)
         }
       }
     },
   )
   ctrl.subs.push(sub)
 
-  sp_speech_init()
   sp_keys_install()
   sp_keys_bind(ctrl.world.config.keys)
   ctrl.poll_config()

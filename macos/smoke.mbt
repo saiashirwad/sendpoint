@@ -302,12 +302,12 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     false,
     block=fn(_t) {
       let base = @core.World::new()
-      base.config.names[0] = "Inbox"
-      base.config.names[1] = "Next"
+      let cfg0 = base.config.with_name(0, "Inbox").with_name(1, "Next")
 
       // 1. Drafting state with selection tether
       let w_draft : @core.World = {
         ..base,
+        config: cfg0,
         stacks: [
           [{ quote: "N1", body: "B1" }, { quote: "N2", body: "B2" }],
           [],
@@ -370,6 +370,7 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       // 3. Readout state
       let w_readout : @core.World = {
         ..base,
+        config: cfg0,
         stacks: [
           [],
           [

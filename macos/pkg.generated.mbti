@@ -10,39 +10,23 @@ import {
 }
 
 // Values
+pub fn copy_selection_fallback(Double, (String) -> Unit, Array[@Foundation.NSTimer]) -> Unit
+
 pub fn load_world_from_disk(String) -> (@core.World, Array[String])
 
 pub fn run_integration_smoke(Array[String]) -> Unit
 
 pub fn run_ui_smoke(@AppKit.NSApplication, Array[String]) -> Unit
 
-pub fn sp_attach_note_editor(@AppKit.NSView) -> Int32
-
 pub fn sp_ax_trusted(Bool) -> Bool
 
 pub fn sp_bridge_check() -> Bool
-
-pub fn sp_create_card_panel(Double, Double, Double) -> @AppKit.NSWindow
-
-pub fn sp_create_readout_panel() -> @AppKit.NSWindow
 
 pub fn sp_default_config_path() -> String
 
 pub fn sp_default_data_dir() -> String
 
-pub fn sp_drain_events() -> Array[BridgeEvent]
-
-pub fn sp_editor_destroy(Int32) -> Unit
-
-pub fn sp_editor_focus(Int32) -> Unit
-
-pub fn sp_editor_set_editable(Int32, Bool) -> Unit
-
-pub fn sp_editor_set_font_size(Int32, Double) -> Unit
-
-pub fn sp_editor_set_placeholder(Int32, String) -> Unit
-
-pub fn sp_editor_set_value(Int32, String) -> Unit
+pub fn sp_drain_events() -> Array[NativeEvent]
 
 pub fn sp_eprintln(String) -> Unit
 
@@ -50,13 +34,11 @@ pub fn sp_exit(Int32) -> Unit
 
 pub fn sp_file_mtime_ms(String) -> Int64
 
-pub fn sp_hide_panel(@AppKit.NSWindow) -> Unit
+pub fn sp_held_modifiers() -> Bool
 
-pub fn sp_keys_bind(Array[@core.Shortcut?]) -> Unit
+pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
 
 pub fn sp_keys_install() -> Unit
-
-pub fn sp_layout_card_panel(@AppKit.NSWindow, Double, Double, Double) -> Unit
 
 pub fn sp_mkdir_p(String) -> Bool
 
@@ -66,21 +48,17 @@ pub fn sp_open_accessibility_settings() -> Unit
 
 pub fn sp_open_in_editor(String) -> Unit
 
-pub fn sp_present_panel_bottom_centre(@AppKit.NSWindow, Double, Double, Bool) -> Unit
+pub fn sp_post_command_key(Int32) -> Unit
 
 pub fn sp_read_text_file(String) -> String?
 
 pub fn sp_rm_rf(String) -> Unit
 
-pub fn sp_selection_copy_fallback(Double) -> Unit
-
-pub fn sp_selection_paste(String) -> Unit
+pub fn sp_selection_paste(String, Array[@Foundation.NSTimer]) -> Unit
 
 pub fn sp_selection_read() -> String?
 
 pub fn sp_speech_cancel() -> Unit
-
-pub fn sp_speech_init() -> Unit
 
 pub fn sp_speech_level() -> Double
 
@@ -97,7 +75,7 @@ pub fn stack_path(String, Int32) -> String
 // Errors
 
 // Types and methods
-pub(all) struct AppController {
+pub struct AppController {
   mut world : @core.World
   data_dir : String
   config_path : String
@@ -120,16 +98,24 @@ pub fn AppController::save_stacks(Self) -> Unit
 pub fn AppController::send(Self, @core.Event) -> Unit
 pub fn AppController::stack_path_in(Self, Int32) -> String
 
-pub(all) enum BridgeEvent {
+pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
-  FallbackQuote(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
-  EditorInput(String)
-  EditorCommit
-  EditorCancel
 }
+
+pub struct NoteEditor {
+  // private fields
+}
+pub fn NoteEditor::attach(@AppKit.NSView, @AppKit.NSWindow, on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit) -> Self
+pub fn NoteEditor::destroy(Self) -> Unit
+pub fn NoteEditor::focus(Self, @AppKit.NSWindow) -> Unit
+pub fn NoteEditor::layout_fill(Self) -> Unit
+pub fn NoteEditor::set_editable(Self, Bool) -> Unit
+pub fn NoteEditor::set_font_size(Self, Double) -> Unit
+pub fn NoteEditor::set_placeholder(Self, String) -> Unit
+pub fn NoteEditor::set_value(Self, String) -> Unit
 
 pub struct Panels {
   // private fields

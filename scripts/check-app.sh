@@ -32,10 +32,6 @@ BIN="$APP/Contents/MacOS/Sendpoint"
 [ -x "$BIN" ] || fail "missing executable: $BIN"
 file "$BIN" | grep -q 'Mach-O.*executable' || fail "not a Mach-O executable: $BIN"
 
-BRIDGE_LIB="$APP/Contents/Frameworks/libSendpointBridge.dylib"
-[ -f "$BRIDGE_LIB" ] || fail "missing bridge dylib: $BRIDGE_LIB"
-file "$BRIDGE_LIB" | grep -q 'Mach-O.*shared library' || fail "not a Mach-O shared library: $BRIDGE_LIB"
-
 ASR_LIB="$APP/Contents/Frameworks/libsendpoint_asr.dylib"
 [ -f "$ASR_LIB" ] || fail "missing asr dylib: $ASR_LIB"
 file "$ASR_LIB" | grep -q 'Mach-O.*dynamically linked shared library' || fail "not a Mach-O dynamically linked shared library: $ASR_LIB"

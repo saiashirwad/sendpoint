@@ -34,8 +34,8 @@ test "card_app headless tests" {
 
   // 1. Drafting with empty quote
   let world_empty = @core.World::new()
-  world_empty.config.names[0] = "Reading notes"
-  let world_empty = { ..world_empty, mode: Drafting(@core.Draft::new(quote="", body="")) }
+  let cfg_empty = world_empty.config.with_name(0, "Reading notes")
+  let world_empty = { ..world_empty, config: cfg_empty, mode: Drafting(@core.Draft::new(quote="", body="")) }
   root.send(@ui.CardMsg::SyncWorld(world_empty))
   root.flush()
 
@@ -102,9 +102,8 @@ test "readout_app headless tests" {
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
   // Stack 0: empty notes
-  let world = @core.World::new(active=0)
-  let world = world
-  world.config.names[0] = "Inbox"
+  let w0 = @core.World::new(active=0)
+  let world = { ..w0, config: w0.config.with_name(0, "Inbox") }
   root.send(@ui.ReadoutMsg::SyncWorld(world))
   root.flush()
 
@@ -119,7 +118,7 @@ test "readout_app headless tests" {
   }
   stacks[1].push(@core.Note::{ quote: "q", body: "b" })
   let world2 = @core.World::new(stacks~, active=1)
-  world2.config.names[1] = "Notes"
+  let world2 = { ..world2, config: world2.config.with_name(1, "Notes") }
   root.send(@ui.ReadoutMsg::SyncWorld(world2))
   root.flush()
 
@@ -130,7 +129,7 @@ test "readout_app headless tests" {
   // Stack 1 with 2 notes
   stacks[1].push(@core.Note::{ quote: "q2", body: "b2" })
   let world3 = @core.World::new(stacks~, active=1)
-  world3.config.names[1] = "Notes"
+  let world3 = { ..world3, config: world3.config.with_name(1, "Notes") }
   root.send(@ui.ReadoutMsg::SyncWorld(world3))
   root.flush()
 

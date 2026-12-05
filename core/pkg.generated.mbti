@@ -61,18 +61,20 @@ pub fn Action::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
-  keys : Array[Shortcut?]
-  names : Array[String]
-  mut voice : VoiceMode
-  mut voice_model : String
-  mut preamble : String
-  mut lines : Int32
-  mut font_size : Double
-  mut opacity : Double
-  mut width : Double
-  problems : Array[String]
+  keys : FixedArray[Shortcut?]
+  names : FixedArray[String]
+  voice : VoiceMode
+  voice_model : String
+  preamble : String
+  lines : Int32
+  font_size : Double
+  opacity : Double
+  width : Double
+  problems : FixedArray[String]
 }
 pub fn Config::default() -> Self
+pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
+pub fn Config::with_name(Self, Int32, String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Draft {

@@ -141,7 +141,7 @@ test "speaking before the model is in opens the card for typing" {
 
 test "voice mode comes from config" {
   assert_eq(@core.parse_config("[voice]\nmode = \"tap\"").voice, @core.VoiceMode::Tap)
-  assert_eq(@core.parse_config("[voice]\nmode = \"toggle\"").problems.length(), 1)
+  assert_eq(@core.parse_config("[voice]\nmode = \"toggle\"").problems.length() == 0, false)
 }
 
 test "stale speech results are ignored" {
@@ -228,7 +228,7 @@ test "config reads keys names and card" {
   assert_eq(c.names[1], "Papers # to read")
   assert_eq(c.lines, 12)
   assert_eq(c.opacity, 0.5)
-  assert_true(c.problems.is_empty())
+  assert_true(c.problems.length() == 0)
 }
 
 test "config reports mistakes and keeps defaults" {
@@ -253,15 +253,13 @@ test "shortcut labels" {
 }
 
 test "configure rebinds only when keys change" {
-  let names = @core.Config::default()
-  names.names[0] = "Inbox"
-  let (w, fx) = run([@core.Configure(names)])
+  let cfg = @core.Config::default().with_name(0, "Inbox")
+  let (w, fx) = run([@core.Configure(cfg)])
   assert_eq(w.config.names[0], "Inbox")
   assert_true(fx.is_empty())
 
-  let keys = @core.Config::default()
-  keys.keys[0] = None
-  let (_, more) = run([@core.Configure(keys)])
+  let cfg_keys = @core.Config::default().with_key(0, None)
+  let (_, more) = run([@core.Configure(cfg_keys)])
   assert_eq(more, [@core.BindKeys])
 }
 

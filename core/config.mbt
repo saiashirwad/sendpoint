@@ -66,21 +66,21 @@ pub(all) enum VoiceMode {
 
 #derive(Eq, Debug)
 pub(all) struct Config {
-  keys : Array[Shortcut?]
-  names : Array[String]
-  mut voice : VoiceMode
-  mut voice_model : String
-  mut preamble : String
-  mut lines : Int
-  mut font_size : Double
-  mut opacity : Double
-  mut width : Double
-  problems : Array[String]
+  keys : FixedArray[Shortcut?]
+  names : FixedArray[String]
+  voice : VoiceMode
+  voice_model : String
+  preamble : String
+  lines : Int
+  font_size : Double
+  opacity : Double
+  width : Double
+  problems : FixedArray[String]
 }
 
 pub fn Config::default() -> Config {
   {
-    keys: [
+    keys: FixedArray::from_array([
       Some({ code: 5, mods: mod_cmd }),             // note   ⌘G
       Some({ code: 14, mods: mod_cmd }),            // speak  ⌘E
       Some({ code: 9, mods: mod_ctrl | mod_cmd }),   // paste  ⌃⌘V
@@ -90,8 +90,8 @@ pub fn Config::default() -> Config {
       Some({ code: 38, mods: mod_opt }),            // ⌥J
       Some({ code: 40, mods: mod_opt }),            // ⌥K
       Some({ code: 37, mods: mod_opt }),            // ⌥L
-    ],
-    names: ["Reading notes", "Ideas", "Questions", "Scratch"],
+    ]),
+    names: FixedArray::from_array(["Reading notes", "Ideas", "Questions", "Scratch"]),
     voice: Hold,
     voice_model: "Qwen/Qwen3-ASR-1.7B",
     preamble: "",
@@ -99,8 +99,24 @@ pub fn Config::default() -> Config {
     font_size: 14.0,
     opacity: 0.86,
     width: 460.0,
-    problems: [],
+    problems: FixedArray::from_array([]),
   }
+}
+
+pub fn Config::with_name(self : Config, index : Int, name : String) -> Config {
+  let names = self.names.copy()
+  if index >= 0 && index < names.length() {
+    names[index] = name
+  }
+  { ..self, names }
+}
+
+pub fn Config::with_key(self : Config, index : Int, key : Shortcut?) -> Config {
+  let keys = self.keys.copy()
+  if index >= 0 && index < keys.length() {
+    keys[index] = key
+  }
+  { ..self, keys }
 }
 
 pub let default_config_text : String =
@@ -148,20 +164,7 @@ pub let default_config_text : String =
   #|
 
 pub fn trimmed(s : String) -> String {
-  let chars = s.to_array()
-  let mut start = 0
-  while start < chars.length() && (chars[start] == ' ' || chars[start] == '\t' || chars[start] == '\r' || chars[start] == '\n') {
-    start = start + 1
-  }
-  let mut end = chars.length()
-  while end > start && (chars[end - 1] == ' ' || chars[end - 1] == '\t' || chars[end - 1] == '\r' || chars[end - 1] == '\n') {
-    end = end - 1
-  }
-  if start >= end {
-    ""
-  } else {
-    String::from_array(chars[start:end])
-  }
+  s.trim().to_owned()
 }
 
 pub fn parse_shortcut(text : String) -> Shortcut? {
@@ -245,33 +248,43 @@ fn clamp(x : Double, min_val : Double, max_val : Double) -> Double {
 }
 
 fn strip_comment(line : String) -> String {
-  let chars = line.to_array()
   let mut quoted = false
-  let mut i = 0
-  while i < chars.length() {
-    let c = chars[i]
-    if c == '"' {
-      // Check if escaped
+  for idx, ch in line {
+    if ch == '"' {
       let mut backslashes = 0
-      let mut j = i - 1
-      while j >= 0 && chars[j] == '\\' {
-        backslashes = backslashes + 1
-        j = j - 1
+      let mut j = idx - 1
+      while j >= 0 {
+        if line[j] == '\\' {
+          backslashes = backslashes + 1
+          j = j - 1
+        } else {
+          break
+        }
       }
       if (backslashes % 2) == 0 {
         quoted = !quoted
       }
     }
-    if c == '#' && !quoted {
-      return String::from_array(chars[0:i])
+    if ch == '#' && !quoted {
+      return line.clamped_view(end=idx).to_owned()
     }
-    i = i + 1
   }
   line
 }
 
 pub fn parse_config(text : String) -> Config {
-  let c = Config::default()
+  let defaults = Config::default()
+  let keys = defaults.keys.copy()
+  let names = defaults.names.copy()
+  let mut voice = defaults.voice
+  let mut voice_model = defaults.voice_model
+  let mut preamble = defaults.preamble
+  let mut lines = defaults.lines
+  let mut font_size = defaults.font_size
+  let mut opacity = defaults.opacity
+  let mut width = defaults.width
+  let problems : Array[String] = []
+
   let lines_array = text.split("\n")
   let mut section = ""
   let mut line_number = 0
@@ -287,16 +300,11 @@ pub fn parse_config(text : String) -> Config {
     line_number = line_number + 1
 
     if in_multiline {
-      // Check if line contains closing """
-      // We look for """
       let trimmed_raw = trimmed(raw)
       if trimmed_raw.has_suffix("\"\"\"") || trimmed_raw == "\"\"\"" {
-        // End of multi-line
-        // Strip trailing """
         let content_line = if trimmed_raw == "\"\"\"" {
           ""
         } else {
-          // remove trailing """
           let without_quotes = trimmed_raw.clamped_view(end=trimmed_raw.length() - 3).to_owned()
           without_quotes
         }
@@ -306,7 +314,7 @@ pub fn parse_config(text : String) -> Config {
         in_multiline = false
         let joined = multi_lines.join("\n")
         if multi_key == "preamble" {
-          c.preamble = joined
+          preamble = joined
         }
         multi_lines = []
         multi_key = ""
@@ -328,7 +336,7 @@ pub fn parse_config(text : String) -> Config {
       let sec_content = trimmed(line.clamped_view(start=1, end=line.length() - 1).to_owned())
       section = sec_content
       if section != "keys" && section != "stacks" && section != "card" && section != "voice" && section != "export" {
-        c.problems.push("line \{line_number}: unknown section [\{section}]")
+        problems.push("line \{line_number}: unknown section [\{section}]")
       }
       i = i + 1
       continue
@@ -353,7 +361,7 @@ pub fn parse_config(text : String) -> Config {
     }
 
     if eq_idx < 0 {
-      c.problems.push("line \{line_number}: expected key = value")
+      problems.push("line \{line_number}: expected key = value")
       i = i + 1
       continue
     }
@@ -366,14 +374,11 @@ pub fn parse_config(text : String) -> Config {
       multi_key = key
       in_multiline = true
       let remainder = value.clamped_view(start=3).to_owned()
-      // Per TOML spec, immediate newline after opening """ is stripped.
-      // If remainder is non-empty after stripping leading spaces/newline, or if it has content:
       let rem_trimmed = trimmed(remainder)
       if rem_trimmed.has_suffix("\"\"\"") {
-        // Single-line triple-quoted string
         let inner = rem_trimmed.clamped_view(end=rem_trimmed.length() - 3).to_owned()
         if key == "preamble" {
-          c.preamble = inner
+          preamble = inner
         }
         in_multiline = false
       } else {
@@ -407,78 +412,77 @@ pub fn parse_config(text : String) -> Config {
           }
         }
         match found_action {
-          None => c.problems.push("line \{line_number}: unknown shortcut '\{key}'")
+          None => problems.push("line \{line_number}: unknown shortcut '\{key}'")
           Some(a) => {
             let idx = a.index()
             if value.is_empty() || value == "none" {
-              c.keys[idx] = None
+              keys[idx] = None
             } else {
               match parse_shortcut(value) {
-                Some(s) => c.keys[idx] = Some(s)
-                None => c.problems.push("line \{line_number}: can't read shortcut \"\{value}\" (needs cmd, opt or ctrl plus a key)")
+                Some(s) => keys[idx] = Some(s)
+                None => problems.push("line \{line_number}: can't read shortcut \"\{value}\" (needs cmd, opt or ctrl plus a key)")
               }
             }
           }
         }
       }
       "stacks" => {
-        // parse int from key
         match parse_int(key) {
           Some(n) => {
             if n >= 1 && n <= stack_count {
               let name_val = if value.is_empty() { "Stack \{n}" } else { value }
-              c.names[n - 1] = name_val
+              names[n - 1] = name_val
             } else {
-              c.problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
+              problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
             }
           }
-          None => c.problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
+          None => problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
         }
       }
       "voice" => {
         if key == "mode" {
           if value == "hold" {
-            c.voice = Hold
+            voice = Hold
           } else if value == "tap" {
-            c.voice = Tap
+            voice = Tap
           } else {
-            c.problems.push("line \{line_number}: voice mode is \"hold\" or \"tap\"")
+            problems.push("line \{line_number}: voice mode is \"hold\" or \"tap\"")
           }
         } else if key == "model" {
           if !value.is_empty() {
-            c.voice_model = value
+            voice_model = value
           }
         } else {
-          c.problems.push("line \{line_number}: unknown voice setting '\{key}'")
+          problems.push("line \{line_number}: unknown voice setting '\{key}'")
         }
       }
       "export" => {
         if key == "preamble" {
-          c.preamble = value
+          preamble = value
         } else {
-          c.problems.push("line \{line_number}: unknown export setting '\{key}'")
+          problems.push("line \{line_number}: unknown export setting '\{key}'")
         }
       }
       "card" => {
         match parse_double(value) {
           Some(number) => {
             if key == "lines" {
-              c.lines = clamp(number, 1.0, 12.0).to_int()
+              lines = clamp(number, 1.0, 12.0).to_int()
             } else if key == "font_size" {
-              c.font_size = clamp(number, 9.0, 32.0)
+              font_size = clamp(number, 9.0, 32.0)
             } else if key == "opacity" {
-              c.opacity = clamp(number, 0.3, 1.0)
+              opacity = clamp(number, 0.3, 1.0)
             } else if key == "width" {
-              c.width = clamp(number, 280.0, 1200.0)
+              width = clamp(number, 280.0, 1200.0)
             } else {
-              c.problems.push("line \{line_number}: unknown card setting '\{key}'")
+              problems.push("line \{line_number}: unknown card setting '\{key}'")
             }
           }
-          None => c.problems.push("line \{line_number}: \{key} needs a number")
+          None => problems.push("line \{line_number}: \{key} needs a number")
         }
       }
       _ => {
-        c.problems.push("line \{line_number}: '\{key}' is outside a section")
+        problems.push("line \{line_number}: '\{key}' is outside a section")
       }
     }
 
@@ -488,21 +492,21 @@ pub fn parse_config(text : String) -> Config {
   // Detect duplicate shortcut chords across keys (later action loses)
   let actions = Action::all()
   let mut a_idx = 0
-  while a_idx < c.keys.length() {
-    match c.keys[a_idx] {
+  while a_idx < keys.length() {
+    match keys[a_idx] {
       None => ()
       Some(s) => {
         let mut b_idx = 0
         while b_idx < a_idx {
-          match c.keys[b_idx] {
+          match keys[b_idx] {
             None => ()
             Some(s_prev) => {
               if s_prev == s {
                 let later = actions[a_idx].name()
                 let earlier = actions[b_idx].name()
                 let label = shortcut_label(s)
-                c.problems.push("\{later} and \{earlier} both use \{label}; \{later} is off")
-                c.keys[a_idx] = None
+                problems.push("\{later} and \{earlier} both use \{label}; \{later} is off")
+                keys[a_idx] = None
                 break
               }
             }
@@ -514,116 +518,64 @@ pub fn parse_config(text : String) -> Config {
     a_idx = a_idx + 1
   }
 
-  c
+  {
+    keys,
+    names,
+    voice,
+    voice_model,
+    preamble,
+    lines,
+    font_size,
+    opacity,
+    width,
+    problems: FixedArray::from_array(problems),
+  }
 }
 
 fn unescape_string(s : String) -> String {
-  // Simple unescape for \n, \t, \", \\
-  let chars = s.to_array()
-  let buf : Array[Char] = []
-  let mut i = 0
-  while i < chars.length() {
-    let c = chars[i]
-    if c == '\\' && i + 1 < chars.length() {
-      let next = chars[i + 1]
-      if next == 'n' {
-        buf.push('\n')
-        i = i + 2
-      } else if next == 't' {
-        buf.push('\t')
-        i = i + 2
-      } else if next == '"' {
-        buf.push('"')
-        i = i + 2
-      } else if next == '\\' {
-        buf.push('\\')
-        i = i + 2
+  let buf = StringBuilder()
+  let mut escaped = false
+  for ch in s {
+    if escaped {
+      if ch == 'n' {
+        buf.write_char('\n')
+      } else if ch == 't' {
+        buf.write_char('\t')
+      } else if ch == '"' {
+        buf.write_char('"')
+      } else if ch == '\\' {
+        buf.write_char('\\')
       } else {
-        buf.push(c)
-        i = i + 1
+        buf.write_char('\\')
+        buf.write_char(ch)
       }
+      escaped = false
+    } else if ch == '\\' {
+      escaped = true
     } else {
-      buf.push(c)
-      i = i + 1
+      buf.write_char(ch)
     }
   }
-  String::from_array(buf)
+  if escaped {
+    buf.write_char('\\')
+  }
+  buf.to_string()
 }
 
 fn parse_int(s : String) -> Int? {
-  // Simple integer parser
-  let chars = s.to_array()
-  if chars.length() == 0 {
-    return None
-  }
-  let mut val = 0
-  let mut start = 0
-  let mut negative = false
-  if chars[0] == '-' {
-    negative = true
-    start = 1
-  } else if chars[0] == '+' {
-    start = 1
-  }
-  if start >= chars.length() {
-    return None
-  }
-  let mut i = start
-  while i < chars.length() {
-    let c = chars[i]
-    if c < '0' || c > '9' {
-      return None
-    }
-    val = val * 10 + (c.to_int() - '0'.to_int())
-    i = i + 1
-  }
-  if negative {
-    Some(-val)
-  } else {
-    Some(val)
+  try {
+    Some(@string.parse_int(s))
+  } catch {
+    _ => None
   }
 }
 
 fn parse_double(s : String) -> Double? {
-  // Simple double parser supporting optional decimal point
-  let chars = s.to_array()
-  if chars.length() == 0 {
-    return None
+  try {
+    Some(@string.parse_double(s))
+  } catch {
+    _ => None
   }
-  let mut i = 0
-  let mut negative = false
-  if chars[0] == '-' {
-    negative = true
-    i = 1
-  } else if chars[0] == '+' {
-    i = 1
-  }
-  if i >= chars.length() {
-    return None
-  }
-  let mut int_part : Double = 0.0
-  while i < chars.length() && chars[i] >= '0' && chars[i] <= '9' {
-    int_part = int_part * 10.0 + (chars[i].to_int() - '0'.to_int()).to_double()
-    i = i + 1
-  }
-  let mut frac_part : Double = 0.0
-  let mut divisor : Double = 1.0
-  if i < chars.length() && chars[i] == '.' {
-    i = i + 1
-    while i < chars.length() && chars[i] >= '0' && chars[i] <= '9' {
-      frac_part = frac_part * 10.0 + (chars[i].to_int() - '0'.to_int()).to_double()
-      divisor = divisor * 10.0
-      i = i + 1
-    }
-  }
-  if i != chars.length() {
-    return None
-  }
-  let mut res = int_part + (frac_part / divisor)
-  if negative {
-    res = -res
-  }
-  Some(res)
 }
 
 // ANSI virtual key codes (Carbon kVK_*), as parallel arrays.

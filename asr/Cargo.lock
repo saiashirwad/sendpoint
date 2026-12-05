@@ -1978,7 +1978,7 @@ dependencies = [
 [[package]]
 name = "qwen3_asr"
 version = "0.1.0"
-source = "git+https://github.com/lumosimmo/qwen3-asr-rs.git#7984967e8701cc90bb17d06453901036e36ca578"
+source = "git+https://github.com/lumosimmo/qwen3-asr-rs.git?rev=7984967e8701cc90bb17d06453901036e36ca578#7984967e8701cc90bb17d06453901036e36ca578"
 dependencies = [
  "accelerate-src",
  "anyhow",

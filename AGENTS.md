@@ -1,14 +1,14 @@
 # Sendpoint Engine & Contribution Guide
 
-Sendpoint is a native macOS scratchpad and voice note utility built with MoonBit, Rust, Swift, and Objective-C.
+Sendpoint is a native macOS scratchpad and voice note utility built with a clean **2-language architecture**: **MoonBit** and **Rust**.
 
 ## Workspace Layout
 
-- **`core/`**: Pure MoonBit platform-free domain logic, TOML configuration parser, Markdown stack storage and data transformations.
+- **`core/`**: Pure MoonBit platform-free domain logic, deeply immutable `Config` (`FixedArray`), pure `StringBuilder` / `@string.parse_int` / `@string.parse_double`, TOML configuration parser, and Markdown stack storage.
 - **`ui/`**: MoonBit `UiNative` components including `card_app` and `readout_app`.
-- **`macos/`**: MoonBit `UiAppKit` host application and Objective-C bridge stubs.
-- **`bridge/`**: Swift `SendpointBridge` dylib handling Carbon global hotkeys, Accessibility (AX) text selection observation, and `AVAudioEngine` audio capture.
-- **`asr/`**: Rust `sendpoint_asr` library utilizing Candle Metal for local `Qwen3-ASR-1.7B` voice transcription.
+- **`macos/`**: MoonBit `UiAppKit` host application implementing macOS AppKit panels, `NSTextView` note editor, `NSPasteboard` selection fallback, and `NSFileManager` / `NSProcessInfo` platform helpers in pure MoonBit via `opraying/objc2`. Also contains a tiny non-ARC C/ObjC stub `macos/native_stub.m` for Carbon hotkeys, AVAudioEngine 16kHz audio tap, AXUIElement selection read, CGEvent keystrokes, and `dlopen` background worker thread for `libsendpoint_asr.dylib`.
+- **`asr/`**: Rust `sendpoint_asr` library utilizing pinned `qwen3_asr` with Candle Metal for local `Qwen3-ASR-1.7B` voice transcription, built with thin LTO release profile (`cdylib`).
+- **`vendor/`**: Pinned MoonBit dependencies (excluding unused OS packages like `mbt-linux`, `mbt-jni`, `mbt-win32`).
 
 ## Architecture & State Machine
 
@@ -16,10 +16,11 @@ Sendpoint is a native macOS scratchpad and voice note utility built with MoonBit
 - Configuration: Live-polled TOML configuration at `~/.config/sendpoint/config.toml`.
 - Stacks: 4 persistent Markdown stacks stored under `~/Library/Application Support/Sendpoint/stack-1..4.md`.
 
-## Verification Commands
+## Verification Commands & Scripts
 
-- **`./check.sh`**: Runs MoonBit static checks (native & js targets), test suites, Rust cargo check, and Swift build check.
-- **`./build.sh`**: Builds the production bundle (`dist/Sendpoint.app`) including compiled native binaries, dylibs, frameworks, and resource bundles.
+- **`./check.sh`**: Runs MoonBit static checks (native & js targets), test suites, and Rust checks concurrently (exporting `OBJC2_SDKROOT`).
+- **`./build.sh`**: Builds the production bundle (`dist/Sendpoint.app`) concurrently, bundling native binaries, dylibs, frameworks, and resource bundles.
+- **`./shots.sh`**: Renders offscreen Retina PNG screenshots into `.build/shots/` for visual regression testing.
+- **`./scripts/fetch-vendor.sh`**: Fetches pinned vendor SHAs and strips unused OS packages.
 - **`./scripts/smoke-app.sh`**: Executes app validation checks (`--bridge-check`, `--integration-smoke`, `--ui-smoke`).
-- **`./shots.sh`**: Renders screens for visual regression testing.
 - **`./install.sh`**: Installs the built application.

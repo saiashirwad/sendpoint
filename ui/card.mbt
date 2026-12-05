@@ -86,20 +86,20 @@ pub fn card_app(
         }
         wc
       }
-      let (body_text, placeholder, is_editable, quote_words, status_text, orb_tint, halo_alpha) = match m.world.mode {
+      let (body_text, placeholder, is_editable, quote_words, status_text, orb_cls, halo_alpha) = match m.world.mode {
         Idle =>
-          ("", "Add a note…", false, 0, "", @UiNative.ColorToken::Tertiary, 0.0)
+          ("", "Add a note…", false, 0, "", "bg-zinc-400/50", 0.0)
         Drafting(d) =>
-          (d.body, "Add a note…", true, count_words(d.quote), "", @UiNative.ColorToken::Tertiary, 0.0)
+          (d.body, "Add a note…", true, count_words(d.quote), "", "bg-zinc-400/50", 0.0)
         Recording(d, save~) => {
           let _ = save
           let label = m.world.voice.label()
           let st = if label.is_empty() { "Listening…" } else { label }
-          (d.body, "Listening…", false, count_words(d.quote), st, @UiNative.ColorToken::Pink, 0.28)
+          (d.body, "Listening…", false, count_words(d.quote), st, "bg-pink-500", 0.28)
         }
         Transcribing(d, save~) => {
           let _ = save
-          (d.body, "Transcribing…", false, count_words(d.quote), "Transcribing…", @UiNative.ColorToken::Orange, 0.18)
+          (d.body, "Transcribing…", false, count_words(d.quote), "Transcribing…", "bg-amber-400", 0.22)
         }
       }
 
@@ -139,7 +139,7 @@ pub fn card_app(
       ]
 
       if quote_words > 0 {
-        footer_children.push(@UiNative.divider(vertical=true, testid="tether-divider"))
+        footer_children.push(@UiNative.vstack(width=1.0, height=12.0, class="bg-white/15", testid="tether-divider", []))
         footer_children.push(
           @UiNative.label(
             tether_label,
@@ -165,22 +165,22 @@ pub fn card_app(
         )
       }
 
-      let halo = @UiNative.image(
-        Symbol("circle.fill"),
-        fit=Contain,
-        tint=orb_tint,
+      let halo = @UiNative.zstack(
         width=22.0,
         height=22.0,
+        corner_radius=11.0,
+        class=orb_cls,
+        [],
       )
       let halo_bound = @UiNative.bind_scale(halo, fn() { 1.0 + m.loudness.get() * 0.6 })
       let halo_opacity = @UiNative.bind_opacity(halo_bound, fn() { halo_alpha })
 
-      let dot = @UiNative.image(
-        Symbol("circle.fill"),
-        fit=Contain,
-        tint=orb_tint,
-        width=9.0,
-        height=9.0,
+      let dot = @UiNative.zstack(
+        width=8.0,
+        height=8.0,
+        corner_radius=4.0,
+        class=orb_cls,
+        [],
       )
       let dot_bound = @UiNative.bind_scale(dot, fn() { m.pulse.get() })
 

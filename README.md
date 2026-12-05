@@ -2,6 +2,12 @@
 
 Sendpoint is a fast, native macOS utility for capturing notes, excerpts, and voice transcripts into persistent Markdown stacks.
 
+## Architecture
+
+Sendpoint features a clean **2-language architecture**:
+- **MoonBit (`core`, `ui`, `macos`)**: Handles UI panels, `NSTextView` note editor, `NSPasteboard` selection fallback, platform helpers (`NSFileManager`, `NSProcessInfo`) in pure MoonBit via `opraying/objc2`, deeply immutable `Config` (`FixedArray`), and pure parsing (`StringBuilder`, `@string.parse_int`, `@string.parse_double`). A tiny non-ARC C/ObjC stub (`macos/native_stub.m`) handles Carbon hotkeys, AVAudioEngine 16kHz audio tap, AXUIElement selection read, CGEvent keystrokes, and `dlopen` background worker thread for `libsendpoint_asr.dylib`.
+- **Rust (`asr/`)**: Wraps pinned `qwen3_asr` with Candle Metal for local Qwen3-ASR-1.7B voice transcription, built as a dynamic library with a thin LTO release profile.
+
 ## How It Works
 
 - **Stacks**: Four persistent stacks saved as Markdown files under `~/Library/Application Support/Sendpoint/stack-1..4.md`.
@@ -20,7 +26,9 @@ Configurable via `[keys]` in `config.toml`:
 
 ## Development & Commands
 
-- `./check.sh`: Run typechecks and unit tests across MoonBit, Rust, and Swift.
-- `./build.sh`: Build and sign `dist/Sendpoint.app`.
+- `./check.sh`: Run parallel checks for MoonBit and Rust (exporting `OBJC2_SDKROOT`).
+- `./build.sh`: Build and sign `dist/Sendpoint.app` using parallel MoonBit and Rust compilation.
+- `./shots.sh`: Render offscreen Retina PNG screenshots into `.build/shots/`.
+- `./scripts/fetch-vendor.sh`: Fetch pinned vendor repository SHAs and remove unused OS packages (`mbt-linux`, `mbt-jni`, `mbt-win32`).
 - `./scripts/smoke-app.sh`: Run automated integration and UI smoke tests.
 - `./install.sh`: Install the application.

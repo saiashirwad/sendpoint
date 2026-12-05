@@ -7,7 +7,9 @@ import {
   "opraying/ui-native/UiNativeReconciler",
   "opraying/ui-native/UiAppKit",
   "opraying/objc2/Objc2Runtime",
+  "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
+  "opraying/objc2/QuartzCore",
   "opraying/objc2/AppKit",
 }
 
@@ -16,11 +18,11 @@ supported_targets = "native"
 pkgtype(kind: "executable")
 
 options(
-  "native-stub": [ "bridge_stub.m" ],
+  "native-stub": [ "native_stub.m" ],
   link: {
     "native": {
       "stub-cc-flags": "-O2 -DNDEBUG",
-      "cc-link-flags": "-framework AppKit -framework QuartzCore -framework CoreText",
+      "cc-link-flags": "-framework AppKit -framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework CoreText",
     },
   },
 )
