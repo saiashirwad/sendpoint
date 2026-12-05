@@ -35,7 +35,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           class=if is_rec {
             "bg-[#FFFFFF1F] rounded-[6px] border border-[#F2F2F08C]"
           } else {
-            "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF1A]"
+            control_pill_class
           },
           [
             ink_text(
@@ -100,7 +100,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     @UiNative.vstack(grow=true, testid="settings-panel", [
       key_row(
         @core.Note,
-        "Capture note",
+        "New note",
         "Opens with the current selection",
         "shortcut-rec-note",
       ),
@@ -114,7 +114,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       hairline(),
       key_row(
         @core.Paste,
-        "Paste stack",
+        "Paste notes",
         "Restores your clipboard after",
         "shortcut-rec-paste",
       ),
@@ -122,8 +122,15 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       key_row(
         @core.Annotate,
         "Annotate screen",
-        "Tap to record live, hold to draw",
+        "Tap to record live, hold or 2× ⇧ to draw",
         "shortcut-rec-annotate",
+      ),
+      hairline(),
+      key_row(
+        @core.Clear,
+        "Clear notes",
+        "Empties the current queue",
+        "shortcut-rec-clear",
       ),
       hairline(),
       settings_row(

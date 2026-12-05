@@ -46,6 +46,7 @@ test "format_config and parse_config round-trip" {
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
       #|annotate = "shift+cmd+s"
+      #|clear = "ctrl+cmd+delete"
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
@@ -88,6 +89,7 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
       #|      None,
       #|      None,
       #|      Some({ code: 1, mods: Mods(768) }),
+      #|      Some({ code: 51, mods: Mods(4352) }),
       #|    ]>,
       #|  <FixedArray:
       #|    ["Reading notes", "Work \"Notes\"", "Questions", "Scratch"]>,

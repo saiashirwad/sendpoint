@@ -64,6 +64,7 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     SetStackPrompt(prompt) => (m, [Core(@core.SetStackPrompt(prompt))])
     EditNote(idx, body) => (m, [Core(@core.EditNote(index=idx, body~))])
     DeleteNote(idx) => (m, [Core(@core.DeleteNote(index=idx))])
+    OpenAttachment(path) => (m, [Out::OpenFile(path)])
     EditVoicePreview => (m, [Core(@core.EditVoicePreview)])
     RetryVoice => (m, [Core(@core.RetryVoice)])
     EditVoiceSetup => (m, [Core(@core.EditVoiceSetup)])

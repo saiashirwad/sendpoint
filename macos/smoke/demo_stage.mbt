@@ -295,28 +295,54 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
   ]
 
   if m.world.mode is @core.Annotating(..) {
-    // Live click-through overlay border + pixel-accurate HUD pill matching SPAnnotateHudView.
-    let hud_btn = fn(
+    // Live click-through overlay border + unified Graphite HUD pill matching SPAnnotateHudView.
+    let hud_pill_btn = fn(
       label : String,
       width : Double,
-      bg : String,
-      fg : String,
+      active : Bool,
     ) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
+      let kids : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = []
+      if active {
+        kids.push(
+          @UiNative.vstack(
+            width=6.0,
+            height=6.0,
+            class="bg-[#FF5A4E] rounded-[3px]",
+            [],
+          ),
+        )
+      }
+      kids.push(
+        stage_text(
+          label,
+          12.0,
+          if active {
+            "text-[#F2F2F0]"
+          } else {
+            "text-[#D1D1D6EB]"
+          },
+          weight=Medium,
+        ),
+      )
       @UiNative.hstack(
         width~,
-        height=24.0,
+        height=22.0,
+        spacing=5.0,
         align=Center,
         justify=Center,
-        class="\{bg} rounded-[7px]",
-        [stage_text(label, 12.0, fg, weight=Medium)],
+        class=if active {
+          "bg-[#3A3A3C] rounded-[6px] border border-[#FFFFFF24]"
+        } else {
+          "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF14]"
+        },
+        kids,
       )
     }
     let border_cls = if m.ann_pen_on {
-      "border-2 border-[#FF453AC7]"
+      "border-2 border-[#FF5A4EC7]"
     } else {
-      "border-2 border-[#FF453A6B]"
+      "border-2 border-[#FF5A4E6B]"
     }
-    let pen_bg = if m.ann_pen_on { "bg-[#FF453AE6]" } else { "bg-[#FFFFFF1A]" }
     layers.push(
       @UiNative.zstack(align=Stretch, grow=true, class=border_cls, [
         @UiNative.vstack(
@@ -330,13 +356,13 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
               height=38.0,
               spacing=6.0,
               align=Center,
-              padding=@UiNative.Insets::make(left=14.0, right=10.0),
-              class="bg-[#1C1C1EF0] rounded-[19px] border border-[#FFFFFF29]",
+              padding=@UiNative.Insets::make(left=14.0, right=12.0),
+              class="bg-[#1C1C1EF5] rounded-[12px] border border-[#FFFFFF1A]",
               [
                 @UiNative.vstack(
-                  width=8.0,
-                  height=8.0,
-                  class="bg-[#FF453A] rounded-[4px]",
+                  width=7.0,
+                  height=7.0,
+                  class="bg-[#FF5A4E] rounded-[3.5px]",
                   [],
                 ),
                 stage_text(
@@ -346,10 +372,38 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
                   weight=Medium,
                 ),
                 @UiNative.spacer(grow=true),
-                hud_btn("Pen", 44.0, pen_bg, "text-[#F5F5F2F5]"),
-                hud_btn("Freeze", 56.0, "bg-[#FFFFFF1A]", "text-[#F5F5F2F5]"),
-                hud_btn("Done", 50.0, "bg-[#30D158EB]", "text-[#0D140F]"),
-                hud_btn("×", 24.0, "bg-[#FFFFFF1A]", "text-[#F5F5F2F5]"),
+                hud_pill_btn("Pen", 48.0, m.ann_pen_on),
+                hud_pill_btn("Freeze", 58.0, false),
+                @UiNative.hstack(
+                  spacing=6.0,
+                  align=Center,
+                  padding=@UiNative.Insets::make(left=4.0),
+                  [
+                    @UiNative.hstack(
+                      width=36.0,
+                      height=20.0,
+                      align=Center,
+                      justify=Center,
+                      class="bg-[#2C2C2E] rounded-[5px] border border-[#FFFFFF14]",
+                      [
+                        stage_text(
+                          "⇧⌘S",
+                          11.0,
+                          "text-[#D1D1D6EB]",
+                          weight=Medium,
+                        ),
+                      ],
+                    ),
+                    stage_text("Done", 12.0, "text-[#F2F2F0F2]", weight=Medium),
+                  ],
+                ),
+                @UiNative.hstack(
+                  width=18.0,
+                  height=22.0,
+                  align=Center,
+                  justify=Center,
+                  [stage_text("×", 14.0, "text-[#8E8E93]")],
+                ),
               ],
             ),
           ],
