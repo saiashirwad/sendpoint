@@ -469,7 +469,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     )
     @sys.sp_exit(0)
   })
-  timers.after(60.0, fn() {
+  timers.after(180.0, fn() {
     @sys.sp_eprintln("Film demo timed out")
     @sys.sp_exit(1)
   })

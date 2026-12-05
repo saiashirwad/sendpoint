@@ -676,8 +676,8 @@ async fn run_film_target(
     @fs.remove("\{base}.\{ext}", allow_missing=true)
   }
   let res = @process.run(
-    smoke_bin,
-    [flag, base],
+    "sh",
+    ["-c", "\"$1\" \"$2\" \"$3\" </dev/null", "_", smoke_bin, flag, base],
     stdout=Inherit,
     stderr=Inherit,
     accepted_exit_code=fn(_) { true },
