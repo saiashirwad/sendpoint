@@ -326,6 +326,32 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
 }
 
 ///|
+/// Sample world shared by the UI smoke and the film storyboard.
+fn smoke_base_world() -> @core.World {
+  @core.World::default()
+  .with_stack(sid(0), fn(_s) {
+    {
+      name: "Inbox",
+      prompt: "Review context: Please address each note.",
+      notes: [
+        {
+          quote: "if next_w.mode != Idle",
+          body: "Check edge case in world.mbt",
+        },
+        {
+          quote: "Selection.paste",
+          body: "Restore prior clipboard after Cmd+V",
+        },
+      ],
+    }
+  })
+  .with_stack(sid(1), fn(s) { { ..s, name: "Next", } })
+  .with_stack(sid(2), fn(s) {
+    { ..s, notes: [{ quote: "", body: "Benchmark Qwen3-ASR-0.6B warmup", }], }
+  })
+}
+
+///|
 fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
   let mut shot_dir = ""
   let mut temporary_dir = false
@@ -354,30 +380,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
   let timers = @host.Timers::new()
 
   timers.after(0.15, fn() {
-    let base = @core.World::default()
-      .with_stack(sid(0), fn(_s) {
-        {
-          name: "Inbox",
-          prompt: "Review context: Please address each note.",
-          notes: [
-            {
-              quote: "if next_w.mode != Idle",
-              body: "Check edge case in world.mbt",
-            },
-            {
-              quote: "Selection.paste",
-              body: "Restore prior clipboard after Cmd+V",
-            },
-          ],
-        }
-      })
-      .with_stack(sid(1), fn(s) { { ..s, name: "Next", } })
-      .with_stack(sid(2), fn(s) {
-        {
-          ..s,
-          notes: [{ quote: "", body: "Benchmark Qwen3-ASR-0.6B warmup", }],
-        }
-      })
+    let base = smoke_base_world()
 
     let w_draft : @core.World = {
       ..base,
@@ -607,6 +610,124 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 }
 
 ///|
+fn run_film(app : @AppKit.NSApplication, out_path : String) -> Unit {
+  ignore(
+    app.set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
+  let panels = @host.Panels::new(app, emit=fn(_out) { () })
+  let timers = @host.Timers::new()
+  timers.after(0.15, fn() {
+    let base = smoke_base_world()
+    let quote = "pub fn Selection::paste(self, text : String) -> Unit"
+    let drafting = fn(body : String) -> @core.World {
+      {
+        ..base,
+        mode: @core.Drafting(@core.Draft::new(quote~, body~), view=Capture),
+        voice: @core.Ready,
+      }
+    }
+    let cam = @FilmAppKit.Camera::new(
+      panels.card_surface(),
+      title="Sendpoint: note, dictate, paste",
+    )
+    // Render `w` and take one frame. The cursor stays where it was last pointed.
+    let shoot = fn(name : String, w : @core.World, hold : Double) {
+      panels.render(w)
+      panels.flush()
+      cam.snap(name, hold~) catch {
+        err => {
+          @sys.sp_eprintln("Film failed: \{err}")
+          @sys.sp_exit(1)
+        }
+      }
+    }
+    let point = fn(testid : String, click : Bool) {
+      cam.point_at(testid, click~) catch {
+        err => {
+          @sys.sp_eprintln("Film failed: \{err}")
+          @sys.sp_exit(1)
+        }
+      }
+    }
+
+    // The pill and editor only exist once the world is rendered.
+    panels.render(drafting(""))
+    panels.flush()
+    point("stack-pill-1", false)
+    shoot("Empty card", drafting(""), 1.4)
+    panels.render(drafting("Restore the clipboard after Cmd+V"))
+    panels.flush()
+    point("note-editor", true)
+    shoot("Typing a note", drafting("Restore the clipboard after Cmd+V"), 1.8)
+    cam.hide_cursor()
+    let mut w_rec : @core.World = {
+      ..drafting(""),
+      mode: @core.Recording(
+        @core.Draft::new(quote~, body=""),
+        save=true,
+        latched=true,
+        down_ms=0L,
+      ),
+    }
+    for i in 0..<132 {
+      let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
+      w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
+    }
+    shoot("Recording", w_rec, 1.8)
+    shoot(
+      "Transcribing",
+      {
+        ..w_rec,
+        mode: @core.Transcribing(@core.Draft::new(quote~, body=""), save=true),
+      },
+      1.4,
+    )
+    shoot(
+      "Voice preview",
+      {
+        ..drafting(""),
+        mode: @core.VoicePreview(
+          @core.Draft::new(
+            quote="",
+            body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
+          ),
+          preview_id=1,
+        ),
+      },
+      1.8,
+    )
+    shoot(
+      "Pasted",
+      {
+        ..drafting(""),
+        mode: @core.PasteToast(
+          { stack: sid(0), notes: base.stack(sid(0)).notes, },
+          toast_id=1,
+        ),
+      },
+      1.8,
+    )
+
+    @host.write_text_atomic(out_path, cam.to_svg()) catch {
+      err => {
+        @sys.sp_eprintln("Film failed: write \{out_path}: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+    panels.close()
+    println("Film: wrote \{out_path} (\{cam.reel().frames.length()} frames)")
+    @sys.sp_exit(0)
+  })
+  timers.after(15.0, fn() {
+    @sys.sp_eprintln("Film timed out")
+    @sys.sp_exit(1)
+  })
+  app.run()
+}
+
+///|
 fn main {
   let args = @env.args()
   for arg in args {
@@ -624,13 +745,23 @@ fn main {
       run_integration_smoke(args)
       return
     }
+    if arg == "--film" {
+      let i = args.search("--film").unwrap()
+      guard i + 1 < args.length() else {
+        @sys.sp_eprintln("--film needs an output path")
+        @sys.sp_exit(2)
+        return
+      }
+      run_film(@AppKit.ns_app(), args[i + 1])
+      return
+    }
     if arg == "--ui-smoke" {
       run_ui_smoke(@AppKit.ns_app(), args)
       return
     }
   }
   @sys.sp_eprintln(
-    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR]]",
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --film OUT.svg]",
   )
   @sys.sp_exit(2)
 }

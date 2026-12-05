@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/env",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
+  "saiashirwad/film/FilmAppKit",
   "texoport/sendpoint/macos/sys",
   "texoport/sendpoint/macos/host",
   "opraying/objc2/AppKit",

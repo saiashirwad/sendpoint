@@ -9,7 +9,7 @@ import {
 
 ///|
 /// Unified MoonBit automation script for Sendpoint:
-///   moon run dev.mbtx <check|build|check-app|smoke|shots|install|uninstall|fetch-vendor|package> [args...]
+///   moon run dev.mbtx <check|build|check-app|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]
 
 ///|
 let app_name : String = "Sendpoint"
@@ -197,6 +197,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
     ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
+    ("mbt-film", "2c5f3c34a5e80e4e7fc26231a16c654a55eda0cb"),
   ]
   let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
 
@@ -205,8 +206,9 @@ async fn cmd_fetch_vendor() -> Unit {
       let (repo, sha) = entry
       group.spawn_bg(async fn() {
         let dir = "vendor/\{repo}"
+        let owner = if repo == "mbt-film" { "saiashirwad" } else { "opraying" }
         if !@fs.exists("\{dir}/.git") {
-          println("Cloning opraying/\{repo} (\{sha})...")
+          println("Cloning \{owner}/\{repo} (\{sha})...")
           run_cmd("git", ["init", "-q", dir])
           run_cmd("git", [
             "-C",
@@ -214,7 +216,7 @@ async fn cmd_fetch_vendor() -> Unit {
             "remote",
             "add",
             "origin",
-            "https://github.com/opraying/\{repo}.git",
+            "https://github.com/\{owner}/\{repo}.git",
           ])
         }
         if capture_opt("git", ["-C", dir, "rev-parse", "HEAD"]) != Some(sha) {
@@ -645,6 +647,14 @@ async fn cmd_shots() -> Unit {
 }
 
 ///|
+async fn cmd_film() -> Unit {
+  @fs.mkdir("docs", recursive=true, allow_existing=true)
+  let smoke_bin = build_smoke_bin()
+  run_cmd(smoke_bin, ["--film", "docs/demo.svg"])
+  run_cmd("ls", ["-lh", "docs/demo.svg"])
+}
+
+///|
 async fn cmd_install() -> Unit {
   cmd_build("release")
   quit_running_app()
@@ -819,7 +829,7 @@ async fn main {
   let args = @env.args()
   guard args.length() >= 2 else {
     fail(
-      "usage: moon run dev.mbtx <check|build|check-app|smoke|shots|install|uninstall|fetch-vendor|package> [args...]",
+      "usage: moon run dev.mbtx <check|build|check-app|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]",
     )
     return
   }
@@ -835,6 +845,7 @@ async fn main {
         if args.length() >= 3 { args[2] } else { "dist/\{app_name}.app" },
       )
     "shots" => cmd_shots()
+    "film" => cmd_film()
     "install" => cmd_install()
     "uninstall" => cmd_uninstall()
     "fetch-vendor" => cmd_fetch_vendor()

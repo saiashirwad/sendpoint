@@ -9,4 +9,5 @@ members = [
   "./vendor/mbt-fabric",
   "./vendor/mbt-objc2",
   "./vendor/mbt-js",
+  "./vendor/mbt-film",
 ]
