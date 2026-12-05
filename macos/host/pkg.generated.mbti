@@ -128,6 +128,9 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String) -> Unit
   fn mic_cancel(Self) -> Unit
+  fn annotate_begin(Self) -> Unit
+  fn annotate_key(Self, Bool) -> Unit
+  fn annotate_end(Self) -> Unit
   fn reload_voice_model(Self, String) -> Unit
   fn paste_text(Self, String) -> Unit
   fn open_file(Self, String) -> Unit

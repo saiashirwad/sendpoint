@@ -44,6 +44,8 @@ pub(all) enum Mode {
   VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
+  Annotating(recording~ : Bool)
+  AnnotateTranscribing(image_path~ : String)
   VoicePreview(Draft, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
@@ -59,7 +61,9 @@ pub fn Mode::is_resting(self : Mode) -> Bool {
     Drafting(_, ..)
     | VoiceSetup(_, ..)
     | Recording(_, ..)
-    | Transcribing(_, ..) => false
+    | Transcribing(_, ..)
+    | Annotating(..)
+    | AnnotateTranscribing(..) => false
   }
 }
 
@@ -156,6 +160,10 @@ pub fn World::with_active_stack(self : World, f : (Stack) -> Stack) -> World {
 pub(all) enum Event {
   Capture(selection~ : String)
   SpeakDown(selection~ : String, now_ms~ : Int64)
+  AnnotateStart
+  AnnotateKey(down~ : Bool)
+  AnnotateFinish(image_path~ : String)
+  AnnotateError(String)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
@@ -197,6 +205,9 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String)
   MicCancel
+  AnnotateBegin
+  AnnotateKeyEvent(down~ : Bool)
+  AnnotateEnd
   ReloadVoiceModel(String)
   PasteText(String)
   Save

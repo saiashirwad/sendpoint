@@ -8,6 +8,7 @@ A small macOS tool for reading and responding to long text — especially AI age
 
 - `⌘E` — Speak over your current selection (tap to latch, hold to talk)
 - `⌃⌘N` — Type a note over your current selection
+- `⇧⌘S` — Live screen annotation while speaking (tap to start/stop, hold to draw over live apps; saves keyframes + contact sheet)
 - `⌃⌘V` — Paste the stack as Markdown and clear it (`⌘Z` to undo)
 - `⌘,` — Settings (shortcuts and voice model)
 

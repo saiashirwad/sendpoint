@@ -47,6 +47,7 @@ test "prop: config format and parse round-trip" {
       .with_key(0, Some(sc))
       .with_key(1, None)
       .with_key(2, None)
+      .with_key(3, None)
     let cfg = { ..cfg, voice_model: model, }
     let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
     parsed == cfg && warnings.is_empty()

@@ -602,3 +602,112 @@ test "SetShortcut clears duplicates and emits BindKeys + SaveConfig" {
     ),
   )
 }
+
+///|
+test "annotate with voice ready records, transcribes, and saves markdown image" {
+  let start : @core.World = { ..@core.World::default(), voice: @core.Ready, }
+  let (w1, fx1) = run([@core.AnnotateStart], start~)
+  assert_eq(w1.mode, @core.Annotating(recording=true))
+  assert_eq(fx1, [@core.AnnotateBegin, @core.MicStart(take=1)])
+
+  let img = "/tmp/sendpoint-test.png"
+  let (w2, fx2) = run([@core.AnnotateFinish(image_path=img)], start=w1)
+  assert_eq(w2.mode, @core.AnnotateTranscribing(image_path=img))
+  assert_eq(fx2, [@core.MicStop(take=1, quote="")])
+
+  let (w3, fx3) = run([@core.Final(take=1, "Align this button")], start=w2)
+  assert_eq(w3.active_stack().notes, [
+    {
+      quote: "",
+      body: "Align this button\n\n![Annotation](/tmp/sendpoint-test.png)",
+    },
+  ])
+  assert_eq(w3.mode, @core.Idle)
+  assert_eq(fx3, [@core.Save])
+}
+
+///|
+test "annotate saves image even when silent or voice not ready" {
+  let ready : @core.World = { ..@core.World::default(), voice: @core.Ready, }
+  let (w1, _) = run(
+    [
+      @core.AnnotateStart,
+      @core.AnnotateFinish(image_path="/tmp/silent.png"),
+      @core.Final(take=1, "   "),
+    ],
+    start=ready,
+  )
+  assert_eq(w1.active_stack().notes, [
+    { quote: "", body: "![Annotation](/tmp/silent.png)", },
+  ])
+
+  let (w2, fx2) = run([@core.AnnotateStart], start=@core.World::default())
+  assert_eq(w2.mode, @core.Annotating(recording=false))
+  assert_eq(fx2, [@core.AnnotateBegin])
+  let (w3, fx3) = run(
+    [@core.AnnotateFinish(image_path="/tmp/no-voice.png")],
+    start=w2,
+  )
+  assert_eq(w3.active_stack().notes, [
+    { quote: "", body: "![Annotation](/tmp/no-voice.png)", },
+  ])
+  assert_eq(w3.mode, @core.Idle)
+  assert_eq(fx3, [@core.Save])
+}
+
+///|
+test "annotate cancel and error clean up mic and overlay" {
+  let ready : @core.World = { ..@core.World::default(), voice: @core.Ready, }
+  let (w1, fx1) = run([@core.AnnotateStart, @core.Cancel], start=ready)
+  assert_eq(w1.mode, @core.Idle)
+  assert_eq(fx1, [
+    @core.AnnotateBegin,
+    @core.MicStart(take=1),
+    @core.AnnotateEnd,
+    @core.MicCancel,
+  ])
+
+  let (w2, fx2) = run(
+    [@core.AnnotateStart, @core.AnnotateError("Enable Screen Recording")],
+    start=ready,
+  )
+  assert_eq(w2.mode, @core.Notice("Enable Screen Recording", notice_id=1))
+  assert_eq(fx2, [
+    @core.AnnotateBegin,
+    @core.MicStart(take=1),
+    @core.MicCancel,
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "annotate key tap/hold forwards AnnotateKeyEvent and preserves contact-sheet markdown" {
+  let ready : @core.World = { ..@core.World::default(), voice: @core.Ready, }
+  let (w1, fx1) = run(
+    [
+      @core.AnnotateKey(down=true),
+      @core.AnnotateKey(down=false),
+      @core.AnnotateKey(down=true),
+    ],
+    start=ready,
+  )
+  assert_eq(w1.mode, @core.Annotating(recording=true))
+  assert_eq(fx1, [
+    @core.AnnotateBegin,
+    @core.MicStart(take=1),
+    @core.AnnotateKeyEvent(down=false),
+    @core.AnnotateKeyEvent(down=true),
+  ])
+
+  let timeline = "Contact sheet: /tmp/sheet.png\n- #1 (0:00) [clicked] — /tmp/frame-01.png\n- #2 (0:03) [marked] — /tmp/frame-02.png"
+  let (w2, _) = run(
+    [
+      @core.AnnotateFinish(image_path=timeline),
+      @core.Final(take=1, "Fix the layout jump"),
+    ],
+    start=w1,
+  )
+  assert_eq(w2.active_stack().notes, [
+    { quote: "", body: "Fix the layout jump\n\n\{timeline}", },
+  ])
+}

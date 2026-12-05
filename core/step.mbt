@@ -76,8 +76,47 @@ fn handle_final(
 }
 
 ///|
+fn format_annotation_body(spoken : String, payload : String) -> String {
+  let text = trimmed(spoken)
+  let body_part = if payload.contains("\n") ||
+    payload.has_prefix("Contact sheet:") ||
+    payload.has_prefix("![") {
+    payload
+  } else {
+    "![Annotation](\{payload})"
+  }
+  if text.is_empty() {
+    body_part
+  } else {
+    "\{text}\n\n\{body_part}"
+  }
+}
+
+///|
+fn start_annotate(w : World) -> (World, Array[Effect]) {
+  if w.voice == Ready {
+    let next_take = w.take + 1
+    (
+      {
+        ..w,
+        take: next_take,
+        mode: Annotating(recording=true),
+        meter: Meter::empty(),
+      },
+      [AnnotateBegin, MicStart(take=next_take)],
+    )
+  } else {
+    (
+      { ..w, mode: Annotating(recording=false), meter: Meter::empty(), },
+      [AnnotateBegin],
+    )
+  }
+}
+
+///|
 fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
   match event {
+    AnnotateStart | AnnotateKey(down=true) => Some(start_annotate(w))
     Capture(selection~) =>
       Some(
         (
@@ -328,6 +367,7 @@ fn step_drafting(
       }
       Some(({ ..w, mode: Drafting(draft, view=next_view), }, []))
     }
+    AnnotateStart | AnnotateKey(down=true) => Some(start_annotate(w))
     CloseOverlay => Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
     _ => None
   }
@@ -449,6 +489,84 @@ fn step_transcribing(
           Some(({ ..w, mode: Transcribing(next_draft, save~), }, []))
         None => Some((w, []))
       }
+    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    _ => None
+  }
+}
+
+///|
+fn step_annotating(
+  w : World,
+  recording : Bool,
+  event : Event,
+) -> (World, Array[Effect])? {
+  match event {
+    AnnotateKey(down~) => Some((w, [AnnotateKeyEvent(down~)]))
+    AnnotateFinish(image_path~) => {
+      let path = trimmed(image_path)
+      if path.is_empty() {
+        let effs : Array[Effect] = if recording { [MicCancel] } else { [] }
+        Some(({ ..w, mode: Idle, meter: Meter::empty(), }, effs))
+      } else if recording {
+        Some(
+          (
+            { ..w, mode: AnnotateTranscribing(image_path=path), },
+            [MicStop(take=w.take, quote="")],
+          ),
+        )
+      } else {
+        let body = format_annotation_body("", path)
+        let note : Note = { quote: "", body, }
+        let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
+        Some(({ ..next_w, mode: Idle, meter: Meter::empty(), }, [Save]))
+      }
+    }
+    AnnotateError(msg) => {
+      let next_seq = w.toast_seq + 1
+      let effs : Array[Effect] = if recording {
+        [MicCancel, ExpirePreview(next_seq)]
+      } else {
+        [ExpirePreview(next_seq)]
+      }
+      Some(
+        (
+          {
+            ..w,
+            toast_seq: next_seq,
+            mode: Notice(msg, notice_id=next_seq),
+            meter: Meter::empty(),
+          },
+          effs,
+        ),
+      )
+    }
+    MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
+    Cancel => {
+      let effs : Array[Effect] = if recording {
+        [AnnotateEnd, MicCancel]
+      } else {
+        [AnnotateEnd]
+      }
+      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, effs))
+    }
+    _ => None
+  }
+}
+
+///|
+fn step_annotate_transcribing(
+  w : World,
+  image_path : String,
+  event : Event,
+) -> (World, Array[Effect])? {
+  match event {
+    Final(take~, text) => {
+      guard take == w.take else { return Some((w, [])) }
+      let body = format_annotation_body(text, image_path)
+      let note : Note = { quote: "", body, }
+      let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
+      Some(({ ..next_w, mode: Idle, meter: Meter::empty(), }, [Save]))
+    }
     Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     _ => None
   }
@@ -589,6 +707,9 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
       Recording(draft, save~, latched~, down_ms~) =>
         step_recording(w, draft, save, latched, down_ms, event)
       Transcribing(draft, save~) => step_transcribing(w, draft, save, event)
+      Annotating(recording~) => step_annotating(w, recording, event)
+      AnnotateTranscribing(image_path~) =>
+        step_annotate_transcribing(w, image_path, event)
       _ => None
     }
   }

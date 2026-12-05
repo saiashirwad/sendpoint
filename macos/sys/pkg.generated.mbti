@@ -36,6 +36,12 @@ pub let key_v : Int32
 
 pub let key_z : Int32
 
+pub fn sp_annotate_begin() -> Unit
+
+pub fn sp_annotate_end() -> Unit
+
+pub fn sp_annotate_key(Bool) -> Unit
+
 pub fn sp_ax_trusted(Bool) -> Bool
 
 pub fn sp_bridge_check() -> Bool
@@ -74,6 +80,9 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
+  AnnotateDone(String)
+  AnnotateCancel
+  AnnotateError(String)
 }
 
 // Type aliases

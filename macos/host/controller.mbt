@@ -140,6 +140,9 @@ pub fn[H : Host] AppController::perform_effect(
     MicStart(take~) => self.host.mic_start(take)
     MicStop(take~, quote~) => self.host.mic_stop(take, quote)
     MicCancel => self.host.mic_cancel()
+    AnnotateBegin => self.host.annotate_begin()
+    AnnotateKeyEvent(down~) => self.host.annotate_key(down)
+    AnnotateEnd => self.host.annotate_end()
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text) => self.host.paste_text(text)
     Save => self.save_stacks()
@@ -223,6 +226,7 @@ pub fn[H : Host] AppController::on_key(
     }
     (Speak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
     (Paste, true) => self.send(@core.Paste)
+    (Annotate, down) => self.send(@core.AnnotateKey(down~))
     _ => ()
   }
 }

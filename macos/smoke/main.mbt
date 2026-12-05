@@ -10,6 +10,8 @@ struct MockHost {
   started : Array[Int32]
   stopped_quotes : Array[(Int32, String)]
   mut cancelled : Bool
+  mut annotate_started : Int32
+  mut annotate_ended : Int32
   reloaded_models : Array[String]
 }
 
@@ -23,6 +25,8 @@ fn MockHost::new() -> MockHost {
     started: [],
     stopped_quotes: [],
     cancelled: false,
+    annotate_started: 0,
+    annotate_ended: 0,
     reloaded_models: [],
   }
 }
@@ -45,6 +49,21 @@ impl @host.Host for MockHost with fn mic_stop(self, take, quote) {
 ///|
 impl @host.Host for MockHost with fn mic_cancel(self) {
   self.cancelled = true
+}
+
+///|
+impl @host.Host for MockHost with fn annotate_begin(self) {
+  self.annotate_started += 1
+}
+
+///|
+impl @host.Host for MockHost with fn annotate_key(_self, _down) {
+  ()
+}
+
+///|
+impl @host.Host for MockHost with fn annotate_end(self) {
+  self.annotate_ended += 1
 }
 
 ///|
@@ -279,6 +298,35 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "cancelled speech ignored",
   )
+
+  // 7b. Screen annotation: hotkey starts overlay + mic, cancel cleans up,
+  // finish transcribes and persists markdown image note.
+  ctrl.on_key(3, true, fn() { selection_val.val }, fn() { () }, ts_ms=3000L)
+  smoke_require(
+    mock.annotate_started == 1 &&
+    ctrl.world.mode == @core.Annotating(recording=true),
+    root,
+    "annotate hotkey starts overlay and mic",
+  )
+  ctrl.send(@core.Cancel)
+  smoke_require(
+    mock.annotate_ended == 1 && ctrl.world.mode == @core.Idle,
+    root,
+    "annotate cancel closes overlay",
+  )
+  ctrl.send(@core.AnnotateStart)
+  let take3 = ctrl.world.take
+  ctrl.send(@core.AnnotateFinish(image_path="/tmp/smoke-shot.png"))
+  ctrl.send(@core.Final(take=take3, "Check alignment"))
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes.length() == 2 &&
+    ctrl.world.stack(sid(0)).notes[1].body ==
+    "Check alignment\n\n![Annotation](/tmp/smoke-shot.png)",
+    root,
+    "annotate finish + speech persists markdown image",
+  )
+  ctrl.send(@core.DeleteNote(index=1))
+  ctrl.send(@core.Cancel)
 
   // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
   let expected_note_opt : @core.Shortcut? = Some(

@@ -294,6 +294,8 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
     Idle
     | Recording(_, ..)
     | Transcribing(_, ..)
+    | Annotating(..)
+    | AnnotateTranscribing(..)
     | VoicePreview(_, ..)
     | PasteToast(_, ..)
     | Notice(_, ..) => false
@@ -314,7 +316,7 @@ fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 4.0 * 52.0 + 3.0 + gap + footer
+    return pad + 5.0 * 52.0 + 4.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   if world.mode.panel_view() == @core.StackDrawer {
@@ -334,6 +336,7 @@ fn card_height_for_world(
     | Transcribing(d, ..)
     | VoicePreview(d, ..) =>
       (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
+    AnnotateTranscribing(..) => (0.0, 64.0)
     Drafting(d, ..) => {
       let row = if !d.quote.is_empty() {
         24.0 + gap
@@ -602,7 +605,9 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   if world.mode.panel_view() != @core.StackDrawer {
     self.drawer_options_open.val = false
   }
-  if world.mode == Idle {
+  if world.mode == Idle ||
+    world.mode is Annotating(..) ||
+    world.mode is AnnotateTranscribing(..) {
     if self.card_visible {
       self.card_win.order_out()
       self.card_visible = false
@@ -640,7 +645,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   }
 
   let animating = match world.mode {
-    Recording(_, ..) | Transcribing(_, ..) => true
+    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) => true
     _ => false
   }
   if animating && self.pulse_timer is None {

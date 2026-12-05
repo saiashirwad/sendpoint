@@ -48,6 +48,7 @@ pub(all) enum Action {
   Note
   Speak
   Paste
+  Annotate
 }
 pub fn Action::all() -> ReadOnlyArray[Self]
 pub fn Action::index(Self) -> Int32
@@ -86,6 +87,9 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String)
   MicCancel
+  AnnotateBegin
+  AnnotateKeyEvent(down~ : Bool)
+  AnnotateEnd
   ReloadVoiceModel(String)
   PasteText(String)
   Save
@@ -100,6 +104,10 @@ pub(all) enum Effect {
 pub(all) enum Event {
   Capture(selection~ : String)
   SpeakDown(selection~ : String, now_ms~ : Int64)
+  AnnotateStart
+  AnnotateKey(down~ : Bool)
+  AnnotateFinish(image_path~ : String)
+  AnnotateError(String)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
@@ -161,6 +169,8 @@ pub(all) enum Mode {
   VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
+  Annotating(recording~ : Bool)
+  AnnotateTranscribing(image_path~ : String)
   VoicePreview(Draft, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)

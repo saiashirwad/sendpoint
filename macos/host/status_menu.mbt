@@ -129,6 +129,16 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   )
   apply_shortcut(paste_item, world.config.keys[@core.Action::Paste.index()])
 
+  let annotate_item = self.tray.add_menu_item(
+    "Annotate Screen",
+    fn(_item) { (self.on_event)(@core.AnnotateStart) },
+    enabled=world.mode == Idle,
+  )
+  apply_shortcut(
+    annotate_item,
+    world.config.keys[@core.Action::Annotate.index()],
+  )
+
   if has_undo {
     ignore(
       self.tray.add_menu_item("Undo Last Paste", fn(_item) {
