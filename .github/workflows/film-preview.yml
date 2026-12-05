@@ -1,0 +1,108 @@
+name: film-preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: film-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  MOONBIT_VERSION: "0.1.20261126"
+
+jobs:
+  film:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache MoonBit and vendor
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.moon
+            vendor
+          key: film-${{ runner.os }}-${{ env.MOONBIT_VERSION }}-${{ hashFiles('dev.mbtx') }}
+
+      - name: Install MoonBit
+        run: |
+          if [ ! -x "$HOME/.moon/bin/moon" ]; then
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s "$MOONBIT_VERSION"
+          fi
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+
+      - name: Fetch vendor deps
+        run: moon run - fetch-vendor < dev.mbtx
+
+      - name: Record film
+        run: moon run dev.mbtx film
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-demo
+          path: |
+            docs/demo.svg
+            docs/demo.mp4
+
+      - name: Publish and comment
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$FORK" = "true" ]; then
+            echo "PR from a fork: read-only token, skipping publish and comment."
+            exit 0
+          fi
+          short=${SHA:0:7}
+          dir="pr-$PR/$short"
+          pub="$RUNNER_TEMP/pub"
+          rm -rf "$pub"
+          if git ls-remote --exit-code --heads origin film-previews >/dev/null 2>&1; then
+            git clone --depth 1 --branch film-previews "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$pub"
+          else
+            git init -q "$pub"
+            git -C "$pub" checkout -q --orphan film-previews
+            git -C "$pub" remote add origin "https://x-access-token:$GH_TOKEN@github.com/$REPO.git"
+          fi
+          mkdir -p "$pub/$dir"
+          cp docs/demo.svg docs/demo.mp4 "$pub/$dir/"
+          cd "$pub"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dir"
+          git commit -q -m "film preview: PR #$PR $short" || echo "nothing new to commit"
+          for i in 1 2 3; do
+            git push origin film-previews && break
+            git pull --rebase origin film-previews
+          done
+          base="https://raw.githubusercontent.com/$REPO/film-previews/$dir"
+          {
+            echo "<!-- film-preview -->"
+            echo "### Film preview"
+            echo
+            echo "![Sendpoint demo]($base/demo.svg?sanitize=true)"
+            echo
+            echo "[Download MP4](https://github.com/$REPO/raw/film-previews/$dir/demo.mp4) | commit \`$short\` | [workflow run]($RUN_URL)"
+          } > "$RUNNER_TEMP/body.md"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.body | contains("<!-- film-preview -->")) | .id' | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url
+          fi
