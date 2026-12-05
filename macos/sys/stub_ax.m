@@ -3,6 +3,7 @@
 #include "sp_bridge.h"
 
 #include <moonbit.h>
+#import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
 #include <stdlib.h>
@@ -84,6 +85,73 @@ void *mbt_sp_selection_read_tagged(void) {
   }
   objc2_gil_restore(tok);
   return objc2_cstr_to_bytes("0");
+}
+
+int32_t mbt_sp_ax_is_editable_focused(void) {
+  if (!AXIsProcessTrusted()) {
+    return 1;
+  }
+  int32_t tok = objc2_gil_release();
+  int32_t editable = 0;
+  @autoreleasepool {
+    NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    NSString *bid = front != nil ? front.bundleIdentifier : nil;
+    if (bid != nil) {
+      /* Terminal emulators and custom-rendered editors accept Cmd+V even when
+       * AXValue is not marked settable on their main canvas view. */
+      NSArray<NSString *> *alwaysEditable = @[
+        @"com.apple.Terminal",
+        @"com.googlecode.iterm2",
+        @"com.mitchellh.ghostty",
+        @"org.alacritty",
+        @"net.kovidgoyal.kitty",
+        @"com.github.wez.wezterm",
+        @"dev.warp.Warp-Stable",
+        @"com.microsoft.VSCode",
+        @"com.todesktop.230313mzl4w4u92",
+        @"dev.zed.Zed",
+      ];
+      for (NSString *prefix in alwaysEditable) {
+        if ([bid isEqualToString:prefix] || [bid hasPrefix:prefix]) {
+          editable = 1;
+          break;
+        }
+      }
+    }
+    if (!editable) {
+      AXUIElementRef sys = AXUIElementCreateSystemWide();
+      AXUIElementSetMessagingTimeout(sys, 0.1f);
+      CFTypeRef focusedRef = NULL;
+      AXError err = AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute, &focusedRef);
+      CFRelease(sys);
+      if (err == kAXErrorSuccess && focusedRef != NULL) {
+        AXUIElementRef focused = (AXUIElementRef)focusedRef;
+        AXUIElementSetMessagingTimeout(focused, 0.1f);
+        CFTypeRef roleRef = NULL;
+        if (AXUIElementCopyAttributeValue(focused, kAXRoleAttribute, &roleRef) == kAXErrorSuccess &&
+            roleRef != NULL && CFGetTypeID(roleRef) == CFStringGetTypeID()) {
+          NSString *role = (NSString *)roleRef;
+          if ([role isEqualToString:@"AXTextField"] ||
+              [role isEqualToString:@"AXTextArea"] ||
+              [role isEqualToString:@"AXComboBox"] ||
+              [role isEqualToString:@"AXSearchField"]) {
+            editable = 1;
+          }
+        }
+        if (roleRef != NULL) CFRelease(roleRef);
+        if (!editable) {
+          Boolean settable = false;
+          if ((AXUIElementIsAttributeSettable(focused, kAXValueAttribute, &settable) == kAXErrorSuccess && settable) ||
+              (AXUIElementIsAttributeSettable(focused, kAXSelectedTextAttribute, &settable) == kAXErrorSuccess && settable)) {
+            editable = 1;
+          }
+        }
+        CFRelease(focusedRef);
+      }
+    }
+  }
+  objc2_gil_restore(tok);
+  return editable;
 }
 
 int32_t mbt_sp_held_modifiers(void) {

@@ -1,14 +1,14 @@
 /* Live click-through screen annotation, keyframe capture, and contact-sheet
  * export using ScreenCaptureKit + AppKit (non-ARC).
  *
- * One-key flow (matching Hex Annotate):
+ * Clean-slate flow:
  * - Tap shortcut (⇧⌘S): starts a live click-through recording session.
- * - While recording, hold shortcut (>= 250ms): cursor draws red ink over the
- *   live screen without clicking; releasing stops drawing and captures a
- *   [marked] keyframe.
- * - While recording, tap shortcut (< 250ms) or click Done: finishes and saves.
- * - Floating HUD pill also provides Pen (click-drag draw), Freeze (freeze
- *   current frame for hover tooltips), Clear, Done, and Cancel.
+ * - Hold ⌥ + drag anywhere: draws red ink over the live screen (quasimode;
+ *   releasing ⌥ returns immediately to click-through).
+ * - Tap shortcut (⇧⌘S) again or click Done: finishes and saves.
+ * - Press Esc anywhere or click ×: cancels cleanly.
+ * - Floating HUD pill also provides Freeze (freeze frame + draw on tooltips),
+ *   Clear (when strokes exist), Done, and Cancel.
  */
 
 #include "sp_bridge.h"
@@ -26,7 +26,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define SP_DRAW_HOLD_SEC 0.25
 #define SP_INK_HOLD_SEC 0.65
 #define SP_INK_FADE_SEC 0.65
 #define SP_MAX_KEYFRAMES 16
@@ -392,8 +391,7 @@ static uint64_t s_session_seq = 0;
   size_t _strokeCap;
   sp_stroke_t _active;
   BOOL _drawing;
-  BOOL _holdDrawing;
-  BOOL _penMode;
+  BOOL _optionHeld;
   BOOL _arrowMode;
   sp_ripple_t _ripples[8];
   size_t _rippleCount;
@@ -404,9 +402,7 @@ static uint64_t s_session_seq = 0;
 - (void)clearStrokes;
 - (void)undoStroke;
 - (void)addRippleAt:(CGPoint)pt;
-- (void)beginHoldDrawAt:(CGPoint)pt;
-- (void)moveHoldDrawTo:(CGPoint)pt;
-- (BOOL)endHoldDraw;
+- (void)finishActiveStroke;
 - (void)setFrozenImage:(CGImageRef)img;
 @end
 
@@ -421,8 +417,7 @@ static uint64_t s_session_seq = 0;
     _strokeCap = 0;
     memset(&_active, 0, sizeof(_active));
     _drawing = NO;
-    _holdDrawing = NO;
-    _penMode = NO;
+    _optionHeld = NO;
     _arrowMode = NO;
     _rippleCount = 0;
   }
@@ -457,7 +452,6 @@ static uint64_t s_session_seq = 0;
   _strokeCount = 0;
   sp_stroke_free(&_active);
   _drawing = NO;
-  _holdDrawing = NO;
   [self setNeedsDisplay:YES];
 }
 
@@ -499,31 +493,12 @@ static uint64_t s_session_seq = 0;
   memset(&_active, 0, sizeof(_active));
 }
 
-- (void)beginHoldDrawAt:(CGPoint)pt {
-  sp_stroke_free(&_active);
-  _active.kind = SP_STROKE_PEN;
-  sp_stroke_push(&_active, pt);
-  _holdDrawing = YES;
-  [self setNeedsDisplay:YES];
-}
-
-- (void)moveHoldDrawTo:(CGPoint)pt {
-  if (!_holdDrawing) return;
-  if (_active.count > 0) {
-    CGPoint prev = _active.pts[_active.count - 1];
-    if (hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
-  }
-  sp_stroke_push(&_active, pt);
-  [self setNeedsDisplay:YES];
-}
-
-- (BOOL)endHoldDraw {
-  if (!_holdDrawing) return NO;
-  _holdDrawing = NO;
-  BOOL had = _active.count > 0;
+- (void)finishActiveStroke {
+  if (!_drawing) return;
+  _drawing = NO;
   [self pushActiveStroke];
   [self setNeedsDisplay:YES];
-  return had;
+  if (_onStrokeEnd != nil) _onStrokeEnd();
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -604,9 +579,9 @@ static uint64_t s_session_seq = 0;
 
   /* Subtle coral frame border indicating live recording (brighter when drawing). */
   CGContextSaveGState(ctx);
-  CGFloat borderAlpha = (_holdDrawing || _penMode || _frozen != NULL) ? 0.78 : 0.42;
+  CGFloat borderAlpha = (_optionHeld || _frozen != NULL) ? 0.78 : 0.42;
   CGContextSetRGBStrokeColor(ctx, 1.0, 0.27, 0.23, borderAlpha);
-  CGContextSetLineWidth(ctx, (_holdDrawing || _penMode || _frozen != NULL) ? 4.0 : 3.0);
+  CGContextSetLineWidth(ctx, (_optionHeld || _frozen != NULL) ? 4.0 : 3.0);
   CGContextStrokeRect(ctx, self.bounds);
   CGContextRestoreGState(ctx);
 
@@ -643,7 +618,7 @@ static uint64_t s_session_seq = 0;
     }
     _strokeCount = keep;
   }
-  if (_drawing || _holdDrawing) {
+  if (_drawing) {
     sp_draw_stroke(ctx, &_active, 1.0);
   }
 }
@@ -654,16 +629,13 @@ static uint64_t s_session_seq = 0;
 @public
   double _elapsed;
   size_t _frameCount;
-  BOOL _penOn;
+  BOOL _drawActive;
   BOOL _freezeOn;
-  BOOL _holdDrawing;
   BOOL _hasStrokes;
-  void (^_onTogglePen)(void);
   void (^_onToggleFreeze)(void);
   void (^_onClear)(void);
   void (^_onDone)(void);
   void (^_onCancel)(void);
-  CGRect _btnPen;
   CGRect _btnFreeze;
   CGRect _btnClear;
   CGRect _btnDone;
@@ -674,7 +646,6 @@ static uint64_t s_session_seq = 0;
 @implementation SPAnnotateHudView
 
 - (void)dealloc {
-  [_onTogglePen release];
   [_onToggleFreeze release];
   [_onClear release];
   [_onDone release];
@@ -753,9 +724,9 @@ static uint64_t s_session_seq = 0;
   char tbuf[16];
   sp_format_time(_elapsed, tbuf, sizeof(tbuf));
   NSString *status =
-      _holdDrawing
-          ? [NSString stringWithFormat:@"%s  Drawing", tbuf]
-          : [NSString stringWithFormat:@"%s · %zu", tbuf, _frameCount];
+      _frameCount == 1
+          ? [NSString stringWithFormat:@"%s · 1 frame", tbuf]
+          : [NSString stringWithFormat:@"%s · %zu frames", tbuf, _frameCount];
   NSDictionary *statusAttrs = @{
     NSFontAttributeName : [NSFont monospacedDigitSystemFontOfSize:12.0
                                                            weight:NSFontWeightMedium],
@@ -813,16 +784,16 @@ static uint64_t s_session_seq = 0;
                                    by + (bh - dsz.height) * 0.5)
         withAttributes:doneAttrs];
 
-  /* Freeze & Pen pills in unified Graphite token */
+  /* Freeze pill + non-modal ⌥ Draw quasimode indicator in unified Graphite token */
   NSColor *coral = [NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0];
   NSColor *amber = [NSColor colorWithSRGBRed:1.0 green:159.0 / 255.0 blue:10.0 / 255.0 alpha:1.0];
   x -= 10.0 + 58.0;
   _btnFreeze = CGRectMake(x, by, 58.0, bh);
   [self drawPillButton:_btnFreeze title:@"Freeze" active:_freezeOn accentColor:amber];
 
-  x -= 6.0 + 48.0;
-  _btnPen = CGRectMake(x, by, 48.0, bh);
-  [self drawPillButton:_btnPen title:@"Pen" active:_penOn accentColor:coral];
+  x -= 6.0 + 62.0;
+  CGRect drawHint = CGRectMake(x, by, 62.0, bh);
+  [self drawPillButton:drawHint title:@"⌥ Draw" active:_drawActive accentColor:coral];
 
   if (_hasStrokes) {
     x -= 6.0 + 46.0;
@@ -839,8 +810,6 @@ static uint64_t s_session_seq = 0;
     if (_onDone != nil) _onDone();
   } else if (CGRectContainsPoint(_btnCancel, pt)) {
     if (_onCancel != nil) _onCancel();
-  } else if (CGRectContainsPoint(_btnPen, pt)) {
-    if (_onTogglePen != nil) _onTogglePen();
   } else if (CGRectContainsPoint(_btnFreeze, pt)) {
     if (_onToggleFreeze != nil) _onToggleFreeze();
   } else if (!CGRectIsEmpty(_btnClear) && CGRectContainsPoint(_btnClear, pt)) {
@@ -866,23 +835,15 @@ static uint64_t s_session_seq = 0;
   SPAnnotateHudView *_hud;
 
   id _globalMouseMon;
-  id _globalMoveMon;
   id _globalFlagsMon;
   id _localFlagsMon;
   id _globalKeyMon;
   id _localKeyMon;
   NSTimer *_tickTimer;
   NSTimer *_sceneTimer;
-  NSTimer *_holdTimer;
 
-  BOOL _shiftDown;
-  BOOL _shiftTapInvalid;
-  CFAbsoluteTime _shiftDownTime;
-  CFAbsoluteTime _lastShiftTapTime;
-
-  BOOL _keyDown;
-  BOOL _holdDrawing;
-  CFAbsoluteTime _keyDownTime;
+  BOOL _optionHeld;
+  BOOL _armedForStop;
   BOOL _capturingFrame;
   BOOL _finishing;
   BOOL _dirtySinceLastFrame;
@@ -917,18 +878,9 @@ static uint64_t s_session_seq = 0;
     [_sceneTimer release];
     _sceneTimer = nil;
   }
-  if (_holdTimer != nil) {
-    [_holdTimer invalidate];
-    [_holdTimer release];
-    _holdTimer = nil;
-  }
   if (_globalMouseMon != nil) {
     [NSEvent removeMonitor:_globalMouseMon];
     _globalMouseMon = nil;
-  }
-  if (_globalMoveMon != nil) {
-    [NSEvent removeMonitor:_globalMoveMon];
-    _globalMoveMon = nil;
   }
   if (_globalFlagsMon != nil) {
     [NSEvent removeMonitor:_globalFlagsMon];
@@ -961,16 +913,16 @@ static uint64_t s_session_seq = 0;
 }
 
 - (void)syncInteractiveState {
-  BOOL interactive = _canvas->_penMode || (_canvas->_frozen != NULL);
+  BOOL interactive = _optionHeld || (_canvas->_frozen != NULL);
+  _canvas->_optionHeld = _optionHeld;
   [_overlayPanel setIgnoresMouseEvents:!interactive];
   if (interactive) {
     [NSApp activateIgnoringOtherApps:YES];
     [_overlayPanel makeKeyAndOrderFront:nil];
     [_overlayPanel makeFirstResponder:_canvas];
   }
-  _hud->_penOn = _canvas->_penMode;
+  _hud->_drawActive = interactive;
   _hud->_freezeOn = (_canvas->_frozen != NULL);
-  _hud->_holdDrawing = _holdDrawing;
   _hud->_hasStrokes = _canvas->_strokeCount > 0;
   [_hud setNeedsDisplay:YES];
   [_canvas setNeedsDisplay:YES];
@@ -1182,10 +1134,8 @@ static uint64_t s_session_seq = 0;
 - (void)finishAndExport {
   if (_finishing) return;
   _finishing = YES;
-  if (_holdDrawing) {
-    [_canvas endHoldDraw];
-    _holdDrawing = NO;
-    _dirtySinceLastFrame = YES;
+  if (_canvas != nil && _canvas->_drawing) {
+    [_canvas finishActiveStroke];
   }
 
   BOOL needFinal = (_frameCount == 0) || _dirtySinceLastFrame;
@@ -1302,96 +1252,26 @@ static uint64_t s_session_seq = 0;
   if (_finishing || _canvas == nil) return;
   NSEventModifierFlags mods =
       [ev modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
-  BOOL shiftHeld = (mods & NSEventModifierFlagShift) != 0;
+  BOOL optHeld = (mods & NSEventModifierFlagOption) != 0;
   BOOL otherHeld = (mods & (NSEventModifierFlagCommand |
-                            NSEventModifierFlagOption |
                             NSEventModifierFlagControl)) != 0;
-  CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-
-  if (otherHeld) {
-    _shiftTapInvalid = YES;
-    _lastShiftTapTime = 0.0;
-    if (!shiftHeld) _shiftDown = NO;
-    return;
+  BOOL nextOpt = optHeld && !otherHeld;
+  if (nextOpt == _optionHeld) return;
+  _optionHeld = nextOpt;
+  if (!_optionHeld && _canvas->_drawing) {
+    [_canvas finishActiveStroke];
   }
-
-  if (shiftHeld && !_shiftDown) {
-    _shiftDown = YES;
-    _shiftDownTime = now;
-    _shiftTapInvalid = NO;
-  } else if (!shiftHeld && _shiftDown) {
-    _shiftDown = NO;
-    if (!_shiftTapInvalid && (now - _shiftDownTime) < 0.28) {
-      if (_lastShiftTapTime > 0.0 && (now - _lastShiftTapTime) < 0.38) {
-        _lastShiftTapTime = 0.0;
-        _canvas->_penMode = !_canvas->_penMode;
-        [self syncInteractiveState];
-      } else {
-        _lastShiftTapTime = now;
-      }
-    } else {
-      _lastShiftTapTime = 0.0;
-    }
-  }
-}
-
-- (void)invalidateShiftTap {
-  _shiftTapInvalid = YES;
-  _lastShiftTapTime = 0.0;
+  [self syncInteractiveState];
 }
 
 - (void)handleShortcutKeyDown:(BOOL)down {
   if (_finishing) return;
-  if (down) {
-    if (_keyDown) return; /* Ignore key repeat */
-    _keyDown = YES;
-    _keyDownTime = CFAbsoluteTimeGetCurrent();
-    if (_holdTimer != nil) {
-      [_holdTimer invalidate];
-      [_holdTimer release];
-      _holdTimer = nil;
-    }
-    __block SPAnnotateSession *sess = self;
-    uint64_t seq = _seq;
-    _holdTimer = [[NSTimer
-        scheduledTimerWithTimeInterval:SP_DRAW_HOLD_SEC
-                               repeats:NO
-                                 block:^(NSTimer *t) {
-      (void)t;
-      if (seq != s_session_seq || !sess->_keyDown || sess->_finishing) return;
-      sess->_holdDrawing = YES;
-      NSPoint m = [NSEvent mouseLocation];
-      CGPoint local = CGPointMake(m.x - sess->_screenFrame.origin.x,
-                                  m.y - sess->_screenFrame.origin.y);
-      [sess->_canvas beginHoldDrawAt:local];
-      [sess syncInteractiveState];
-    }] retain];
-  } else {
-    if (!_keyDown) return; /* Ignore release of opening shortcut press */
-    _keyDown = NO;
-    if (_holdTimer != nil) {
-      [_holdTimer invalidate];
-      [_holdTimer release];
-      _holdTimer = nil;
-    }
-    double held = CFAbsoluteTimeGetCurrent() - _keyDownTime;
-    if (_holdDrawing || held >= SP_DRAW_HOLD_SEC) {
-      BOOL drew = [_canvas endHoldDraw];
-      _holdDrawing = NO;
-      [self syncInteractiveState];
-      if (drew) {
-        _dirtySinceLastFrame = YES;
-        [self captureKeyframeWithLabel:"marked"
-                              hasClick:NO
-                               clickPt:CGPointZero
-                        onlyIfSceneChg:NO
-                                 force:YES
-                            completion:nil];
-      }
-    } else {
-      /* Short tap while recording -> finish & save! */
-      [self finishAndExport];
-    }
+  if (!down) {
+    _armedForStop = YES;
+    return;
+  }
+  if (_armedForStop || (CFAbsoluteTimeGetCurrent() - _startTime) >= 0.20) {
+    [self finishAndExport];
   }
 }
 
@@ -1474,9 +1354,12 @@ void mbt_sp_annotate_begin(void) {
                              completion:nil];
       } copy];
       canvas->_onExitInteractive = [^{
-        bSess->_canvas->_penMode = NO;
-        [bSess->_canvas setFrozenImage:NULL];
-        [bSess syncInteractiveState];
+        if (bSess->_canvas->_frozen != NULL) {
+          [bSess->_canvas setFrozenImage:NULL];
+          [bSess syncInteractiveState];
+        } else {
+          [bSess cancelSession];
+        }
       } copy];
       canvas->_onDone = [^{ [bSess finishAndExport]; } copy];
       [overlay setContentView:canvas];
@@ -1488,7 +1371,7 @@ void mbt_sp_annotate_begin(void) {
       [overlay orderFrontRegardless];
 
       /* 2. Floating non-activating HUD pill at bottom-center */
-      CGFloat hudW = 430.0;
+      CGFloat hudW = 470.0;
       CGFloat hudH = 38.0;
       NSRect vf = screen.visibleFrame;
       NSRect hudFrame = NSMakeRect(vf.origin.x + (vf.size.width - hudW) * 0.5,
@@ -1513,10 +1396,6 @@ void mbt_sp_annotate_begin(void) {
 
       SPAnnotateHudView *hud = [[SPAnnotateHudView alloc]
           initWithFrame:NSMakeRect(0, 0, hudW, hudH)];
-      hud->_onTogglePen = [^{
-        bSess->_canvas->_penMode = !bSess->_canvas->_penMode;
-        [bSess syncInteractiveState];
-      } copy];
       hud->_onToggleFreeze = [^{
         if (bSess->_canvas->_frozen != NULL) {
           [bSess->_canvas setFrozenImage:NULL];
@@ -1574,19 +1453,7 @@ void mbt_sp_annotate_begin(void) {
             });
       }];
 
-      sess->_globalMoveMon = [NSEvent
-          addGlobalMonitorForEventsMatchingMask:(NSEventMaskMouseMoved |
-                                                 NSEventMaskLeftMouseDragged)
-                                        handler:^(NSEvent *ev) {
-        (void)ev;
-        if (seq != s_session_seq || !bSess->_holdDrawing) return;
-        NSPoint m = [NSEvent mouseLocation];
-        CGPoint local = CGPointMake(m.x - bSess->_screenFrame.origin.x,
-                                    m.y - bSess->_screenFrame.origin.y);
-        [bSess->_canvas moveHoldDrawTo:local];
-      }];
-
-      /* Double-tap Shift toggles Pen on/off (works in both click-through and Pen modes). */
+      /* Hold ⌥ + drag quasimode for drawing; Esc cancels even during click-through. */
       sess->_globalFlagsMon = [NSEvent
           addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
                                         handler:^(NSEvent *ev) {
@@ -1602,14 +1469,23 @@ void mbt_sp_annotate_begin(void) {
       sess->_globalKeyMon = [NSEvent
           addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown
                                         handler:^(NSEvent *ev) {
-        (void)ev;
-        if (seq != s_session_seq) return;
-        [bSess invalidateShiftTap];
+        if (seq != s_session_seq || bSess->_finishing) return;
+        if ([ev keyCode] == 53) {
+          [bSess cancelSession];
+        }
       }];
       sess->_localKeyMon = [NSEvent
           addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
                                        handler:^NSEvent *(NSEvent *ev) {
-        if (seq == s_session_seq) [bSess invalidateShiftTap];
+        if (seq == s_session_seq && !bSess->_finishing && [ev keyCode] == 53) {
+          if (bSess->_canvas != nil && bSess->_canvas->_frozen != NULL) {
+            [bSess->_canvas setFrozenImage:NULL];
+            [bSess syncInteractiveState];
+          } else {
+            [bSess cancelSession];
+          }
+          return nil;
+        }
         return ev;
       }];
 

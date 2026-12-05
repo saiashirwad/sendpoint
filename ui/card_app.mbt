@@ -7,9 +7,8 @@
 pub fn card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   match m.world.mode {
     Notice(text, ..) => notice_view(text)
-    PasteToast(archive, ..) => paste_toast_view(m.world, archive)
-    Drafting(_, view=Settings) => settings_view(m)
-    Drafting(_, view=StackDrawer) => drawer_view(m)
+    PasteToast(archive, ..) => paste_toast_view(archive)
+    Drafting(_, view=Settings, ..) => settings_view(m)
     _ => capture_view(m)
   }
 }
@@ -28,7 +27,6 @@ pub fn card_app(
         loudness: @UiNative.AnimValue::new(0.0),
         pulse: @UiNative.AnimValue::new(1.0),
         recording_action: None,
-        drawer_options_open: false,
       }
       ctx.set(model)
     },

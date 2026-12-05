@@ -1,5 +1,5 @@
 ///|
-/// Sendpoint configuration: 5 global shortcuts, 4 stack names, and voice model.
+/// Sendpoint configuration: 5 global shortcuts and voice model.
 
 ///|
 pub let stack_count : Int32 = 4
@@ -79,7 +79,6 @@ pub(all) struct Shortcut {
 #derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
-  names : FixedArray[String]
   voice_model : String
   lines : Int32
   font_size : Double
@@ -95,26 +94,24 @@ pub fn Config::default() -> Config {
       Some({ code: 14, mods: Mods::cmd(), }), // speak     ⌘E
       Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste     ⌃⌘V
       Some({ code: 1, mods: Mods::shift() | Mods::cmd(), }), // annotate  ⇧⌘S
-      Some({ code: 51, mods: Mods::ctrl() | Mods::cmd(), }), // clear     ⌃⌘⌫
-    ]),
-    names: FixedArray::from_array([
-      "Reading notes", "Ideas", "Questions", "Scratch",
+      None, // clear     unbound by default
     ]),
     voice_model: "parakeet-unified-en-0.6b-int8",
     lines: 3,
     font_size: 15.0,
     opacity: 1.0,
-    width: 460.0,
+    width: 480.0,
   }
 }
 
 ///|
-pub fn Config::with_name(self : Config, index : Int32, name : String) -> Config {
-  let names = self.names.copy()
-  if index >= 0 && index < names.length() {
-    names[index] = name
+pub fn Config::with_voice_model(self : Config, voice_model : String) -> Config {
+  let m = trimmed(voice_model)
+  if m.is_empty() {
+    self
+  } else {
+    { ..self, voice_model: m, }
   }
-  { ..self, names, }
 }
 
 ///|
@@ -242,10 +239,6 @@ pub fn format_config(cfg : Config) -> String {
   }
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
-  buf.write_string("\n[stacks]\n")
-  for i in 0..<cfg.names.length() {
-    buf.write_string("\{i + 1} = \"\{escape_toml_string(cfg.names[i])}\"\n")
-  }
   buf.to_string()
 }
 
@@ -286,7 +279,6 @@ fn strip_inline_comment(line : StringView) -> String {
 pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let def = Config::default()
   let keys = def.keys.copy()
-  let names = def.names.copy()
   let mut voice_model = def.voice_model
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
@@ -350,23 +342,9 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
           voice_model = m
         }
       }
-      ("stacks", "1") | ("stacks", "2") | ("stacks", "3") | ("stacks", "4") => {
-        let idx = match k {
-          "1" => 0
-          "2" => 1
-          "3" => 2
-          _ => 3
-        }
-        let cleaned = trimmed(val)
-        if cleaned.is_empty() {
-          warnings.push({
-            line: line_no,
-            message: "empty stack name for '\{k}'",
-          })
-        } else {
-          names[idx] = cleaned
-        }
-      }
+      // Silently ignore legacy [stacks] names from older config.toml files.
+      ("stacks", "1") | ("stacks", "2") | ("stacks", "3") | ("stacks", "4") =>
+        ()
       _ =>
         warnings.push({
           line: line_no,
@@ -389,7 +367,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
   }
 
-  ({ ..def, keys, names, voice_model, }, warnings)
+  ({ ..def, keys, voice_model, }, warnings)
 }
 
 ///|

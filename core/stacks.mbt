@@ -42,27 +42,64 @@ pub fn StackId::all() -> ReadOnlyArray[StackId] {
 
 ///|
 #derive(Eq, Debug)
+pub(all) struct Frame {
+  path : String
+  elapsed : String
+  label : String
+}
+
+///|
+pub fn Frame::new(
+  path~ : String,
+  elapsed~ : String = "",
+  label~ : String = "",
+) -> Frame {
+  { path, elapsed, label, }
+}
+
+///|
+#derive(Eq, Debug)
 pub(all) struct Note {
   quote : String
   body : String
+  frames : Array[Frame]
+  contact_sheet : String
+}
+
+///|
+pub fn Note::new(
+  quote~ : String = "",
+  body~ : String = "",
+  frames~ : Array[Frame] = [],
+  contact_sheet~ : String = "",
+) -> Note {
+  { quote, body, frames, contact_sheet, }
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) struct Stack {
   name : String
-  prompt : String
   notes : Array[Note]
 }
 
 ///|
-pub fn Stack::empty(name : String) -> Stack {
-  { name, prompt: "", notes: [], }
+pub fn default_stack_name(index : Int32) -> String {
+  if index <= 0 {
+    "Queue"
+  } else {
+    "Queue \{index + 1}"
+  }
 }
 
 ///|
-pub fn Stack::default_all(names : FixedArray[String]) -> FixedArray[Stack] {
-  FixedArray::makei(stack_count, fn(i) { Stack::empty(names[i]) })
+pub fn Stack::empty(name : String) -> Stack {
+  { name, notes: [], }
+}
+
+///|
+pub fn Stack::default_all() -> FixedArray[Stack] {
+  FixedArray::makei(stack_count, fn(i) { Stack::empty(default_stack_name(i)) })
 }
 
 ///|
@@ -83,9 +120,4 @@ pub fn Stack::pop_note(self : Stack) -> (Stack, Note?) {
   let notes = self.notes.copy()
   let popped = notes.pop()
   ({ ..self, notes, }, popped)
-}
-
-///|
-pub fn Stack::trimmed_prompt(self : Stack) -> String {
-  trimmed(self.prompt)
 }

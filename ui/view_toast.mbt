@@ -15,16 +15,15 @@ fn notice_view(text : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 
 ///|
 fn paste_toast_view(
-  world : @core.World,
   archive : @core.PasteArchive,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let stack_label = world.stack(archive.stack).name
   let n = archive.notes.length()
   let plural = if n == 1 { "" } else { "s" }
+  let verb = if archive.cleared { "Cleared" } else { "Pasted" }
   card_root(true, [
     @UiNative.hstack(spacing=16.0, align=Center, testid="paste-toast-banner", [
       ink_text(
-        "Pasted \{n} note\{plural} from \{stack_label}",
+        "\{verb} \{n} note\{plural}",
         15.0,
         ink_primary,
         weight=Medium,
@@ -32,7 +31,7 @@ fn paste_toast_view(
         flex_shrink=1.0,
         testid="paste-toast-text",
       ),
-      action_pill("Undo", Some(UndoPaste), "undo-paste-btn"),
+      hint("⌘Z", "Undo", Some(UndoPaste), "undo-paste-btn"),
     ]),
   ])
 }

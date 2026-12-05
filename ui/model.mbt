@@ -9,7 +9,6 @@ pub(all) struct CardModel {
   loudness : @UiNative.AnimValue
   pulse : @UiNative.AnimValue
   recording_action : @core.Action?
-  drawer_options_open : Bool
 }
 
 ///|
@@ -26,15 +25,16 @@ pub(all) enum CardMsg {
   ReattachExcerpt
   ToggleVoice
   ToggleDrawer
-  ToggleDrawerOptions
   ToggleSettings
   RequestPaste
-  RenameStack(String)
-  SetStackPrompt(String)
+  RequestClear
   EditNote(Int32, String)
+  DetachNoteExcerpt(Int32)
+  DeleteNoteFrame(Int32, Int32)
   DeleteNote(Int32)
   OpenAttachment(String)
   EditVoicePreview
+  DiscardVoicePreview
   RetryVoice
   EditVoiceSetup
   OpenMicSettings
@@ -49,9 +49,9 @@ pub(all) enum CardMsg {
 #derive(Eq, Debug)
 pub(all) enum Out {
   Core(@core.Event)
+  RequestPaste
   ToggleVoice
   OpenMicSettings
   OpenFile(String)
   RecordingShortcut(@core.Action?)
-  DrawerOptionsChanged(Bool)
 }

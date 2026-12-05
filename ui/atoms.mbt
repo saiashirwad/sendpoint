@@ -247,7 +247,8 @@ fn queue_pill(
     ),
   ]
   if interactive {
-    parts.push(ink_text("▾", 10.5, ink_tertiary, weight=Medium))
+    let caret = if world.mode.is_queue_open() { "▴" } else { "▾" }
+    parts.push(ink_text(caret, 10.5, ink_tertiary, weight=Medium))
   }
   let content = @UiNative.hstack(
     height=22.0,

@@ -29,9 +29,8 @@ fn pos_mod(x : Int32, m : Int32) -> Int32 {
 
 ///|
 test "prop: config format and parse round-trip" {
-  @quickcheck.check(fn(input : (String, String, Int32, Int32)) -> Bool {
-    let (raw_name, raw_model, k_idx_raw, mod_bits_raw) = input
-    let name = safe_text(raw_name)
+  @quickcheck.check(fn(input : (String, Int32, Int32)) -> Bool {
+    let (raw_model, k_idx_raw, mod_bits_raw) = input
     let model = safe_text(raw_model)
     let all_keys = @core.Key::all()
     let k_idx = pos_mod(k_idx_raw, all_keys.length())
@@ -43,13 +42,12 @@ test "prop: config format and parse round-trip" {
     }
     let sc : @core.Shortcut = { code: all_keys[k_idx].code, mods, }
     let cfg = @core.Config::default()
-      .with_name(0, name)
       .with_key(0, Some(sc))
       .with_key(1, None)
       .with_key(2, None)
       .with_key(3, None)
       .with_key(4, None)
-    let cfg = { ..cfg, voice_model: model, }
+      .with_voice_model(model)
     let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
     parsed == cfg && warnings.is_empty()
   })
@@ -71,27 +69,25 @@ fn tricky_line(seed : Int32, s : String) -> String {
 ///|
 test "prop: markdown stack_document lossless round-trip" {
   @quickcheck.check(fn(
-    input : (String, Array[(Int32, String, Int32, String)]),
+    raw_notes : Array[(Int32, String, Int32, String)],
   ) -> Bool {
-    let (raw_prompt, raw_notes) = input
-    let prompt = tricky_line(raw_prompt.length(), raw_prompt)
     let notes : Array[@core.Note] = []
     for item in raw_notes {
       let (q_tag, q_raw, b_tag, b_raw) = item
       let q = if pos_mod(q_tag, 3) == 0 { "" } else { safe_text(q_raw) }
       let b = tricky_line(b_tag, b_raw)
-      notes.push({ quote: q, body: b, })
+      notes.push(@core.Note::new(quote=q, body=b))
     }
-    let doc = @core.stack_document(name="Stack", notes~, prompt~)
-    let (parsed_prompt, parsed_notes) = @core.parse_stack_document_full(doc)
-    parsed_prompt == prompt && parsed_notes == notes
+    let doc = @core.stack_document(name="Queue", notes~)
+    let parsed_notes = @core.parse_stack_document(doc)
+    parsed_notes == notes
   })
 }
 
 ///|
 fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
   let id = @core.StackId::all()[pos_mod(n, @core.stack_count)]
-  match pos_mod(tag, 25) {
+  match pos_mod(tag, 26) {
     0 => @core.Capture(selection=text)
     1 => @core.SpeakDown(selection=text, now_ms=n.to_int64())
     2 => @core.Quoted(text)
@@ -109,13 +105,18 @@ fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
     14 => @core.CloseOverlay
     15 => @core.EditNote(index=pos_mod(n, 5) - 1, body=text)
     16 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
-    17 => @core.RenameStack(text)
-    18 => @core.SetStackPrompt(text)
-    19 => @core.Paste
+    17 => @core.DetachNoteExcerpt(index=pos_mod(n, 5) - 1)
+    18 =>
+      @core.DeleteNoteFrame(
+        note_index=pos_mod(n, 5) - 1,
+        frame_index=pos_mod(n, 3) - 1,
+      )
+    19 => @core.Paste(target_editable=n % 2 == 0)
     20 => @core.UndoPaste
     21 => @core.Clear
     22 => @core.EditVoicePreview
-    23 => @core.MeterTick(0.5)
+    23 => @core.DiscardVoicePreview
+    24 => @core.MeterTick(0.5)
     _ =>
       @core.VoiceChanged(if n % 2 == 0 { @core.Ready } else { @core.Preparing })
   }

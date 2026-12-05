@@ -38,8 +38,8 @@ pub fn load_world_from_disk(
     let path = stack_path(data_dir, id)
     if read_text_file(path) is Some(text) {
       stack_files[id.index()] = text
-      let (prompt, notes) = @core.parse_stack_document_full(text)
-      world = world.with_stack(id, fn(s) { { ..s, prompt, notes, } })
+      let notes = @core.parse_stack_document(text)
+      world = world.with_stack(id, fn(s) { { ..s, notes, } })
     }
   }
   (world, stack_files)
@@ -58,9 +58,16 @@ pub fn[H] AppController::new(
 ///|
 pub fn[H : Host] AppController::load_config_once(
   self : AppController[H],
+  default_voice_model~ : String = "",
 ) -> Bool {
   match read_text_file(self.config_path) {
     None => {
+      if !default_voice_model.is_empty() {
+        let cfg = self.world.config.with_voice_model(default_voice_model)
+        if cfg != self.world.config {
+          self.send(@core.Configure(cfg))
+        }
+      }
       write_text_atomic(
         self.config_path,
         @core.format_config(self.world.config),
@@ -97,31 +104,13 @@ pub fn[H] AppController::save_stacks(self : AppController[H]) -> Unit {
     let idx = id.index()
     let stack = self.world.stack(id)
     let path = self.stack_path_in(id)
-    let doc = @core.stack_document(
-      name=stack.name,
-      notes=stack.notes,
-      prompt=stack.prompt,
-    )
+    let doc = @core.stack_document(name=stack.name, notes=stack.notes)
     if doc != self.stack_files[idx] {
       try write_text_atomic(path, doc) catch {
         err => @sys.sp_eprintln("stack save failed (\{path}): \{err}")
       } noraise {
         _ => self.stack_files[idx] = doc
       }
-    }
-  }
-}
-
-///|
-pub fn[H : Host] AppController::poll_stacks(self : AppController[H]) -> Unit {
-  for id in @core.StackId::all() {
-    let idx = id.index()
-    let path = self.stack_path_in(id)
-    if read_text_file(path) is Some(disk) && disk != self.stack_files[idx] {
-      self.stack_files[idx] = disk
-      let (prompt, notes) = @core.parse_stack_document_full(disk)
-      self.send(@core.EditedPrompt(stack=id, prompt))
-      self.send(@core.Edited(stack=id, notes))
     }
   }
 }
@@ -145,12 +134,9 @@ pub fn[H : Host] AppController::perform_effect(
     AnnotateEnd => self.host.annotate_end()
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text) => self.host.paste_text(text)
+    CopyText(text) => self.host.copy_text(text)
     Save => self.save_stacks()
     SaveConfig => self.save_config()
-    OpenStack(id) => {
-      self.save_stacks()
-      self.host.open_file(self.stack_path_in(id))
-    }
     BindKeys => {
       self.host.bind_keys(self.world.config.keys)
       self.render()
@@ -186,6 +172,8 @@ pub fn[H : Host] AppController::handle_ui_out(
 ) -> Unit {
   match out {
     Core(ev) => self.send(ev)
+    RequestPaste =>
+      self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
     ToggleVoice =>
       match self.world.mode {
         Recording(_, ..) => self.send(@core.SpeakStopNow)
@@ -193,7 +181,7 @@ pub fn[H : Host] AppController::handle_ui_out(
       }
     OpenMicSettings => open_microphone_settings()
     OpenFile(path) => self.host.open_file(path)
-    RecordingShortcut(_) | DrawerOptionsChanged(_) => ()
+    RecordingShortcut(_) => ()
   }
 }
 
@@ -226,7 +214,8 @@ pub fn[H : Host] AppController::on_key(
       self.send(@core.SpeakDown(selection=sel.unwrap_or(""), now_ms=ts_ms))
     }
     (Speak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
-    (Paste, true) => self.send(@core.Paste)
+    (Paste, true) =>
+      self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
     (Annotate, down) => self.send(@core.AnnotateKey(down~))
     (Clear, true) => self.send(@core.Clear)
     _ => ()

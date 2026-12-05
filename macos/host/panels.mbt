@@ -253,11 +253,11 @@ pub struct Panels {
   priv editors : Map[Int32, NoteEditor]
   priv thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])]
   priv current_mode : Ref[@core.Mode]
-  priv drawer_options_open : Ref[Bool]
   priv last_world : Ref[@core.World]
   priv emit : (@ui.Out) -> Unit
   priv on_meter_tick : (Double) -> Unit
   priv mut panel_key_monitor : @Foundation.NSObject?
+  priv mut global_undo_monitor : @Foundation.NSObject?
   priv mut applied_opacity : Double
   priv mut card_w : Double
   priv mut card_h : Double
@@ -281,8 +281,9 @@ fn panel_corner_radius(height : Double) -> Double {
 ///|
 fn card_width_for_world(world : @core.World) -> Double {
   match world.mode {
-    Notice(_, ..) => 172.0
-    Drafting(_, view=StackDrawer) => 560.0
+    Notice(text, ..) =>
+      (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
+    Drafting(_, queue_open=true, view=Capture) => 540.0
     _ => world.config.width
   }
 }
@@ -305,10 +306,7 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
 }
 
 ///|
-fn card_height_for_world(
-  world : @core.World,
-  drawer_options_open : Bool,
-) -> Double {
+fn card_height_for_world(world : @core.World) -> Double {
   match world.mode {
     Notice(_, ..) => return 36.0
     PasteToast(_, ..) => return 50.0
@@ -321,25 +319,16 @@ fn card_height_for_world(
     return pad + 6.0 * 52.0 + 5.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
-  if world.mode.panel_view() == @core.StackDrawer {
-    let stack = world.active_stack()
-    let mut drawer_h = 22.0 + 12.0 + @ui.drawer_notes_height(stack.notes)
-    if drawer_options_open {
-      drawer_h += 22.0 + 12.0
-    }
-    if drawer_options_open || !stack.prompt.is_empty() {
-      drawer_h += 52.0 + 12.0
-    }
-    return pad + drawer_h + gap + footer
-  }
   let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..)
-    | Recording(d, ..)
-    | Transcribing(d, ..)
-    | VoicePreview(d, ..) =>
+    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
       (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
+    VoicePreview(note, ..) => {
+      let q_h = if note.quote.is_empty() { 0.0 } else { 24.0 + gap }
+      let f_h = if note.frames.is_empty() { 0.0 } else { 52.0 }
+      (q_h, 64.0 + f_h)
+    }
     AnnotateTranscribing(..) => (0.0, 64.0)
-    Drafting(d, ..) => {
+    Drafting(d, queue_open~, ..) => {
       let row = if !d.quote.is_empty() {
         24.0 + gap
       } else if !d.detached_quote.is_empty() {
@@ -347,7 +336,12 @@ fn card_height_for_world(
       } else {
         0.0
       }
-      (row, (world.config.lines.to_double() * line_h).max(64.0))
+      let q_sec = if queue_open {
+        @ui.queue_section_height(world) + gap
+      } else {
+        0.0
+      }
+      (row + q_sec, (world.config.lines.to_double() * line_h).max(64.0))
     }
     _ => (0.0, (world.config.lines.to_double() * line_h).max(64.0))
   }
@@ -362,14 +356,14 @@ fn unbezel_field(cs : @UiAppKit.AppKitSurface, testid : String) -> Bool {
   tf.set_bezeled(false)
   tf.set_bordered(false)
   tf.set_draws_background(false)
+  tf.set_maximum_number_of_lines(0L)
+  tf.as_nscontrol().set_uses_single_line_mode(false)
   v.set_focus_ring_type(@AppKit.NSFocusRingType::none())
   true
 }
 
 ///|
 fn unbezel_drawer_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
-  ignore(unbezel_field(cs, "stack-title-input"))
-  ignore(unbezel_field(cs, "stack-prompt-input"))
   let mut i : Int32 = 0
   while unbezel_field(cs, "stack-note-body-\{i}") {
     i += 1
@@ -424,7 +418,6 @@ pub fn Panels::new(
   )
   let last_focus_seq : Ref[Double] = { val: 0.0, }
   let current_mode : Ref[@core.Mode] = { val: @core.Idle, }
-  let drawer_options_open : Ref[Bool] = { val: false, }
   let last_world : Ref[@core.World] = { val: @core.World::default(), }
   let recording_action : Ref[@core.Action?] = { val: None, }
 
@@ -540,20 +533,6 @@ pub fn Panels::new(
     @ui.card_app(emit=fn(out) {
       match out {
         RecordingShortcut(act) => recording_action.val = act
-        DrawerOptionsChanged(open) => {
-          drawer_options_open.val = open
-          let w = last_world.val
-          if w.mode.panel_view() == @core.StackDrawer {
-            let target_w = card_width_for_world(w)
-            let target_h = card_height_for_world(w, open)
-            resize_panel_bottom_anchored(
-              card_win,
-              target_w,
-              target_h,
-              w.config.opacity,
-            )
-          }
-        }
         other => emit(other)
       }
     }),
@@ -608,7 +587,7 @@ pub fn Panels::new(
         return None
       }
 
-      // 3. Return/Esc during VoiceSetup
+      // 3. Return/Esc during VoiceSetup; ⌘Z during PasteToast
       match current_mode.val {
         VoiceSetup(_, ..) =>
           if code == @sys.key_return && flags.is_empty() {
@@ -618,12 +597,36 @@ pub fn Panels::new(
             emit(@ui.Core(@core.Cancel))
             return None
           }
+        PasteToast(_, ..) =>
+          if code == @sys.key_z && flags == cmd {
+            emit(@ui.Core(@core.UndoPaste))
+            return None
+          }
         _ => ()
       }
 
       Some(ev)
     },
   )
+
+  let global_undo_monitor = if offscreen {
+    None
+  } else {
+    @AppKit.NSEvent::add_global_monitor_for_events_matching_mask(
+      @AppKit.NSEventMask::key_down(),
+      handler=fn(ev) {
+        if current_mode.val is PasteToast(_, ..) {
+          let code : Int32 = ev.key_code().to_int()
+          let flags = ev.modifier_flags() &
+            @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+          if code == @sys.key_z &&
+            flags == @AppKit.NSEventModifierFlags::command() {
+            emit(@ui.Core(@core.UndoPaste))
+          }
+        }
+      },
+    )
+  }
 
   let subs : Array[@Objc2Runtime.Subscription] = []
   subs.push(
@@ -653,13 +656,13 @@ pub fn Panels::new(
     editors,
     thumbs,
     current_mode,
-    drawer_options_open,
     last_world,
     emit,
     on_meter_tick,
     panel_key_monitor,
+    global_undo_monitor,
     applied_opacity: -1.0,
-    card_w: 460.0,
+    card_w: 480.0,
     card_h: 148.0,
     card_visible: false,
     offscreen,
@@ -683,12 +686,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   ignore(self.emit)
   self.current_mode.val = world.mode
   self.last_world.val = world
-  if world.mode.panel_view() != @core.StackDrawer {
-    self.drawer_options_open.val = false
-  }
-  if world.mode == Idle ||
-    world.mode is Annotating(..) ||
-    world.mode is AnnotateTranscribing(..) {
+  if world.mode == Idle || world.mode is Annotating(..) {
     if self.card_visible {
       self.card_win.order_out()
       self.card_visible = false
@@ -697,7 +695,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     return
   }
   let target_w = card_width_for_world(world)
-  let target_h = card_height_for_world(world, self.drawer_options_open.val)
+  let target_h = card_height_for_world(world)
   let target_opacity = world.config.opacity
   let geom_changed = target_w != self.card_w ||
     target_h != self.card_h ||
@@ -809,6 +807,10 @@ pub fn Panels::close(self : Panels) -> Unit {
   if self.panel_key_monitor is Some(mon) {
     @AppKit.NSEvent::remove_monitor(mon)
     self.panel_key_monitor = None
+  }
+  if self.global_undo_monitor is Some(mon) {
+    @AppKit.NSEvent::remove_monitor(mon)
+    self.global_undo_monitor = None
   }
   for _, ed in self.editors {
     ed.destroy()

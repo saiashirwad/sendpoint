@@ -419,7 +419,6 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
       loudness: @UiNative.AnimValue::new(0.0),
       pulse: m.pulse,
       recording_action: None,
-      drawer_options_open: false,
     }
     let card_node = @ui.card_view(card_m).map(fn(_msg) { StageMsg::Card })
     let radius = match m.world.mode {
@@ -928,7 +927,10 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     }
     shoot("Focus reply box", world, 0, 0, "", "", 0.6)
 
-    let (w_pasted, effects) = @core.step(world, @core.Paste)
+    let (w_pasted, effects) = @core.step(
+      world,
+      @core.Paste(target_editable=true),
+    )
     let mut exported = ""
     for eff in effects {
       if eff is @core.PasteText(md) {

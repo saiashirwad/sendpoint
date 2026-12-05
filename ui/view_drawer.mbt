@@ -1,80 +1,54 @@
 ///|
-/// Inline Stack Drawer view (rename stack, edit prompt, manage notes).
+/// Inline collapsible Queue section rendered above the live composer.
 
 ///|
-/// Extract `(spoken_text, attachment_suffix, open_path, thumb_paths)` from a note body.
-fn parse_note_attachment(
-  body : String,
-) -> (String, String, String, Array[String]) {
-  let cs_marker = "Contact sheet:"
-  if body[:].find(cs_marker) is Some(idx) {
-    let spoken = body[:].clamped_view(start=0, end=idx).trim().to_owned()
-    let suffix = body[:].clamped_view(start=idx).trim().to_owned()
-    let lines : Array[StringView] = suffix[:].split("\n").collect()
-    let cs_path = if lines.length() > 0 {
-      lines[0].clamped_view(start=cs_marker.length()).trim().to_owned()
-    } else {
-      ""
+fn note_body_height(body : String) -> Double {
+  let mut lines : Int32 = 1
+  for ch in body {
+    if ch == '\n' {
+      lines += 1
     }
-    let thumbs : Array[String] = []
-    let dash_sep = " — "
-    for i in 1..<lines.length() {
-      let ln = lines[i].trim()
-      if ln.has_prefix("- #") {
-        if ln.find(dash_sep) is Some(d_idx) {
-          let fpath = ln
-            .clamped_view(start=d_idx + dash_sep.length())
-            .trim()
-            .to_owned()
-          if !fpath.is_empty() {
-            thumbs.push(fpath)
-          }
-        }
-      }
-    }
-    if thumbs.is_empty() && !cs_path.is_empty() {
-      thumbs.push(cs_path)
-    }
-    return (spoken, suffix, cs_path, thumbs)
   }
-  let img_marker = "![Annotation]("
-  if body[:].find(img_marker) is Some(idx) {
-    let spoken = body[:].clamped_view(start=0, end=idx).trim().to_owned()
-    let suffix = body[:].clamped_view(start=idx).trim().to_owned()
-    let after = suffix[:].clamped_view(start=img_marker.length())
-    let path = match after.find(")") {
-      Some(end_idx) =>
-        after.clamped_view(start=0, end=end_idx).trim().to_owned()
-      None => ""
-    }
-    let thumbs = if path.is_empty() { [] } else { [path] }
-    return (spoken, suffix, path, thumbs)
-  }
-  (body, "", "", [])
+  let extra_wrap = body.length() / 56
+  let total_lines = (lines + extra_wrap).max(1).min(4)
+  total_lines.to_double() * 20.0
 }
 
 ///|
-/// Height of the drawer's scrolling notes list; shared with panel sizing.
+/// Height of the queue's scrolling notes list; shared with panel sizing.
 pub fn drawer_notes_height(notes : Array[@core.Note]) -> Double {
   guard !notes.is_empty() else { return 40.0 }
   let mut h = 0.0
   for n in notes {
-    let (_, _, _, thumbs) = parse_note_attachment(n.body)
-    h += if n.quote.is_empty() { 43.0 } else { 62.0 }
-    if thumbs.length() == 1 {
+    h += 24.0 + note_body_height(n.body)
+    if !n.quote.is_empty() {
+      h += 19.0
+    }
+    let nf = n.frames.length()
+    if nf == 1 {
       h += 116.0
-    } else if thumbs.length() > 1 {
+    } else if nf > 1 {
       h += 96.0
     }
   }
-  h.min(420.0)
+  h.min(340.0)
 }
 
 ///|
-fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+/// Total height of the inline Queue header + notes list when expanded above
+/// the composer; shared with panel sizing.
+pub fn queue_section_height(world : @core.World) -> Double {
+  let stack = world.active_stack()
+  let mut h = 24.0 + 10.0 + drawer_notes_height(stack.notes) + 12.0
+  if has_multiple_active_stacks(world) {
+    h += 22.0 + 8.0
+  }
+  h
+}
+
+///|
+fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let stack = m.world.active_stack()
-  let active_name = stack.name
-  let active_prompt = stack.prompt
   let active_notes = stack.notes
   let note_nodes : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   for idx in 0..<active_notes.length() {
@@ -82,96 +56,115 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let text_col : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
     if !note.quote.is_empty() {
       text_col.push(
-        mono_text(
-          single_line_excerpt(note.quote, 120),
-          12.0,
-          Secondary,
-          flex_shrink=1.0,
-          testid="stack-note-quote-\{idx}",
-        ),
+        @UiNative.hstack(spacing=8.0, align=Center, [
+          mono_text(
+            single_line_excerpt(note.quote, 120),
+            12.0,
+            Secondary,
+            flex_shrink=1.0,
+            testid="stack-note-quote-\{idx}",
+          ),
+          @UiNative.spacer(grow=true),
+          @UiNative.pressable(
+            on_press=DetachNoteExcerpt(idx),
+            width=14.0,
+            height=14.0,
+            align=Center,
+            justify=Center,
+            testid="stack-note-detach-quote-\{idx}",
+            [ink_text("×", 11.5, ink_tertiary)],
+          ),
+        ]),
       )
     }
-    let (spoken, suffix, open_path, thumbs) = parse_note_attachment(note.body)
+    let body_h = note_body_height(note.body)
     text_col.push(
       @UiNative.text_field(
-        value=spoken,
-        on_edit=fn(s) {
-          let next_body = if suffix.is_empty() {
-            s
-          } else if s.trim().is_empty() {
-            suffix
-          } else {
-            "\{s}\n\n\{suffix}"
-          }
-          EditNote(idx, next_body)
-        },
-        placeholder=if thumbs.is_empty() {
+        value=note.body,
+        on_edit=fn(s) { EditNote(idx, s) },
+        placeholder=if note.frames.is_empty() {
           "(empty note)"
         } else {
           "Add a caption…"
         },
-        height=20.0,
+        height=body_h,
         class="text-[14.5px] text-[#F2F2F0]",
         testid="stack-note-body-\{idx}",
       ),
     )
-    if !thumbs.is_empty() {
-      let total = thumbs.length()
+    let total = note.frames.length()
+    if total > 0 {
       let tiles : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-      if total == 1 {
+      let shown = if total > 4 { 4 } else { total }
+      let tile_w = if total == 1 { 144.0 } else { 100.0 }
+      let tile_h = if total == 1 { 88.0 } else { 62.0 }
+      for j in 0..<shown {
+        let frame = note.frames[j]
         tiles.push(
-          @UiNative.custom_view(
-            "attachment-thumb",
-            width=144.0,
-            height=88.0,
-            testid="stack-note-thumb-\{idx}-0",
-            props=[("path", @Ui.PropValue::Str(thumbs[0]))],
+          @UiNative.vstack(spacing=3.0, align=Start, [
+            @UiNative.pressable(
+              on_press=OpenAttachment(frame.path),
+              testid="stack-note-frame-open-\{idx}-\{j}",
+              [
+                @UiNative.custom_view(
+                  "attachment-thumb",
+                  width=tile_w,
+                  height=tile_h,
+                  testid="stack-note-thumb-\{idx}-\{j}",
+                  props=[("path", @Ui.PropValue::Str(frame.path))],
+                ),
+              ],
+            ),
+            @UiNative.hstack(width=tile_w, align=Center, [
+              ink_text(
+                if !frame.elapsed.is_empty() {
+                  "#\{j + 1} · \{frame.elapsed}"
+                } else {
+                  "#\{j + 1}"
+                },
+                10.5,
+                ink_tertiary,
+              ),
+              @UiNative.spacer(grow=true),
+              @UiNative.pressable(
+                on_press=DeleteNoteFrame(idx, j),
+                width=14.0,
+                height=14.0,
+                align=Center,
+                justify=Center,
+                testid="stack-note-frame-delete-\{idx}-\{j}",
+                [ink_text("×", 11.5, ink_tertiary)],
+              ),
+            ]),
+          ]),
+        )
+      }
+      if total > 4 {
+        tiles.push(
+          @UiNative.hstack(
+            width=36.0,
+            height=tile_h,
+            align=Center,
+            justify=Center,
+            class=control_pill_class,
+            [ink_text("+\{total - 4}", 12.0, ink_tertiary, weight=Medium)],
           ),
         )
-      } else {
-        let shown = if total > 4 { 4 } else { total }
-        for j in 0..<shown {
-          tiles.push(
-            @UiNative.custom_view(
-              "attachment-thumb",
-              width=106.0,
-              height=66.0,
-              testid="stack-note-thumb-\{idx}-\{j}",
-              props=[("path", @Ui.PropValue::Str(thumbs[j]))],
-            ),
-          )
-        }
-        if total > 4 {
-          tiles.push(
-            @UiNative.hstack(
-              width=38.0,
-              height=66.0,
-              align=Center,
-              justify=Center,
-              class=control_pill_class,
-              [ink_text("+\{total - 4}", 12.0, ink_tertiary, weight=Medium)],
-            ),
-          )
-        }
       }
-      let badge_label = if total > 1 {
-        "\{total} frames ↗"
-      } else {
-        "Screenshot ↗"
-      }
+      let frame_word = if total == 1 { "frame" } else { "frames" }
       text_col.push(
-        @UiNative.pressable(
-          on_press=OpenAttachment(open_path),
+        @UiNative.vstack(
+          spacing=4.0,
+          align=Start,
+          padding=@UiNative.Insets::make(top=6.0),
           testid="stack-note-attachment-\{idx}",
           [
-            @UiNative.vstack(
-              spacing=5.0,
-              align=Start,
-              padding=@UiNative.Insets::make(top=6.0),
-              [
-                @UiNative.hstack(spacing=6.0, align=Center, tiles),
-                ink_text(badge_label, 11.5, ink_tertiary, weight=Medium),
-              ],
+            @UiNative.hstack(spacing=6.0, align=Start, tiles),
+            ink_text(
+              "\{total} \{frame_word}",
+              11.0,
+              ink_tertiary,
+              weight=Medium,
             ),
           ],
         ),
@@ -183,7 +176,7 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         @UiNative.hstack(
           spacing=12.0,
           align=Start,
-          padding=@UiNative.Insets::make(top=11.0, bottom=11.0),
+          padding=@UiNative.Insets::make(top=10.0, bottom=10.0),
           testid="stack-note-\{idx}",
           [
             mono_text("\{idx + 1}", 12.0, Secondary, weight=Medium),
@@ -204,10 +197,10 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   }
   if active_notes.is_empty() {
     note_nodes.push(
-      @UiNative.vstack(padding=@UiNative.Insets::make(top=11.0, bottom=11.0), [
+      @UiNative.vstack(padding=@UiNative.Insets::make(top=10.0, bottom=10.0), [
         hairline(),
         ink_text(
-          "No notes in \{active_name} yet.",
+          "No notes queued yet.",
           13.0,
           ink_tertiary,
           testid="stack-empty-label",
@@ -217,123 +210,45 @@ fn drawer_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   }
   let n_notes = active_notes.length()
   let note_word = if n_notes == 1 { "note" } else { "notes" }
-  let drawer_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
-    @UiNative.hstack(spacing=10.0, align=Center, [
-      @UiNative.text_field(
-        value=active_name,
-        on_edit=fn(s) { RenameStack(s) },
-        placeholder="Queue name",
-        grow=true,
-        height=22.0,
-        class="text-[17px] font-semibold text-[#F2F2F0]",
-        testid="stack-title-input",
-      ),
-      ink_text(
-        "\{n_notes} \{note_word}",
-        12.0,
-        ink_tertiary,
-        testid="stack-count-label",
-      ),
-      @UiNative.pressable(
-        on_press=ToggleDrawerOptions,
-        testid="drawer-options-toggle",
-        [
-          @UiNative.hstack(
-            height=22.0,
-            min_width=24.0,
-            align=Center,
-            justify=Center,
-            padding=@UiNative.Insets::make(left=6.0, right=6.0),
-            class=if m.drawer_options_open {
-              control_pill_active_class
-            } else {
-              control_pill_class
-            },
-            [
-              ink_text(
-                "⋯",
-                13.0,
-                if m.drawer_options_open {
-                  ink_primary
-                } else {
-                  ink_tertiary
-                },
-                weight=Medium,
-              ),
-            ],
-          ),
-        ],
-      ),
-    ]),
+  let header_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
+    ink_text(
+      stack.name,
+      15.5,
+      ink_primary,
+      weight=Semibold,
+      testid="queue-header-title",
+    ),
+    ink_text(
+      "\{n_notes} \{note_word}",
+      12.0,
+      ink_tertiary,
+      testid="stack-count-label",
+    ),
+    @UiNative.spacer(grow=true),
   ]
-  if m.drawer_options_open {
-    drawer_kids.push(
-      @UiNative.vstack(spacing=8.0, testid="drawer-options-section", [
-        stacks_nav(m.world),
-      ]),
+  if n_notes > 0 {
+    header_kids.push(
+      action_pill("Clear", Some(RequestClear), "queue-clear-btn"),
     )
   }
-  if m.drawer_options_open || !active_prompt.is_empty() {
-    drawer_kids.push(
-      @UiNative.vstack(spacing=4.0, [
-        ink_text("Paste prompt", 11.5, ink_tertiary, weight=Medium),
-        @UiNative.hstack(
-          align=Center,
-          padding=@UiNative.Insets::make(
-            top=7.0,
-            right=10.0,
-            bottom=7.0,
-            left=10.0,
-          ),
-          class="bg-[#FFFFFF0D] rounded-[8px]",
-          testid="stack-prompt-row",
-          [
-            @UiNative.text_field(
-              value=active_prompt,
-              on_edit=fn(s) { SetStackPrompt(s) },
-              placeholder="Optional header when pasting \{active_name}",
-              grow=true,
-              height=18.0,
-              class="text-[13px] text-[#B4B4B0]",
-              testid="stack-prompt-input",
-            ),
-          ],
-        ),
-      ]),
-    )
+  let section_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
+    @UiNative.hstack(spacing=8.0, align=Center, header_kids),
+  ]
+  if has_multiple_active_stacks(m.world) {
+    section_kids.push(stacks_nav(m.world))
   }
-  drawer_kids.push(
+  section_kids.push(
     @UiNative.scroll(
       height=drawer_notes_height(active_notes),
       testid="stack-notes-scroll",
       note_nodes,
     ),
   )
-  let paste_shortcut = shortcut_display(
-    m.world.config.keys[@core.Action::Paste.index()],
+  section_kids.push(hairline())
+  @UiNative.vstack(
+    key="queue-section",
+    spacing=8.0,
+    testid="stack-drawer",
+    section_kids,
   )
-  let footer_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if n_notes > 0 {
-    footer_kids.push(
-      hint(paste_shortcut, "Paste", Some(RequestPaste), "drawer-paste-btn"),
-    )
-  }
-  footer_kids.push(@UiNative.spacer(grow=true))
-  footer_kids.push(hint("Esc", "Close", Some(RequestCancel), "drawer-close"))
-  card_root(false, [
-    @UiNative.vstack(
-      spacing=12.0,
-      grow=true,
-      testid="stack-drawer",
-      drawer_kids,
-    ),
-    @UiNative.hstack(
-      height=24.0,
-      spacing=12.0,
-      align=Center,
-      padding=@UiNative.Insets::make(top=4.0),
-      testid="card-footer",
-      footer_kids,
-    ),
-  ])
 }

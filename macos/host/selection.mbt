@@ -81,6 +81,13 @@ pub fn copy_selection_fallback(
 }
 
 ///|
+pub fn copy_text_to_clipboard(text : String) -> Unit {
+  let pb = @AppKit.NSPasteboard::general_pasteboard()
+  ignore(pb.clear_contents())
+  ignore(pb.set_text(text))
+}
+
+///|
 pub fn paste_text_with_restore(text : String, timers : Timers) -> Unit {
   let pb = @AppKit.NSPasteboard::general_pasteboard()
   let saved = save_pasteboard_items(pb)

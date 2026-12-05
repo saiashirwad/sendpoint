@@ -124,7 +124,11 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
 
   let paste_item = self.tray.add_menu_item(
     "Paste \{active_stack.name}",
-    fn(_item) { (self.on_event)(@core.Paste) },
+    fn(_item) {
+      (self.on_event)(
+        @core.Paste(target_editable=@sys.sp_ax_is_editable_focused()),
+      )
+    },
     enabled=active_count > 0 && world.mode == Idle,
   )
   apply_shortcut(paste_item, world.config.keys[@core.Action::Paste.index()])
@@ -139,33 +143,35 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     world.config.keys[@core.Action::Annotate.index()],
   )
 
-  if has_undo {
+  if world.paste_archive is Some(archive) {
+    let undo_label = if archive.cleared {
+      "Undo Last Clear"
+    } else {
+      "Undo Last Paste"
+    }
     ignore(
-      self.tray.add_menu_item("Undo Last Paste", fn(_item) {
+      self.tray.add_menu_item(undo_label, fn(_item) {
         (self.on_event)(@core.UndoPaste)
       }),
     )
   }
 
-  ignore(
-    self.tray.add_menu_item("Open \{active_stack.name}.md…", fn(_item) {
-      (self.on_event)(@core.Open)
-    }),
-  )
-
-  self.tray.add_separator()
-
-  for id in @core.StackId::all() {
-    let stack = world.stack(id)
-    let n = stack.notes.length()
-    let plural = if n == 1 { "" } else { "s" }
-    ignore(
-      self.tray.add_menu_item(
-        "\{stack.name} — \{n} note\{plural}",
-        fn(_item) { (self.on_event)(@core.Select(id)) },
-        checked=id == world.active,
-      ),
-    )
+  if multi_stack {
+    self.tray.add_separator()
+    for id in @core.StackId::all() {
+      let stack = world.stack(id)
+      let n = stack.notes.length()
+      if id == world.active || n > 0 {
+        let plural = if n == 1 { "" } else { "s" }
+        ignore(
+          self.tray.add_menu_item(
+            "\{stack.name} — \{n} note\{plural}",
+            fn(_item) { (self.on_event)(@core.Select(id)) },
+            checked=id == world.active,
+          ),
+        )
+      }
+    }
   }
 
   self.tray.add_separator()

@@ -42,9 +42,13 @@ pub fn sp_annotate_end() -> Unit
 
 pub fn sp_annotate_key(Bool) -> Unit
 
+pub fn sp_ax_is_editable_focused() -> Bool
+
 pub fn sp_ax_trusted(Bool) -> Bool
 
 pub fn sp_bridge_check() -> Bool
+
+pub fn sp_default_voice_model() -> String
 
 pub fn sp_drain_events() -> Array[NativeEvent]
 
@@ -67,6 +71,8 @@ pub fn sp_speech_cancel() -> Unit
 pub fn sp_speech_level() -> Double
 
 pub fn sp_speech_load_model(String) -> Unit
+
+pub fn sp_speech_model_cached(String) -> Bool
 
 pub fn sp_speech_start(Int32) -> Unit
 

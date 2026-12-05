@@ -14,7 +14,7 @@ test "capture, edit, and commit a note" {
   let (w3, fx) = @core.step(w2, @core.Commit)
   assert_eq(w3.mode, @core.Idle)
   assert_eq(w3.active_stack().notes, [
-    { quote: "let x = 1", body: "Check invariant", },
+    @core.Note::new(quote="let x = 1", body="Check invariant"),
   ])
   assert_eq(fx, [@core.Save])
 }
@@ -41,11 +41,10 @@ test "parse shortcut and round-trip config" {
 ///|
 test "lossless stack document round-trip" {
   let notes : Array[@core.Note] = [
-    { quote: "quoted line", body: "---\n_No notes yet._", },
+    @core.Note::new(quote="quoted line", body="---\n_No notes yet._"),
   ]
-  let doc = @core.stack_document(name="Ideas", notes~, prompt="Review:")
-  let (prompt, parsed) = @core.parse_stack_document_full(doc)
-  assert_eq(prompt, "Review:")
+  let doc = @core.stack_document(name="Queue", notes~)
+  let parsed = @core.parse_stack_document(doc)
   assert_eq(parsed, notes)
 }
 ```

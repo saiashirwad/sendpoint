@@ -1,12 +1,13 @@
 ///|
-/// Capture, Recording, and Transcribing unified card view.
+/// Unified Capture, Queue-above-Composer, Recording, Transcribing, and
+/// actionable Saved Preview card view.
 
 ///|
 fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = match voice {
     Downloading(pct) => {
       let clamped = pct.max(0).min(100)
-      let fill_w = (424.0 * clamped.to_double() / 100.0).max(6.0)
+      let fill_w = (444.0 * clamped.to_double() / 100.0).max(6.0)
       [
         @UiNative.hstack(align=Center, [
           ink_text(
@@ -106,37 +107,94 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-fn preview_display_text(body : String) -> String {
-  let markers = ["Contact sheet:", "![Annotation]("]
-  for marker in markers {
-    if body[:].find(marker) is Some(idx) {
-      let before = body[:].clamped_view(start=0, end=idx).trim().to_owned()
-      let suffix = if marker == "Contact sheet:" {
-        "Recording"
-      } else {
-        "Screenshot"
-      }
-      if before.is_empty() {
-        return "\{suffix} saved"
-      } else {
-        return "\{before} · \{suffix}"
-      }
+fn voice_preview_body(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+  let display = if !note.body.is_empty() {
+    note.body
+  } else if !note.frames.is_empty() {
+    let n = note.frames.length()
+    if n == 1 {
+      "1 frame saved"
+    } else {
+      "\{n} frames saved"
+    }
+  } else {
+    "Saved"
+  }
+  let wrapped = wrap_excerpt_lines(display, 54, 3)
+  for i in 0..<wrapped.length() {
+    if i == 0 {
+      content.push(
+        ink_text(
+          wrapped[i],
+          14.5,
+          ink_primary,
+          testid="voice-preview-transcript",
+        ),
+      )
+    } else {
+      content.push(ink_text(wrapped[i], 14.5, ink_primary))
     }
   }
-  body
+  if !note.frames.is_empty() {
+    let shown = if note.frames.length() > 4 { 4 } else { note.frames.length() }
+    let thumbs : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+    for j in 0..<shown {
+      thumbs.push(
+        @UiNative.custom_view(
+          "attachment-thumb",
+          width=72.0,
+          height=44.0,
+          testid="voice-preview-thumb-\{j}",
+          props=[("path", @Ui.PropValue::Str(note.frames[j].path))],
+        ),
+      )
+    }
+    content.push(
+      @UiNative.hstack(
+        spacing=6.0,
+        align=Center,
+        padding=@UiNative.Insets::make(top=6.0),
+        thumbs,
+      ),
+    )
+  }
+  @UiNative.pressable(on_press=EditVoicePreview, testid="voice-preview-edit", [
+    @UiNative.vstack(
+      min_height=64.0,
+      grow=true,
+      spacing=2.0,
+      justify=Start,
+      testid="voice-preview-banner",
+      content,
+    ),
+  ])
 }
 
 ///|
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let (draft, editable) : (@core.Draft, Bool) = match m.world.mode {
-    Drafting(d, ..) => (d, true)
-    VoiceSetup(d, ..)
-    | Recording(d, ..)
-    | Transcribing(d, ..)
-    | VoicePreview(d, ..) => (d, false)
-    _ => (@core.Draft::new(quote="", body=""), false)
+  let (draft, editable, queue_open) : (@core.Draft, Bool, Bool) = match
+    m.world.mode {
+    Drafting(d, queue_open~, ..) => (d, true, queue_open)
+    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
+      (d, false, false)
+    VoicePreview(note, ..) =>
+      (
+        @core.Draft::new(
+          quote=note.quote,
+          body=note.body,
+          frames=note.frames,
+          contact_sheet=note.contact_sheet,
+        ),
+        false,
+        false,
+      )
+    _ => (@core.Draft::new(quote="", body=""), false, false)
   }
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+  if queue_open {
+    kids.push(queue_section(m))
+  }
   if !draft.quote.is_empty() {
     let row : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
       mono_text(
@@ -175,6 +233,19 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         @UiNative.spacer(grow=true),
       ]),
     )
+  }
+  match m.world.mode {
+    VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
+    Recording(_, ..) => kids.push(waveform(m.world.meter, false))
+    Transcribing(_, ..) | AnnotateTranscribing(..) =>
+      kids.push(waveform(m.world.meter, true))
+    VoicePreview(note, ..) => kids.push(voice_preview_body(note))
+    _ =>
+      kids.push(
+        @UiNative.vstack(key="composer-body", grow=true, [
+          note_editor(m, draft.body, "Add a note…", editable, 64.0),
+        ]),
+      )
   }
   let status = match m.world.mode {
     Recording(_, ..) => {
@@ -215,58 +286,51 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         ),
       ])
     VoicePreview(_, ..) =>
-      @UiNative.hstack(spacing=7.0, align=Center, [
-        dot("bg-[#30D158]"),
-        ink_text(
-          "Saved",
-          12.0,
-          ink_primary,
-          weight=Medium,
-          testid="voice-status",
+      @UiNative.hstack(spacing=10.0, align=Center, [
+        @UiNative.pressable(
+          on_press=EditVoicePreview,
+          testid="voice-preview-edit-hint",
+          [
+            @UiNative.hstack(spacing=6.0, align=Center, [
+              dot("bg-[#30D158]"),
+              ink_text(
+                "Saved · Click to edit",
+                12.0,
+                ink_tertiary,
+                weight=Medium,
+                testid="voice-status",
+              ),
+            ]),
+          ],
+        ),
+        @UiNative.pressable(
+          on_press=DiscardVoicePreview,
+          width=18.0,
+          height=18.0,
+          align=Center,
+          justify=Center,
+          testid="voice-preview-discard",
+          [ink_text("×", 14.0, ink_tertiary)],
         ),
       ])
-    _ => hint("↩", "Save", Some(RequestCommit), "save-hint")
-  }
-  match m.world.mode {
-    VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
-    Recording(_, ..) => kids.push(waveform(m.world.meter, false))
-    Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      kids.push(waveform(m.world.meter, true))
-    VoicePreview(d, ..) => {
-      let wrapped = wrap_excerpt_lines(preview_display_text(d.body), 52, 3)
-      let line_nodes : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-      for i in 0..<wrapped.length() {
-        if i == 0 {
-          line_nodes.push(
-            ink_text(
-              wrapped[i],
-              14.5,
-              ink_primary,
-              testid="voice-preview-transcript",
-            ),
-          )
-        } else {
-          line_nodes.push(ink_text(wrapped[i], 14.5, ink_primary))
-        }
-      }
-      kids.push(
-        @UiNative.vstack(
-          min_height=64.0,
-          grow=true,
-          spacing=2.0,
-          justify=Start,
-          testid="voice-preview-banner",
-          line_nodes,
-        ),
+    _ => {
+      let can_paste = !m.world.active_stack().notes.is_empty() ||
+        draft.has_content()
+      let paste_sc = shortcut_display(
+        m.world.config.keys[@core.Action::Paste.index()],
       )
+      let right_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+      if can_paste {
+        right_kids.push(
+          hint(paste_sc, "Paste", Some(RequestPaste), "drawer-paste-btn"),
+        )
+      }
+      right_kids.push(hint("↩", "Save", Some(RequestCommit), "save-hint"))
+      @UiNative.hstack(spacing=10.0, align=Center, right_kids)
     }
-    _ => kids.push(note_editor(m, draft.body, "Add a note…", editable, 64.0))
   }
   let interactive_queue = match m.world.mode {
-    Recording(_, ..)
-    | Transcribing(_, ..)
-    | AnnotateTranscribing(..)
-    | VoicePreview(_, ..) => false
+    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) => false
     _ => true
   }
   kids.push(card_footer(m.world, true, status, interactive_queue~))

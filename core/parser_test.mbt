@@ -34,10 +34,9 @@ test "Shortcut::parse valid and invalid inputs" {
 test "format_config and parse_config round-trip" {
   let opt_space = try! @core.Shortcut::parse("opt+space")
   let cfg = @core.Config::default()
-    .with_name(0, "Inbox")
     .with_key(1, Some(opt_space))
-  let cfg2 = { ..cfg, voice_model: "qwen3-asr-0.6b-int8", }
-  let formatted = @core.format_config(cfg2)
+    .with_voice_model("qwen3-asr-0.6b-int8")
+  let formatted = @core.format_config(cfg)
   inspect(
     formatted,
     content=(
@@ -46,26 +45,20 @@ test "format_config and parse_config round-trip" {
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
       #|annotate = "shift+cmd+s"
-      #|clear = "ctrl+cmd+delete"
+      #|clear = ""
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
       #|
-      #|[stacks]
-      #|1 = "Inbox"
-      #|2 = "Ideas"
-      #|3 = "Questions"
-      #|4 = "Scratch"
-      #|
     ),
   )
   let (parsed, warnings) = @core.parse_config(formatted)
-  assert_eq(parsed, cfg2)
+  assert_eq(parsed, cfg)
   assert_true(warnings.is_empty())
 }
 
 ///|
-test "parse_config reports warnings for bad lines, unknown keys, and duplicates" {
+test "parse_config ignores legacy stacks and reports warnings for bad lines and duplicates" {
   let raw =
     #|# leading comment
     #|[keys]
@@ -80,7 +73,7 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
     #|
   let (cfg, warnings) = @core.parse_config(raw)
   debug_inspect(
-    (cfg.keys, cfg.names, cfg.voice_model, warnings),
+    (cfg.keys, cfg.voice_model, warnings),
     content=(
       #|(
       #|  <FixedArray:
@@ -89,10 +82,8 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
       #|      None,
       #|      None,
       #|      Some({ code: 1, mods: Mods(768) }),
-      #|      Some({ code: 51, mods: Mods(4352) }),
+      #|      None,
       #|    ]>,
-      #|  <FixedArray:
-      #|    ["Reading notes", "Work \"Notes\"", "Questions", "Scratch"]>,
       #|  "parakeet-unified-en-0.6b-int8",
       #|  [
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
@@ -105,18 +96,27 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
 }
 
 ///|
-test "stack_document and parse_stack_document_full round-trip" {
+test "stack_document and parse_stack_document round-trip with typed frames" {
   let notes : Array[@core.Note] = [
-    { quote: "line one\n\n  indented", body: "thought\n\nsecond paragraph", },
-    { quote: "", body: "just a body", },
-    { quote: "just a quote", body: "", },
+    @core.Note::new(
+      quote="line one\n\n  indented",
+      body="thought\n\nsecond paragraph",
+    ),
+    @core.Note::new(
+      body="Check alignment",
+      frames=[
+        @core.Frame::new(path="/tmp/f1.png", elapsed="0:00", label="start"),
+        @core.Frame::new(path="/tmp/f2.png", elapsed="0:02", label="marked"),
+      ],
+      contact_sheet="/tmp/sheet.png",
+    ),
+    @core.Note::new(quote="just a quote"),
   ]
-  let doc = @core.stack_document(name="Ideas", notes~, prompt="Line 1\nLine 2")
+  let doc = @core.stack_document(name="Queue", notes~)
   inspect(
     doc,
     content=(
-      #|# Ideas
-      #|<!-- sendpoint-prompt: Line 1\nLine 2 -->
+      #|# Queue
       #|
       #|> line one
       #|>
@@ -128,7 +128,11 @@ test "stack_document and parse_stack_document_full round-trip" {
       #|
       #|---
       #|
-      #|just a body
+      #|Check alignment
+      #|
+      #|Contact sheet: /tmp/sheet.png
+      #|- #1 (0:00) [start] — /tmp/f1.png
+      #|- #2 (0:02) [marked] — /tmp/f2.png
       #|
       #|---
       #|
@@ -136,55 +140,25 @@ test "stack_document and parse_stack_document_full round-trip" {
       #|
     ),
   )
-  let (p, parsed) = @core.parse_stack_document_full(doc)
-  assert_eq(p, "Line 1\nLine 2")
+  let parsed = @core.parse_stack_document(doc)
   assert_eq(parsed, notes)
 }
 
 ///|
 test "stack_document lossless round-trip for --- placeholder and leading >" {
   let notes : Array[@core.Note] = [
-    { quote: "", body: "---\n\\---\n_No notes yet._", },
-    { quote: "", body: "_No notes yet._", },
-    { quote: "", body: "> not a quote\nsecond line", },
-    { quote: "real quote", body: "---", },
+    @core.Note::new(body="---\n\\---\n_No notes yet._"),
+    @core.Note::new(body="_No notes yet._"),
+    @core.Note::new(body="> not a quote\nsecond line"),
+    @core.Note::new(quote="real quote", body="---"),
   ]
-  let prompt = "Check --> edge case\nLine 2"
-  let doc = @core.stack_document(name="Edge", notes~, prompt~)
-  inspect(
-    doc,
-    content=(
-      #|# Edge
-      #|<!-- sendpoint-prompt: Check --\> edge case\nLine 2 -->
-      #|
-      #|\---
-      #|\\---
-      #|\_No notes yet._
-      #|
-      #|---
-      #|
-      #|\_No notes yet._
-      #|
-      #|---
-      #|
-      #|\> not a quote
-      #|second line
-      #|
-      #|---
-      #|
-      #|> real quote
-      #|
-      #|\---
-      #|
-    ),
-  )
-  let (p, parsed) = @core.parse_stack_document_full(doc)
-  assert_eq(p, prompt)
+  let doc = @core.stack_document(name="Queue", notes~)
+  let parsed = @core.parse_stack_document(doc)
   assert_eq(parsed, notes)
 }
 
 ///|
-test "parse_stack_document_full reads legacy unescaped files" {
+test "parse_stack_document migrates legacy prompt comments and image markers" {
   let legacy =
     #|# Reading notes
     #|<!-- sendpoint-prompt: Keep it short -->
@@ -195,36 +169,31 @@ test "parse_stack_document_full reads legacy unescaped files" {
     #|
     #|---
     #|
-    #|second note
+    #|Fix padding
     #|
-  let (p, parsed) = @core.parse_stack_document_full(legacy)
-  debug_inspect(
-    (p, parsed),
-    content=(
-      #|(
-      #|  "Keep it short",
-      #|  [
-      #|    { quote: "quoted line", body: "body text" },
-      #|    { quote: "", body: "second note" },
-      #|  ],
-      #|)
-    ),
-  )
+    #|![Annotation](/tmp/shot.png)
+    #|
+  let parsed = @core.parse_stack_document(legacy)
+  assert_eq(parsed, [
+    @core.Note::new(quote="quoted line", body="body text"),
+    @core.Note::new(body="Fix padding", frames=[
+      @core.Frame::new(path="/tmp/shot.png"),
+    ]),
+  ])
 }
 
 ///|
-test "stack_document empty stack" {
-  let doc = @core.stack_document(name="Scratch", notes=[])
+test "stack_document empty queue" {
+  let doc = @core.stack_document(name="Queue", notes=[])
   inspect(
     doc,
     content=(
-      #|# Scratch
+      #|# Queue
       #|
       #|_No notes yet._
       #|
     ),
   )
-  let (p, parsed) = @core.parse_stack_document_full(doc)
-  assert_eq(p, "")
+  let parsed = @core.parse_stack_document(doc)
   assert_eq(parsed, [])
 }

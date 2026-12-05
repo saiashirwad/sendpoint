@@ -8,7 +8,9 @@ import {
 // Values
 pub fn compose(Array[Note]) -> String
 
-pub fn export_markdown(String, Array[Note]) -> String
+pub fn default_stack_name(Int32) -> String
+
+pub fn export_markdown(Array[Note]) -> String
 
 pub fn format_config(Config) -> String
 
@@ -18,15 +20,15 @@ pub let meter_bars : Int32
 
 pub let meter_tick_ms : Int32
 
+pub fn parse_annotation_payload(String) -> (Array[Frame], String)
+
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
 pub fn parse_stack_document(StringView) -> Array[Note]
 
-pub fn parse_stack_document_full(StringView) -> (String, Array[Note])
-
 pub let stack_count : Int32
 
-pub fn stack_document(name~ : String, notes~ : Array[Note], prompt? : String) -> String
+pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String
 
 pub fn step(World, Event) -> (World, Array[Effect])
 
@@ -58,7 +60,6 @@ pub fn Action::name(Self) -> String
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
-  names : FixedArray[String]
   voice_model : String
   lines : Int32
   font_size : Double
@@ -67,7 +68,7 @@ pub(all) struct Config {
 }
 pub fn Config::default() -> Self
 pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
-pub fn Config::with_name(Self, Int32, String) -> Self
+pub fn Config::with_voice_model(Self, String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConfigWarning {
@@ -80,8 +81,11 @@ pub(all) struct Draft {
   quote : String
   detached_quote : String
   body : String
+  frames : Array[Frame]
+  contact_sheet : String
 }
-pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String) -> Self
+pub fn Draft::has_content(Self) -> Bool
+pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String, frames? : Array[Frame], contact_sheet? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
@@ -93,9 +97,9 @@ pub(all) enum Effect {
   AnnotateEnd
   ReloadVoiceModel(String)
   PasteText(String)
+  CopyText(String)
   Save
   SaveConfig
-  OpenStack(StackId)
   BindKeys
   ExpirePreview(Int32)
   ExpireToast(Int32)
@@ -124,12 +128,11 @@ pub(all) enum Event {
   ToggleSettings
   CloseOverlay
   EditNote(index~ : Int32, body~ : String)
+  DetachNoteExcerpt(index~ : Int32)
+  DeleteNoteFrame(note_index~ : Int32, frame_index~ : Int32)
   DeleteNote(index~ : Int32)
-  RenameStack(String)
-  SetStackPrompt(String)
-  Paste
+  Paste(target_editable~ : Bool)
   UndoPaste
-  Open
   Clear
   Configure(Config)
   SetShortcut(Action, Shortcut?)
@@ -138,11 +141,19 @@ pub(all) enum Event {
   RetryVoice
   EditVoiceSetup
   EditVoicePreview
+  DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
   Edited(stack~ : StackId, Array[Note])
-  EditedPrompt(stack~ : StackId, String)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Frame {
+  path : String
+  elapsed : String
+  label : String
+}
+pub fn Frame::new(path~ : String, elapsed? : String, label? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Key {
@@ -166,16 +177,17 @@ pub fn Meter::push(Self, Double) -> Self
 #derive(Eq, @debug.Debug)
 pub(all) enum Mode {
   Idle
-  Drafting(Draft, view~ : PanelView)
+  Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
   Annotating(recording~ : Bool)
   AnnotateTranscribing(image_path~ : String)
-  VoicePreview(Draft, preview_id~ : Int32)
+  VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
+pub fn Mode::is_queue_open(Self) -> Bool
 pub fn Mode::is_resting(Self) -> Bool
 pub fn Mode::panel_view(Self) -> PanelView
 
@@ -196,12 +208,14 @@ pub impl BitOr for Mods
 pub(all) struct Note {
   quote : String
   body : String
+  frames : Array[Frame]
+  contact_sheet : String
 }
+pub fn Note::new(quote? : String, body? : String, frames? : Array[Frame], contact_sheet? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PanelView {
   Capture
-  StackDrawer
   Settings
 }
 
@@ -209,6 +223,7 @@ pub(all) enum PanelView {
 pub(all) struct PasteArchive {
   stack : StackId
   notes : Array[Note]
+  cleared : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -223,14 +238,12 @@ pub fn Shortcut::to_toml(Self) -> String
 #derive(Eq, @debug.Debug)
 pub(all) struct Stack {
   name : String
-  prompt : String
   notes : Array[Note]
 }
-pub fn Stack::default_all(FixedArray[String]) -> FixedArray[Self]
+pub fn Stack::default_all() -> FixedArray[Self]
 pub fn Stack::empty(String) -> Self
 pub fn Stack::pop_note(Self) -> (Self, Note?)
 pub fn Stack::push_note(Self, Note) -> Self
-pub fn Stack::trimmed_prompt(Self) -> String
 pub fn Stack::with_notes(Self, Array[Note]) -> Self
 
 #derive(Eq, @debug.Debug)

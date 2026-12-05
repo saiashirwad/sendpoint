@@ -15,6 +15,8 @@ pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
 pub fn drawer_notes_height(Array[@core.Note]) -> Double
 
+pub fn queue_section_height(@core.World) -> Double
+
 pub fn update_model(CardModel, CardMsg) -> (CardModel, Array[Out])
 
 // Errors
@@ -27,7 +29,6 @@ pub(all) struct CardModel {
   loudness : @UiNative.AnimValue
   pulse : @UiNative.AnimValue
   recording_action : @core.Action?
-  drawer_options_open : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -43,15 +44,16 @@ pub(all) enum CardMsg {
   ReattachExcerpt
   ToggleVoice
   ToggleDrawer
-  ToggleDrawerOptions
   ToggleSettings
   RequestPaste
-  RenameStack(String)
-  SetStackPrompt(String)
+  RequestClear
   EditNote(Int32, String)
+  DetachNoteExcerpt(Int32)
+  DeleteNoteFrame(Int32, Int32)
   DeleteNote(Int32)
   OpenAttachment(String)
   EditVoicePreview
+  DiscardVoicePreview
   RetryVoice
   EditVoiceSetup
   OpenMicSettings
@@ -64,11 +66,11 @@ pub(all) enum CardMsg {
 #derive(Eq, @debug.Debug)
 pub(all) enum Out {
   Core(@core.Event)
+  RequestPaste
   ToggleVoice
   OpenMicSettings
   OpenFile(String)
   RecordingShortcut(@core.Action?)
-  DrawerOptionsChanged(Bool)
 }
 
 // Type aliases

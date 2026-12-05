@@ -27,6 +27,88 @@ fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
 }
 
 ///|
+fn draft_to_note(draft : Draft) -> Note {
+  Note::new(
+    quote=trimmed(draft.quote),
+    body=trimmed(draft.body),
+    frames=draft.frames.copy(),
+    contact_sheet=draft.contact_sheet,
+  )
+}
+
+///|
+fn perform_paste(
+  w : World,
+  draft_opt : Draft?,
+  target_editable : Bool,
+) -> (World, Array[Effect]) {
+  let (w1, committed) = match draft_opt {
+    Some(d) if d.has_content() =>
+      (w.with_active_stack(fn(s) { s.push_note(draft_to_note(d)) }), true)
+    _ => (w, false)
+  }
+  let cur = w1.active_stack()
+  guard !cur.notes.is_empty() else { return (w1, []) }
+  let md = export_markdown(cur.notes)
+  let next_seq = w1.toast_seq + 1
+  if !target_editable {
+    let effs : Array[Effect] = if committed {
+      [CopyText(md), Save, ExpirePreview(next_seq)]
+    } else {
+      [CopyText(md), ExpirePreview(next_seq)]
+    }
+    return (
+      {
+        ..w1,
+        toast_seq: next_seq,
+        mode: Notice(
+          "No text field focused — copied to clipboard",
+          notice_id=next_seq,
+        ),
+      },
+      effs,
+    )
+  }
+  let archive : PasteArchive = {
+    stack: w1.active,
+    notes: cur.notes.copy(),
+    cleared: false,
+  }
+  let next_w = w1.with_active_stack(fn(s) { s.with_notes([]) })
+  (
+    {
+      ..next_w,
+      paste_archive: Some(archive),
+      toast_seq: next_seq,
+      mode: PasteToast(archive, toast_id=next_seq),
+    },
+    [PasteText(md), Save, ExpireToast(next_seq)],
+  )
+}
+
+///|
+fn perform_clear(w : World) -> (World, Array[Effect]) {
+  let cur = w.active_stack()
+  guard !cur.notes.is_empty() else { return (w, []) }
+  let archive : PasteArchive = {
+    stack: w.active,
+    notes: cur.notes.copy(),
+    cleared: true,
+  }
+  let next_seq = w.toast_seq + 1
+  let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
+  (
+    {
+      ..next_w,
+      paste_archive: Some(archive),
+      toast_seq: next_seq,
+      mode: PasteToast(archive, toast_id=next_seq),
+    },
+    [Save, ExpireToast(next_seq)],
+  )
+}
+
+///|
 fn handle_final(
   w : World,
   draft : Draft,
@@ -39,6 +121,8 @@ fn handle_final(
     quote=draft.quote,
     detached_quote=draft.detached_quote,
     body=joined(draft.body, text),
+    frames=draft.frames.copy(),
+    contact_sheet=draft.contact_sheet,
   )
   if save && trimmed(next_draft.body).is_empty() {
     let next_seq = w.toast_seq + 1
@@ -53,21 +137,22 @@ fn handle_final(
     )
   } else if !save || trimmed(text).is_empty() {
     (
-      { ..w, mode: Drafting(next_draft, view=Capture), meter: Meter::empty(), },
+      {
+        ..w,
+        mode: Drafting(next_draft, queue_open=false, view=Capture),
+        meter: Meter::empty(),
+      },
       [],
     )
   } else {
-    let note : Note = {
-      quote: trimmed(next_draft.quote),
-      body: trimmed(next_draft.body),
-    }
+    let note = draft_to_note(next_draft)
     let next_seq = w.toast_seq + 1
     let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
     (
       {
         ..next_w,
         toast_seq: next_seq,
-        mode: VoicePreview(next_draft, preview_id=next_seq),
+        mode: VoicePreview(note, preview_id=next_seq),
         meter: Meter::empty(),
       },
       [Save, ExpirePreview(next_seq)],
@@ -76,20 +161,24 @@ fn handle_final(
 }
 
 ///|
-fn format_annotation_body(spoken : String, payload : String) -> String {
-  let text = trimmed(spoken)
-  let body_part = if payload.contains("\n") ||
-    payload.has_prefix("Contact sheet:") ||
-    payload.has_prefix("![") {
-    payload
-  } else {
-    "![Annotation](\{payload})"
-  }
-  if text.is_empty() {
-    body_part
-  } else {
-    "\{text}\n\n\{body_part}"
-  }
+fn finish_annotation_note(
+  w : World,
+  spoken : String,
+  payload : String,
+) -> (World, Array[Effect]) {
+  let (frames, contact_sheet) = parse_annotation_payload(payload)
+  let note = Note::new(quote="", body=trimmed(spoken), frames~, contact_sheet~)
+  let next_seq = w.toast_seq + 1
+  let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
+  (
+    {
+      ..next_w,
+      toast_seq: next_seq,
+      mode: VoicePreview(note, preview_id=next_seq),
+      meter: Meter::empty(),
+    },
+    [Save, ExpirePreview(next_seq)],
+  )
 }
 
 ///|
@@ -120,7 +209,14 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
     Capture(selection~) =>
       Some(
         (
-          { ..w, mode: Drafting(Draft::new(quote=selection), view=Capture), },
+          {
+            ..w,
+            mode: Drafting(
+              Draft::new(quote=selection),
+              queue_open=false,
+              view=Capture,
+            ),
+          },
           [],
         ),
       )
@@ -167,58 +263,62 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
       }
     ToggleDrawer =>
       Some(
-        ({ ..w, mode: Drafting(Draft::new(quote=""), view=StackDrawer), }, []),
+        (
+          {
+            ..w,
+            mode: Drafting(Draft::new(quote=""), queue_open=true, view=Capture),
+          },
+          [],
+        ),
       )
     ToggleSettings =>
-      Some(({ ..w, mode: Drafting(Draft::new(quote=""), view=Settings), }, []))
-    Paste => {
-      let cur = w.active_stack()
-      guard !cur.notes.is_empty() else { return Some((w, [])) }
-      let md = export_markdown(cur.trimmed_prompt(), cur.notes)
-      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
-      let next_seq = w.toast_seq + 1
-      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
       Some(
         (
           {
-            ..next_w,
-            paste_archive: Some(archive),
-            toast_seq: next_seq,
-            mode: PasteToast(archive, toast_id=next_seq),
+            ..w,
+            mode: Drafting(
+              Draft::new(quote=""),
+              queue_open=false,
+              view=Settings,
+            ),
           },
-          [PasteText(md), Save, ExpireToast(next_seq)],
+          [],
         ),
       )
-    }
-    Clear => {
-      let cur = w.active_stack()
-      guard !cur.notes.is_empty() else { return Some((w, [])) }
-      let n = cur.notes.length()
-      let plural = if n == 1 { "" } else { "s" }
-      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
-      let next_seq = w.toast_seq + 1
-      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
-      Some(
-        (
-          {
-            ..next_w,
-            paste_archive: Some(archive),
-            toast_seq: next_seq,
-            mode: Notice("Cleared \{n} note\{plural}", notice_id=next_seq),
-          },
-          [Save, ExpirePreview(next_seq)],
-        ),
-      )
-    }
-    Open if w.mode == Idle => Some((w, [OpenStack(w.active)]))
+    Paste(target_editable~) => Some(perform_paste(w, None, target_editable))
+    Clear => Some(perform_clear(w))
     Cancel if w.mode != Idle => Some(({ ..w, mode: Idle, }, []))
     EditVoicePreview =>
       match w.mode {
-        VoicePreview(draft, ..) => {
+        VoicePreview(note, ..) => {
           let (updated_stack, popped) = w.active_stack().pop_note()
           let next_w = w.with_active_stack(fn(_) { updated_stack })
           let effs = if popped is Some(_) { [Save] } else { [] }
-          Some(({ ..next_w, mode: Drafting(draft, view=Capture), }, effs))
+          let draft = Draft::new(
+            quote=note.quote,
+            body=note.body,
+            frames=note.frames.copy(),
+            contact_sheet=note.contact_sheet,
+          )
+          Some(
+            (
+              {
+                ..next_w,
+                mode: Drafting(draft, queue_open=false, view=Capture),
+              },
+              effs,
+            ),
+          )
+        }
+        _ => None
+      }
+    DiscardVoicePreview =>
+      match w.mode {
+        VoicePreview(_, ..) => {
+          let (updated_stack, popped) = w.active_stack().pop_note()
+          let next_w = w.with_active_stack(fn(_) { updated_stack })
+          let effs = if popped is Some(_) { [Save] } else { [] }
+          Some(({ ..next_w, mode: Idle, }, effs))
         }
         _ => None
       }
@@ -244,6 +344,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
 fn step_drafting(
   w : World,
   draft : Draft,
+  queue_open : Bool,
   view : PanelView,
   event : Event,
 ) -> (World, Array[Effect])? {
@@ -283,11 +384,16 @@ fn step_drafting(
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
-          Some(({ ..w, mode: Drafting(next_draft, view~), }, []))
+          Some(({ ..w, mode: Drafting(next_draft, queue_open~, view~), }, []))
         None => Some((w, []))
       }
     Edit(text) =>
-      Some(({ ..w, mode: Drafting({ ..draft, body: text, }, view~), }, []))
+      Some(
+        (
+          { ..w, mode: Drafting({ ..draft, body: text, }, queue_open~, view~), },
+          [],
+        ),
+      )
     DetachExcerpt =>
       if !draft.quote.is_empty() {
         Some(
@@ -296,6 +402,7 @@ fn step_drafting(
               ..w,
               mode: Drafting(
                 { ..draft, quote: "", detached_quote: draft.quote, },
+                queue_open~,
                 view~,
               ),
             },
@@ -313,6 +420,7 @@ fn step_drafting(
               ..w,
               mode: Drafting(
                 { ..draft, quote: draft.detached_quote, detached_quote: "", },
+                queue_open~,
                 view~,
               ),
             },
@@ -323,75 +431,74 @@ fn step_drafting(
         Some((w, []))
       }
     Commit => {
-      let trimmed_quote = trimmed(draft.quote)
-      let trimmed_body = trimmed(draft.body)
-      let has_content = !trimmed_quote.is_empty() || !trimmed_body.is_empty()
+      let has_content = draft.has_content()
       let next_w = if has_content {
-        w.with_active_stack(fn(s) {
-          s.push_note({ quote: trimmed_quote, body: trimmed_body, })
-        })
+        w.with_active_stack(fn(s) { s.push_note(draft_to_note(draft)) })
       } else {
         w
       }
       let effects = if has_content { [Save] } else { [] }
-      let next_mode : Mode = match view {
-        StackDrawer => Drafting(Draft::new(quote="", body=""), view=StackDrawer)
-        Capture | Settings => Idle
+      let next_mode : Mode = if view == Capture && queue_open {
+        Drafting(Draft::new(quote="", body=""), queue_open=true, view=Capture)
+      } else {
+        Idle
       }
       Some(({ ..next_w, mode: next_mode, }, effects))
     }
     Cancel =>
       match view {
-        Capture => Some(({ ..w, mode: Idle, }, []))
-        StackDrawer | Settings =>
-          if draft.quote.is_empty() && draft.body.is_empty() {
+        Settings =>
+          if !draft.has_content() && !queue_open {
             Some(({ ..w, mode: Idle, }, []))
           } else {
-            Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+            Some(
+              ({ ..w, mode: Drafting(draft, queue_open~, view=Capture), }, []),
+            )
+          }
+        Capture =>
+          if queue_open && draft.has_content() {
+            Some(
+              (
+                { ..w, mode: Drafting(draft, queue_open=false, view=Capture), },
+                [],
+              ),
+            )
+          } else {
+            Some(({ ..w, mode: Idle, }, []))
           }
       }
-    Paste if view == StackDrawer => {
-      let cur = w.active_stack()
-      guard !cur.notes.is_empty() else { return Some((w, [])) }
-      let md = export_markdown(cur.trimmed_prompt(), cur.notes)
-      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
-      let next_seq = w.toast_seq + 1
-      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
-      Some(
-        (
-          {
-            ..next_w,
-            paste_archive: Some(archive),
-            toast_seq: next_seq,
-            mode: PasteToast(archive, toast_id=next_seq),
-          },
-          [PasteText(md), Save, ExpireToast(next_seq)],
-        ),
-      )
-    }
-    Clear => {
-      let cur = w.active_stack()
-      guard !cur.notes.is_empty() else { return Some((w, [])) }
-      let archive : PasteArchive = { stack: w.active, notes: cur.notes.copy(), }
-      let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
-      Some(({ ..next_w, paste_archive: Some(archive), }, [Save]))
-    }
-    ToggleDrawer => {
-      let next_view : PanelView = match view {
-        StackDrawer => Capture
-        Capture | Settings => StackDrawer
+    Paste(target_editable~) =>
+      Some(perform_paste(w, Some(draft), target_editable))
+    Clear => Some(perform_clear(w))
+    ToggleDrawer =>
+      match view {
+        Capture =>
+          Some(
+            (
+              {
+                ..w,
+                mode: Drafting(draft, queue_open=!queue_open, view=Capture),
+              },
+              [],
+            ),
+          )
+        Settings =>
+          Some(
+            ({ ..w, mode: Drafting(draft, queue_open=true, view=Capture), }, []),
+          )
       }
-      Some(({ ..w, mode: Drafting(draft, view=next_view), }, []))
-    }
     ToggleSettings => {
       let next_view : PanelView = match view {
         Settings => Capture
-        Capture | StackDrawer => Settings
+        Capture => Settings
       }
-      Some(({ ..w, mode: Drafting(draft, view=next_view), }, []))
+      Some(({ ..w, mode: Drafting(draft, queue_open~, view=next_view), }, []))
     }
     AnnotateStart | AnnotateKey(down=true) => Some(start_annotate(w))
-    CloseOverlay => Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+    CloseOverlay =>
+      Some(
+        ({ ..w, mode: Drafting(draft, queue_open=false, view=Capture), }, []),
+      )
     _ => None
   }
 }
@@ -425,7 +532,9 @@ fn step_voice_setup(
         ({ ..w, voice: Preparing, }, [ReloadVoiceModel(w.config.voice_model)]),
       )
     EditVoiceSetup | Capture(_) =>
-      Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+      Some(
+        ({ ..w, mode: Drafting(draft, queue_open=false, view=Capture), }, []),
+      )
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
@@ -436,7 +545,9 @@ fn step_voice_setup(
       if save {
         Some(({ ..w, mode: Idle, }, []))
       } else {
-        Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+        Some(
+          ({ ..w, mode: Drafting(draft, queue_open=false, view=Capture), }, []),
+        )
       }
     _ => None
   }
@@ -538,10 +649,7 @@ fn step_annotating(
           ),
         )
       } else {
-        let body = format_annotation_body("", path)
-        let note : Note = { quote: "", body, }
-        let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
-        Some(({ ..next_w, mode: Idle, meter: Meter::empty(), }, [Save]))
+        Some(finish_annotation_note(w, "", path))
       }
     }
     AnnotateError(msg) => {
@@ -585,10 +693,7 @@ fn step_annotate_transcribing(
   match event {
     Final(take~, text) => {
       guard take == w.take else { return Some((w, [])) }
-      let body = format_annotation_body(text, image_path)
-      let note : Note = { quote: "", body, }
-      let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
-      Some(({ ..next_w, mode: Idle, meter: Meter::empty(), }, [Save]))
+      Some(finish_annotation_note(w, text, image_path))
     }
     Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     _ => None
@@ -614,6 +719,55 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       })
       (next_w, [Save])
     }
+    DetachNoteExcerpt(index~) => {
+      let notes = w.active_stack().notes
+      guard index >= 0 && index < notes.length() else { return (w, []) }
+      let cur = notes[index]
+      guard !cur.quote.is_empty() else { return (w, []) }
+      let next_w = w.with_active_stack(fn(s) {
+        let next_notes = s.notes.copy()
+        if trimmed(cur.body).is_empty() && cur.frames.is_empty() {
+          ignore(next_notes.remove(index))
+        } else {
+          next_notes[index] = { ..cur, quote: "", }
+        }
+        { ..s, notes: next_notes, }
+      })
+      (next_w, [Save])
+    }
+    DeleteNoteFrame(note_index~, frame_index~) => {
+      let notes = w.active_stack().notes
+      guard note_index >= 0 && note_index < notes.length() else {
+        return (w, [])
+      }
+      let cur = notes[note_index]
+      guard frame_index >= 0 && frame_index < cur.frames.length() else {
+        return (w, [])
+      }
+      let next_frames = cur.frames.copy()
+      ignore(next_frames.remove(frame_index))
+      let next_cs = if next_frames.length() <= 1 {
+        ""
+      } else {
+        cur.contact_sheet
+      }
+      let next_w = w.with_active_stack(fn(s) {
+        let next_notes = s.notes.copy()
+        if cur.quote.is_empty() &&
+          trimmed(cur.body).is_empty() &&
+          next_frames.is_empty() {
+          ignore(next_notes.remove(note_index))
+        } else {
+          next_notes[note_index] = {
+            ..cur,
+            frames: next_frames,
+            contact_sheet: next_cs,
+          }
+        }
+        { ..s, notes: next_notes, }
+      })
+      (next_w, [Save])
+    }
     DeleteNote(index~) => {
       let notes = w.active_stack().notes
       guard index >= 0 && index < notes.length() else { return (w, []) }
@@ -624,29 +778,9 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       })
       (next_w, [Save])
     }
-    RenameStack(name) => {
-      let cleaned = trimmed(name)
-      let resolved = if cleaned.is_empty() {
-        "Stack \{w.active.index() + 1}"
-      } else {
-        cleaned
-      }
-      guard w.active_stack().name != resolved else { return (w, []) }
-      let next_cfg = w.config.with_name(w.active.index(), resolved)
-      let next_w = w.with_active_stack(fn(s) { { ..s, name: resolved, } })
-      ({ ..next_w, config: next_cfg, }, [Save, SaveConfig])
-    }
-    SetStackPrompt(prompt) => {
-      guard w.active_stack().prompt != prompt else { return (w, []) }
-      (w.with_active_stack(fn(s) { { ..s, prompt, } }), [Save])
-    }
     Edited(stack~, notes) => {
       guard w.stack(stack).notes != notes else { return (w, []) }
       (w.with_stack(stack, fn(s) { s.with_notes(notes) }), [])
-    }
-    EditedPrompt(stack~, prompt) => {
-      guard w.stack(stack).prompt != prompt else { return (w, []) }
-      (w.with_stack(stack, fn(s) { { ..s, prompt, } }), [])
     }
     UndoPaste => {
       guard w.paste_archive is Some(archive) else { return (w, []) }
@@ -682,10 +816,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       if model_changed && w.voice != NotLoaded {
         effs.push(ReloadVoiceModel(cfg.voice_model))
       }
-      let stacks = FixedArray::makei(stack_count, fn(i) {
-        { ..w.stacks[i], name: cfg.names[i], }
-      })
-      ({ ..w, stacks, config: cfg, }, effs)
+      ({ ..w, config: cfg, }, effs)
     }
     SetShortcut(action, shortcut) => {
       let idx = action.index()
@@ -725,7 +856,8 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
     step_resting(w, event)
   } else {
     match w.mode {
-      Drafting(draft, view~) => step_drafting(w, draft, view, event)
+      Drafting(draft, queue_open~, view~) =>
+        step_drafting(w, draft, queue_open, view, event)
       VoiceSetup(draft, save~) => step_voice_setup(w, draft, save, event)
       Recording(draft, save~, latched~, down_ms~) =>
         step_recording(w, draft, save, latched, down_ms, event)

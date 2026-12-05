@@ -70,20 +70,20 @@ fn main {
   )
 
   @sys.sp_keys_install()
-  let is_first_run = ctrl.load_config_once()
+  let is_first_run = ctrl.load_config_once(
+    default_voice_model=@sys.sp_default_voice_model(),
+  )
   @sys.sp_keys_bind(ctrl.world.config.keys)
 
-  // Preload the configured voice model into memory at launch so pressing Speak
-  // starts recording immediately instead of pausing for setup.
-  ctrl.send(@core.VoiceChanged(@core.Preparing))
-  @sys.sp_speech_load_model(ctrl.world.config.voice_model)
+  // Preload the configured voice model into memory at launch ONLY when its
+  // weights are already cached on disk; never trigger a network download
+  // silently before the user presses Speak.
+  if @sys.sp_speech_model_cached(ctrl.world.config.voice_model) {
+    ctrl.send(@core.VoiceChanged(@core.Preparing))
+    @sys.sp_speech_load_model(ctrl.world.config.voice_model)
+  }
 
-  ignore(
-    timers.every(1.0, fn(_t) {
-      ctrl.poll_stacks()
-      live.render_status_menu(ctrl.world)
-    }),
-  )
+  ignore(timers.every(1.0, fn(_t) { live.render_status_menu(ctrl.world) }))
 
   if is_first_run {
     ctrl.send(@core.Capture(selection=""))

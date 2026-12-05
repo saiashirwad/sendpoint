@@ -10,6 +10,8 @@ pub(all) struct Draft {
   quote : String
   detached_quote : String
   body : String
+  frames : Array[Frame]
+  contact_sheet : String
 }
 
 ///|
@@ -17,15 +19,23 @@ pub fn Draft::new(
   quote~ : String,
   body~ : String = "",
   detached_quote~ : String = "",
+  frames~ : Array[Frame] = [],
+  contact_sheet~ : String = "",
 ) -> Draft {
-  { quote, detached_quote, body, }
+  { quote, detached_quote, body, frames, contact_sheet, }
+}
+
+///|
+pub fn Draft::has_content(self : Draft) -> Bool {
+  !trimmed(self.quote).is_empty() ||
+  !trimmed(self.body).is_empty() ||
+  !self.frames.is_empty()
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) enum PanelView {
   Capture
-  StackDrawer
   Settings
 }
 
@@ -34,19 +44,20 @@ pub(all) enum PanelView {
 pub(all) struct PasteArchive {
   stack : StackId
   notes : Array[Note]
+  cleared : Bool
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) enum Mode {
   Idle
-  Drafting(Draft, view~ : PanelView)
+  Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
   Annotating(recording~ : Bool)
   AnnotateTranscribing(image_path~ : String)
-  VoicePreview(Draft, preview_id~ : Int32)
+  VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
   Notice(String, notice_id~ : Int32)
@@ -68,11 +79,20 @@ pub fn Mode::is_resting(self : Mode) -> Bool {
 }
 
 ///|
-/// Active panel view: only `Drafting` can show the stack drawer or settings.
+/// Active panel view: only `Drafting` can show Settings.
 pub fn Mode::panel_view(self : Mode) -> PanelView {
   match self {
-    Drafting(_, view~) => view
+    Drafting(_, view~, ..) => view
     _ => Capture
+  }
+}
+
+///|
+/// Whether the inline Queue section is currently expanded above the composer.
+pub fn Mode::is_queue_open(self : Mode) -> Bool {
+  match self {
+    Drafting(_, queue_open~, view=Capture) => queue_open
+    _ => false
   }
 }
 
@@ -112,11 +132,11 @@ pub(all) struct World {
 }
 
 ///|
-/// Create the initial idle `World` with default configuration and empty stacks.
+/// Create the initial idle `World` with default configuration and empty queues.
 pub fn World::default() -> World {
   let config = Config::default()
   {
-    stacks: Stack::default_all(config.names),
+    stacks: Stack::default_all(),
     active: StackId::first(),
     mode: Idle,
     meter: Meter::empty(),
@@ -179,12 +199,11 @@ pub(all) enum Event {
   ToggleSettings
   CloseOverlay
   EditNote(index~ : Int32, body~ : String)
+  DetachNoteExcerpt(index~ : Int32)
+  DeleteNoteFrame(note_index~ : Int32, frame_index~ : Int32)
   DeleteNote(index~ : Int32)
-  RenameStack(String)
-  SetStackPrompt(String)
-  Paste
+  Paste(target_editable~ : Bool)
   UndoPaste
-  Open
   Clear
   Configure(Config)
   SetShortcut(Action, Shortcut?)
@@ -193,10 +212,10 @@ pub(all) enum Event {
   RetryVoice
   EditVoiceSetup
   EditVoicePreview
+  DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
   Edited(stack~ : StackId, Array[Note])
-  EditedPrompt(stack~ : StackId, String)
 }
 
 ///|
@@ -210,9 +229,9 @@ pub(all) enum Effect {
   AnnotateEnd
   ReloadVoiceModel(String)
   PasteText(String)
+  CopyText(String)
   Save
   SaveConfig
-  OpenStack(StackId)
   BindKeys
   ExpirePreview(Int32)
   ExpireToast(Int32)

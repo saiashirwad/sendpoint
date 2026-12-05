@@ -534,6 +534,32 @@ static void *sp_load_worker(void *arg) {
   return NULL;
 }
 
+int32_t mbt_sp_speech_model_cached(const char *repo) {
+  sp_model_spec_t spec = sp_resolve_model_spec(repo);
+  const char *home = getenv("HOME");
+  if (home == NULL || home[0] == '\0') home = "/tmp";
+  char model_dir[2048];
+  snprintf(model_dir, sizeof(model_dir),
+           "%s/Library/Caches/app.sendpoint/models/%s", home, spec.id);
+  return sp_model_dir_ready(model_dir, spec.is_qwen3) ? 1 : 0;
+}
+
+void *mbt_sp_default_voice_model(void) {
+  int32_t tok = objc2_gil_release();
+  const char *chosen = "parakeet-unified-en-0.6b-int8";
+  @autoreleasepool {
+    NSArray<NSString *> *langs = [NSLocale preferredLanguages];
+    if (langs != nil && [langs count] > 0) {
+      NSString *primary = [[langs objectAtIndex:0] lowercaseString];
+      if (![primary hasPrefix:@"en"]) {
+        chosen = "qwen3-asr-0.6b-int8";
+      }
+    }
+  }
+  objc2_gil_restore(tok);
+  return objc2_cstr_to_bytes(chosen);
+}
+
 void mbt_sp_speech_load_model(const char *repo) {
   int32_t gen = atomic_fetch_add(&s_load_gen, 1) + 1;
   char *repo_copy = strdup(repo ? repo : "parakeet-unified-en-0.6b-int8");

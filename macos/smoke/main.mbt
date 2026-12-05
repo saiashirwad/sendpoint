@@ -11,6 +11,8 @@ extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Unit = "mbt_sp_compose_a
 struct MockHost {
   mut renders : Int32
   pasted : Array[String]
+  copied : Array[String]
+  mut editable_focused : Bool
   opened : Array[String]
   mut bound : Bool
   started : Array[Int32]
@@ -26,6 +28,8 @@ fn MockHost::new() -> MockHost {
   {
     renders: 0,
     pasted: [],
+    copied: [],
+    editable_focused: true,
     opened: [],
     bound: false,
     started: [],
@@ -80,6 +84,16 @@ impl @host.Host for MockHost with fn reload_voice_model(self, model) {
 ///|
 impl @host.Host for MockHost with fn paste_text(self, text) {
   self.pasted.push(text)
+}
+
+///|
+impl @host.Host for MockHost with fn copy_text(self, text) {
+  self.copied.push(text)
+}
+
+///|
+impl @host.Host for MockHost with fn is_editable_focused(self) -> Bool {
+  self.editable_focused
 }
 
 ///|
@@ -141,15 +155,11 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   }
 
   let seed_notes : Array[@core.Note] = [
-    { quote: "Seed quote", body: "Seed body", },
+    @core.Note::new(quote="Seed quote", body="Seed body"),
   ]
   @host.write_text_atomic(
     @host.stack_path(data_dir, sid(0)),
-    @core.stack_document(
-      name="Seed",
-      notes=seed_notes,
-      prompt="Review context:",
-    ),
+    @core.stack_document(name="Queue", notes=seed_notes),
   ) catch {
     err => smoke_require(false, root, "seed stack write: \{err}")
   }
@@ -157,8 +167,6 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   let initial_config =
     #|[keys]
     #|note = ""
-    #|[stacks]
-    #|1 = "Smoke stack"
     #|[voice]
     #|model = "parakeet-unified-en-0.6b-int8"
     #|
@@ -170,21 +178,16 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   let ctrl = @host.AppController::new(data_dir~, config_path~, host=mock)
   let selection_val : Ref[String?] = { val: Some("Selected passage"), }
 
-  // 1. Launch load (notes + per-stack prompt)
+  // 1. Launch load (notes)
   smoke_require(
-    ctrl.world.stack(sid(0)).notes == seed_notes &&
-    ctrl.world.stack(sid(0)).prompt == "Review context:",
+    ctrl.world.stack(sid(0)).notes == seed_notes,
     root,
-    "launch load notes and prompt",
+    "launch load notes",
   )
 
   // 2. Startup config load
   ignore(ctrl.load_config_once())
-  smoke_require(
-    mock.bound && ctrl.world.stack(sid(0)).name == "Smoke stack",
-    root,
-    "startup config load and key binding",
-  )
+  smoke_require(mock.bound, root, "startup config load and key binding")
 
   // 3. Typing note persists to disk
   ctrl.on_key(0, true, fn() { selection_val.val }, fn() { () })
@@ -197,43 +200,42 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "typed note persisted",
   )
 
-  // 4. Open escape hatch writes heading before opening
-  ctrl.send(@core.Open)
+  // 4. Unfocused Paste keeps queue intact and copies to clipboard
+  mock.editable_focused = false
+  let expected_paste = @core.export_markdown(ctrl.world.stack(sid(0)).notes)
+  ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
-    mock.opened == [@host.stack_path(data_dir, sid(0))],
+    mock.copied == [expected_paste] &&
+    ctrl.world.stack(sid(0)).notes.length() == 2,
     root,
-    "open effect",
+    "unfocused paste copies without clearing queue",
   )
-  let after_open = @host.read_text_file(@host.stack_path(data_dir, sid(0))).unwrap_or(
-    "",
-  )
-  smoke_require(
-    after_open.has_prefix("# Smoke stack"),
-    root,
-    "stack heading updated",
-  )
+  mock.editable_focused = true
 
-  // 5. Paste prepends per-stack prompt, shows PasteToast, and UndoPaste restores
-  let expected_paste = @core.export_markdown(
-    "Review context:",
-    ctrl.world.stack(sid(0)).notes,
-  )
+  // 5. Focused Paste shows PasteToast, and UndoPaste restores
   ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
     mock.pasted == [expected_paste] &&
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.is_empty() &&
     ctrl.world.paste_archive is Some(_),
     root,
-    "paste with prompt, archive, and persisted clear",
+    "paste with archive and persisted clear",
   )
   ctrl.send(@core.UndoPaste)
   smoke_require(
     ctrl.world.stack(sid(0)).notes.length() == 2 &&
     ctrl.world.paste_archive is None,
     root,
-    "undo paste restores stack",
+    "undo paste restores queue",
   )
   ctrl.send(@core.Clear)
+  smoke_require(
+    ctrl.world.mode is @core.PasteToast(_, ..) &&
+    ctrl.world.stack(sid(0)).notes.is_empty(),
+    root,
+    "clear enters undoable PasteToast",
+  )
+  ctrl.send(@core.Cancel)
 
   // 6. Hybrid voice: hold >= 250ms stops on release and enters VoicePreview
   selection_val.val = None
@@ -264,7 +266,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Final(take=take1, "Spoken annotation"))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
-    [{ quote: "Fallback speech quote", body: "Spoken annotation", }],
+    [@core.Note::new(quote="Fallback speech quote", body="Spoken annotation")],
     root,
     "final speech persisted with quote",
   )
@@ -273,7 +275,12 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Commit)
   smoke_require(
     ctrl.world.stack(sid(0)).notes ==
-    [{ quote: "Fallback speech quote", body: "Spoken annotation fixed", }],
+    [
+      @core.Note::new(
+        quote="Fallback speech quote",
+        body="Spoken annotation fixed",
+      ),
+    ],
     root,
     "EditVoicePreview updates saved note without duplicating",
   )
@@ -326,10 +333,13 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Final(take=take3, "Check alignment"))
   smoke_require(
     ctrl.world.stack(sid(0)).notes.length() == 2 &&
-    ctrl.world.stack(sid(0)).notes[1].body ==
-    "Check alignment\n\n![Annotation](/tmp/smoke-shot.png)",
+    ctrl.world.stack(sid(0)).notes[1] ==
+    @core.Note::new(body="Check alignment", frames=[
+      @core.Frame::new(path="/tmp/smoke-shot.png"),
+    ]) &&
+    ctrl.world.mode is @core.VoicePreview(_, ..),
     root,
-    "annotate finish + speech persists markdown image",
+    "annotate finish + speech persists typed frame and shows VoicePreview",
   )
   ctrl.send(@core.DeleteNote(index=1))
   ctrl.send(@core.Cancel)
@@ -353,28 +363,10 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "native settings saved to config.toml",
   )
 
-  // 9. Inline drawer mutations + external Markdown poll
-  let external : Array[@core.Note] = [
-    { quote: "Editor quote", body: "Editor body", },
-  ]
-  @host.write_text_atomic(
-    @host.stack_path(data_dir, sid(0)),
-    @core.stack_document(name="External", notes=external, prompt="Disk prompt"),
-  ) catch {
-    err => smoke_require(false, root, "external write: \{err}")
-  }
-  ctrl.poll_stacks()
-  smoke_require(
-    ctrl.world.stack(sid(0)).notes == external &&
-    ctrl.world.stack(sid(0)).prompt == "Disk prompt",
-    root,
-    "external Markdown poll loads notes and prompt",
-  )
-
   smoke_require(mock.renders > 10, root, "renders occurred")
   @host.rm_rf(root)
   println(
-    "Integration smoke: passed (v2 unified panel, hybrid voice, voice preview, undo paste, native settings, drawer)",
+    "Integration smoke: passed (clean-slate unified panel, hybrid voice, voice preview, undo paste, native settings)",
   )
   @sys.sp_exit(0)
 }
@@ -382,26 +374,20 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
 ///|
 /// Sample world shared by the UI smoke and the film storyboard.
 fn smoke_base_world() -> @core.World {
-  @core.World::default()
-  .with_stack(sid(0), fn(_s) {
+  @core.World::default().with_stack(sid(0), fn(s) {
     {
-      name: "Inbox",
-      prompt: "Review context: Please address each note.",
+      ..s,
       notes: [
-        {
-          quote: "if next_w.mode != Idle",
-          body: "Check edge case in world.mbt",
-        },
-        {
-          quote: "Selection.paste",
-          body: "Restore prior clipboard after Cmd+V",
-        },
+        @core.Note::new(
+          quote="if next_w.mode != Idle",
+          body="Check edge case in world.mbt",
+        ),
+        @core.Note::new(
+          quote="Selection.paste",
+          body="Restore prior clipboard after Cmd+V",
+        ),
       ],
     }
-  })
-  .with_stack(sid(1), fn(s) { { ..s, name: "Next", } })
-  .with_stack(sid(2), fn(s) {
-    { ..s, notes: [{ quote: "", body: "Benchmark Qwen3-ASR-0.6B warmup", }], }
   })
 }
 
@@ -443,6 +429,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
           quote="let final_w = if next_w.mode != Idle",
           body="Check edge case in world.mbt",
         ),
+        queue_open=false,
         view=Capture,
       ),
       voice: @core.Ready,
@@ -461,7 +448,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: note-editor frame invalid")
       @sys.sp_exit(1)
     }
-    if cs.text_by_testid("queue-pill-label") != Some("Inbox · 2") ||
+    if cs.text_by_testid("queue-pill-label") != Some("2 notes") ||
       cs.text_by_testid("excerpt-text") !=
       Some("let final_w = if next_w.mode != Idle") {
       @sys.sp_eprintln(
@@ -478,6 +465,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft,
       mode: @core.Drafting(
         @core.Draft::new(quote="let final_w = if next_w.mode != Idle", body=""),
+        queue_open=false,
         view=Capture,
       ),
     }
@@ -491,10 +479,29 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
 
     let w_drawer_base = w_draft.with_active_stack(fn(s) {
-      s.push_note({
-        quote: "",
-        body: "Keep retries at 2 max and align the footer pill.\n\nContact sheet: \{shot_dir}/card-drafting.png\n- #1 (0:00) [start] — \{shot_dir}/card-drafting.png\n- #2 (0:02) [marked] — \{shot_dir}/card-drafting.png\n- #3 (0:04) [marked] — \{shot_dir}/card-drafting.png",
-      })
+      s.push_note(
+        @core.Note::new(
+          body="Keep retries at 2 max and align the footer pill.",
+          frames=[
+            @core.Frame::new(
+              path="\{shot_dir}/card-drafting.png",
+              elapsed="0:00",
+              label="start",
+            ),
+            @core.Frame::new(
+              path="\{shot_dir}/card-drafting.png",
+              elapsed="0:02",
+              label="marked",
+            ),
+            @core.Frame::new(
+              path="\{shot_dir}/card-drafting.png",
+              elapsed="0:04",
+              label="marked",
+            ),
+          ],
+          contact_sheet="\{shot_dir}/card-drafting.png",
+        ),
+      )
     })
     let w_drawer : @core.World = {
       ..w_drawer_base,
@@ -503,7 +510,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
           quote="let final_w = if next_w.mode != Idle",
           body="Check edge case in world.mbt",
         ),
-        view=StackDrawer,
+        queue_open=true,
+        view=Capture,
       ),
     }
     panels.render(w_drawer)
@@ -515,8 +523,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     if cs.node_by_testid("stack-drawer") is None ||
       cs.node_by_testid("drawer-paste-btn") is None ||
+      cs.node_by_testid("note-editor") is None ||
       cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
-      @sys.sp_eprintln("UI smoke failed: inline stack drawer nodes missing")
+      @sys.sp_eprintln("UI smoke failed: unified queue drawer nodes missing")
       @sys.sp_exit(1)
     }
     if !cs.capture_window_png("\{shot_dir}/card-drawer.png") {
@@ -527,8 +536,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_preview : @core.World = {
       ..w_draft,
       mode: @core.VoicePreview(
-        @core.Draft::new(
-          quote="",
+        @core.Note::new(
           body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
         ),
         preview_id=1,
@@ -548,7 +556,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_paste : @core.World = {
       ..w_draft,
       mode: @core.PasteToast(
-        { stack: sid(0), notes: w_draft.stack(sid(0)).notes, },
+        { stack: sid(0), notes: w_draft.stack(sid(0)).notes, cleared: false, },
         toast_id=1,
       ),
     }
@@ -580,7 +588,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 
     let w_settings : @core.World = {
       ..w_draft,
-      mode: @core.Drafting(@core.Draft::new(quote="", body=""), view=Settings),
+      mode: @core.Drafting(
+        @core.Draft::new(quote="", body=""),
+        queue_open=false,
+        view=Settings,
+      ),
     }
     panels.render(w_settings)
     panels.flush()
@@ -702,7 +714,11 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     let drafting = fn(body : String) -> @core.World {
       {
         ..base,
-        mode: @core.Drafting(@core.Draft::new(quote~, body~), view=Capture),
+        mode: @core.Drafting(
+          @core.Draft::new(quote~, body~),
+          queue_open=false,
+          view=Capture,
+        ),
         voice: @core.Ready,
       }
     }
@@ -809,8 +825,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       {
         ..drafting(""),
         mode: @core.VoicePreview(
-          @core.Draft::new(
-            quote="",
+          @core.Note::new(
             body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
           ),
           preview_id=1,
@@ -825,7 +840,8 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
         voice: @core.Ready,
         mode: @core.Drafting(
           @core.Draft::new(quote="", body=""),
-          view=StackDrawer,
+          queue_open=true,
+          view=Capture,
         ),
       },
       1.6,
@@ -835,7 +851,7 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       {
         ..drafting(""),
         mode: @core.PasteToast(
-          { stack: sid(0), notes: base.stack(sid(0)).notes, },
+          { stack: sid(0), notes: base.stack(sid(0)).notes, cleared: false, },
           toast_id=1,
         ),
       },
@@ -846,7 +862,11 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       {
         ..base,
         voice: @core.Ready,
-        mode: @core.Drafting(@core.Draft::new(quote="", body=""), view=Settings),
+        mode: @core.Drafting(
+          @core.Draft::new(quote="", body=""),
+          queue_open=false,
+          view=Settings,
+        ),
       },
       1.6,
     )

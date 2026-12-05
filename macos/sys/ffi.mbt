@@ -36,6 +36,9 @@ extern "C" fn cc_sp_event_text() -> Bytes = "mbt_sp_event_text"
 extern "C" fn cc_sp_ax_trusted(prompt : Int32) -> Int32 = "mbt_sp_ax_trusted"
 
 ///|
+extern "C" fn cc_sp_ax_is_editable_focused() -> Int32 = "mbt_sp_ax_is_editable_focused"
+
+///|
 extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
 
 ///|
@@ -65,6 +68,13 @@ extern "C" fn cc_sp_keys_bind_commit(count : Int32) -> Unit = "mbt_sp_keys_bind_
 ///|
 #borrow(repo)
 extern "C" fn cc_sp_speech_load_model(repo : Bytes) -> Unit = "mbt_sp_speech_load_model"
+
+///|
+#borrow(repo)
+extern "C" fn cc_sp_speech_model_cached(repo : Bytes) -> Int32 = "mbt_sp_speech_model_cached"
+
+///|
+extern "C" fn cc_sp_default_voice_model() -> Bytes = "mbt_sp_default_voice_model"
 
 ///|
 extern "C" fn cc_sp_speech_start(take : Int32) -> Unit = "mbt_sp_speech_start"
@@ -143,6 +153,11 @@ pub fn sp_ax_trusted(prompt : Bool) -> Bool {
 }
 
 ///|
+pub fn sp_ax_is_editable_focused() -> Bool {
+  cc_sp_ax_is_editable_focused() != 0
+}
+
+///|
 pub fn sp_selection_read() -> String? {
   let b = cc_sp_selection_read_tagged()
   if b.length() > 0 && b[0] == b'1' {
@@ -188,6 +203,16 @@ pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
 ///|
 pub fn sp_speech_load_model(repo : String) -> Unit {
   cc_sp_speech_load_model(cstr_bytes(repo))
+}
+
+///|
+pub fn sp_speech_model_cached(repo : String) -> Bool {
+  cc_sp_speech_model_cached(cstr_bytes(repo)) != 0
+}
+
+///|
+pub fn sp_default_voice_model() -> String {
+  @utf8.decode_lossy(cc_sp_default_voice_model()[:])
 }
 
 ///|

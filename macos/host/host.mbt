@@ -13,6 +13,8 @@ pub(open) trait Host {
   fn annotate_end(Self) -> Unit
   fn reload_voice_model(Self, String) -> Unit
   fn paste_text(Self, String) -> Unit
+  fn copy_text(Self, String) -> Unit
+  fn is_editable_focused(Self) -> Bool
   fn open_file(Self, String) -> Unit
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
@@ -105,6 +107,16 @@ pub impl Host for LiveHost with fn paste_text(self, text) {
 }
 
 ///|
+pub impl Host for LiveHost with fn copy_text(_self, text) {
+  copy_text_to_clipboard(text)
+}
+
+///|
+pub impl Host for LiveHost with fn is_editable_focused(_self) -> Bool {
+  @sys.sp_ax_is_editable_focused()
+}
+
+///|
 pub impl Host for LiveHost with fn open_file(_self, path) {
   open_in_editor(path)
 }
@@ -116,7 +128,7 @@ pub impl Host for LiveHost with fn bind_keys(_self, keys) {
 
 ///|
 pub impl Host for LiveHost with fn schedule_preview_expiry(self, _id, on_expire) {
-  self.timers.after(0.95, on_expire)
+  self.timers.after(1.8, on_expire)
 }
 
 ///|
