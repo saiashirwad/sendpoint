@@ -2,7 +2,7 @@
 
 A small macOS tool for reading and responding to long text — especially AI agent outputs. Select a passage, talk or type over it, stack up a few comments as you read, and paste them all back at once.
 
-![Sendpoint demo](docs/demo.svg)
+![Sendpoint demo](docs/demo.webp)
 
 ## Usage
 

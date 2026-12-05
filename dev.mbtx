@@ -675,9 +675,14 @@ async fn run_film_target(
   for ext in ["svg", "mp4", "webp"] {
     @fs.remove("\{base}.\{ext}", allow_missing=true)
   }
+  let extra_env : Map[String, String] = match @env.get_env_var("FILM_FORMATS") {
+    Some(s) if !s.is_empty() => Map([])
+    _ => env_with([("FILM_FORMATS", "webp,mp4")])
+  }
   let res = @process.run(
     "sh",
     ["-c", "\"$1\" \"$2\" \"$3\" </dev/null", "_", smoke_bin, flag, base],
+    extra_env~,
     stdout=Inherit,
     stderr=Inherit,
     accepted_exit_code=fn(_) { true },

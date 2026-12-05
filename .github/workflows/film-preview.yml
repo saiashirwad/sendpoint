@@ -14,8 +14,7 @@ permissions:
 env:
   FILM_FPS: "30"          # video frame rate (1..240)
   FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
-  FILM_SVG_BURST: "12"    # most frames of one tick burst kept in the SVG
-  FILM_FORMATS: "svg,mp4,webp" # files to write: svg, mp4, webp (comma list)
+  FILM_FORMATS: "webp,mp4" # files to write: webp, mp4, svg (comma list)
   FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
   FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
 
@@ -50,7 +49,6 @@ jobs:
       - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
         with:
           name: demo
-          svg: docs/demo.svg
           webp: docs/demo.webp
           mp4: docs/demo.mp4
           comment-title: Product demo preview
@@ -59,7 +57,6 @@ jobs:
       - uses: saiashirwad/mbt-film/.github/actions/preview@651a55eae5c9c7be7c6bcfb74d04c6ad1ac2ee02
         with:
           name: states
-          svg: docs/states.svg
           webp: docs/states.webp
           mp4: docs/states.mp4
           comment-title: UI states preview
