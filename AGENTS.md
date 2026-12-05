@@ -22,7 +22,7 @@ Sendpoint is a native macOS scratchpad and voice note utility built in **MoonBit
 - **`moon run dev.mbtx build [release|debug]`**: Builds the production bundle (`dist/Sendpoint.app`) concurrently, bundling native binaries, dylibs, frameworks, and resource bundles.
 - **`moon run dev.mbtx shots`**: Renders offscreen Retina PNG screenshots into `.build/shots/` for visual regression testing.
 - **`moon run dev.mbtx fetch-vendor`**: Fetches pinned vendor SHAs and strips unused OS packages. **Bootstrap on a fresh clone:** `moon run - fetch-vendor < dev.mbtx` (plain `moon run dev.mbtx ...` fails while `vendor/*` workspace members are missing).
-- **`moon run dev.mbtx film`**: Records `docs/demo.svg` + `docs/demo.mp4` offscreen (windows parked at -30000,-30000, no focus steal; MP4 needs `ffmpeg`).
+- **`moon run dev.mbtx film [all|demo|states]`**: Records `docs/demo.{svg,mp4}` (staged Agent Chat product demo) and `docs/states.{svg,mp4}` (all UI card states) offscreen (windows parked at -30000,-30000, no focus steal; MP4 needs `ffmpeg`).
 - **`moon run dev.mbtx smoke`**: Executes app validation checks (`--bridge-check`, `--integration-smoke`, `--ui-smoke`).
 - **`moon run dev.mbtx install`**: Builds, quits the running copy, installs to `/Applications/Sendpoint.app`, and relaunches it.
 

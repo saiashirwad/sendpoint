@@ -41,11 +41,17 @@ jobs:
       - name: Fetch vendor deps
         run: moon run - fetch-vendor < dev.mbtx
 
-      - name: Record film
+      - name: Record films (demo + UI states)
         run: moon run dev.mbtx film
 
       - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
         with:
           svg: docs/demo.svg
           mp4: docs/demo.mp4
-          comment-title: Film preview
+          comment-title: Product demo preview
+
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+        with:
+          svg: docs/states.svg
+          mp4: docs/states.mp4
+          comment-title: UI states preview
