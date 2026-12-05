@@ -12,11 +12,10 @@ permissions:
 
 # Recording settings read by the smoke recorder (Options::from_env). Defaults shown.
 env:
-  FILM_FPS: "30"          # video frame rate (1..240)
-  FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
-  FILM_FORMATS: "webp,mp4" # files to write: webp, mp4, svg (comma list)
-  FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
-  FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
+  FILM_FPS: "30"       # frame rate (1..240)
+  FILM_SCALE: "2"      # pixels per point
+  FILM_FORMATS: "webp" # files to write: webp, mp4, svg (comma list)
+  FILM_MP4_BG: "black" # canvas padding colour behind smaller frames
 
 concurrency:
   group: film-preview-${{ github.event.pull_request.number || github.ref }}
@@ -47,7 +46,6 @@ jobs:
         with:
           name: demo
           webp: docs/demo.webp
-          mp4: docs/demo.mp4
           comment-title: Product demo preview
           artifact-name: film-demo
 
@@ -55,6 +53,5 @@ jobs:
         with:
           name: states
           webp: docs/states.webp
-          mp4: docs/states.mp4
           comment-title: UI states preview
           artifact-name: film-states
