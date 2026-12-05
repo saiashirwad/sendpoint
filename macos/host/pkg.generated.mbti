@@ -3,6 +3,7 @@ package "texoport/sendpoint/macos/host"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
   "opraying/objc2/AppKit",
   "opraying/objc2/Foundation",
   "opraying/ui-native/UiAppKit",
@@ -18,6 +19,8 @@ pub fn copy_text_to_clipboard(String) -> Unit
 pub fn default_config_path() -> String
 
 pub fn default_data_dir() -> String
+
+pub fn define_voice_ribbon(@UiAppKit.AppKitSurface, reduce_motion? : @ref.Ref[Bool], driven? : Bool) -> VoiceRibbons
 
 pub fn file_mtime_ms(String) -> Int64
 
@@ -103,6 +106,7 @@ pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
 pub fn Panels::card_window(Self) -> @AppKit.NSWindow
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
+pub fn Panels::measure_motion_cost(Self, frames? : Int32) -> (Double, Double, Double)
 pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit
 pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
@@ -120,6 +124,13 @@ pub fn Timers::after(Self, Double, () -> Unit) -> Unit
 pub fn Timers::every(Self, Double, (@Foundation.NSTimer) -> Unit) -> @Foundation.NSTimer
 pub fn Timers::invalidate_all(Self) -> Unit
 pub fn Timers::new() -> Self
+
+pub struct VoiceRibbons {
+  // private fields
+}
+pub fn VoiceRibbons::has_live(Self) -> Bool
+pub fn VoiceRibbons::step(Self, Double, Double) -> Unit
+pub fn VoiceRibbons::sync_bounds(Self) -> Unit
 
 // Type aliases
 

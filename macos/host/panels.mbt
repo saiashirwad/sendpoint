@@ -13,7 +13,7 @@ fn make_card_backdrop(
   let cv = @AppKit.NSView::with_frame(
     @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
   )
-  cv.set_corner_radius(panel_corner_radius(height))
+  cv.set_corner_radius(panel_corner_radius(height), masks_to_bounds=false)
   set_graphite_background(cv, opacity)
   if cv.layer() is Some(layer) {
     layer.set_corner_curve(
@@ -47,7 +47,7 @@ fn style_floating_panel(
   opacity : Double,
   ignores_mouse~ : Bool,
   movable~ : Bool,
-) -> Unit {
+) -> (@AppKit.NSView, @AppKit.NSView) {
   win.set_level(3L) // NSFloatingWindowLevel
   win.set_collection_behavior(
     @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
@@ -55,7 +55,8 @@ fn style_floating_panel(
   )
   win.set_opaque(false)
   win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(true)
+  // The card backdrop casts its own shadow, which follows it during motion.
+  win.set_has_shadow(false)
   win.set_hides_on_deactivate(false)
   win.set_released_when_closed(false)
   win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
@@ -66,7 +67,28 @@ fn style_floating_panel(
   .set_appearance(
     @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
   )
-  win.set_view(view=make_card_backdrop(width, height, opacity))
+  // The window is a clear canvas a little larger than the card. The card
+  // is drawn inside it: a graphite backdrop (with its own layer shadow) and
+  // a rounded clip view that will hold the UiNative root. Card motion only
+  // moves/resizes these layers, never the window, and never re-lays out.
+  let content = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
+  )
+  content.set_wants_layer(true)
+  let backdrop = make_card_backdrop(width, height, opacity)
+  let clip = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
+  )
+  clip.set_corner_radius(panel_corner_radius(height))
+  if clip.layer() is Some(layer) {
+    layer.set_corner_curve(
+      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
+    )
+  }
+  content.add_subview(backdrop)
+  content.add_subview(clip)
+  win.set_view(view=content)
+  (backdrop, clip)
 }
 
 ///|
@@ -75,7 +97,7 @@ fn create_card_panel(
   height : Double,
   opacity : Double,
   on_cancel~ : () -> Unit,
-) -> @AppKit.NSWindow {
+) -> (@AppKit.NSWindow, @AppKit.NSView, @AppKit.NSView) {
   let decl = match card_panel_decl.val {
     Some(d) => d
     None => {
@@ -120,7 +142,7 @@ fn create_card_panel(
       )
   }
   let win = panel.as_nswindow()
-  style_floating_panel(
+  let (backdrop, clip) = style_floating_panel(
     win,
     width,
     height,
@@ -128,49 +150,12 @@ fn create_card_panel(
     ignores_mouse=false,
     movable=true,
   )
-  win
+  (win, backdrop, clip)
 }
 
 ///|
-fn resize_panel_bottom_anchored(
-  win : @AppKit.NSWindow,
-  width : Double,
-  height : Double,
-  opacity : Double,
-) -> Unit {
-  let old = win.frame()
-  let next_x = old.origin.x + (old.size.width - width) * 0.5
-  let next_frame = @CoreFoundation.CGRect::new(
-    next_x,
-    old.origin.y,
-    width,
-    height,
-  )
-  win.set_frame(next_frame, display=true)
-  layout_panel(win, width, height, opacity)
-}
-
-///|
-fn layout_panel(
-  win : @AppKit.NSWindow,
-  width : Double,
-  height : Double,
-  opacity : Double,
-) -> Unit {
-  win.set_content_size(@CoreFoundation.CGSize::new(width, height))
-  if win.content_view() is Some(cv) {
-    cv.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, width, height))
-    cv.set_corner_radius(panel_corner_radius(height))
-    set_graphite_background(cv, opacity)
-    if cv.layer() is Some(layer) {
-      layer.set_corner_curve(
-        @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-      )
-    }
-    cv.layout_subtree_if_needed()
-  }
-  win.display_if_needed()
-  win.invalidate_shadow()
+fn rect_of(f : @core.PanelFrame) -> @CoreFoundation.CGRect {
+  @CoreFoundation.CGRect::new(f.x, f.y, f.w, f.h)
 }
 
 ///|
@@ -213,35 +198,6 @@ fn bottom_centre_frame(
 }
 
 ///|
-fn present_panel_bottom_centre(
-  win : @AppKit.NSWindow,
-  width : Double,
-  height : Double,
-  make_key : Bool,
-  offscreen : Bool,
-) -> Unit {
-  // Offscreen (smoke/film capture): park the window far outside every screen
-  // so nothing flashes on the user's display, and never take key/focus.
-  let frame = if offscreen {
-    @CoreFoundation.CGRect::new(-30000.0, -30000.0, width, height)
-  } else {
-    bottom_centre_frame(width, height)
-  }
-  win.set_frame(frame, display=true)
-  win.set_alpha_value(1.0)
-  if make_key && !offscreen {
-    win.make_key_and_order_front()
-  } else {
-    win.order_front_regardless()
-  }
-  if win.content_view() is Some(cv) {
-    cv.layout_subtree_if_needed()
-  }
-  win.display_if_needed()
-  win.invalidate_shadow()
-}
-
-///|
 pub struct Panels {
   priv card_win : @AppKit.NSWindow
   priv card_surface : @UiAppKit.AppKitSurface
@@ -264,14 +220,49 @@ pub struct Panels {
   priv mut card_visible : Bool
   priv offscreen : Bool
   priv timers : Timers
-  priv mut pulse_timer : @Foundation.NSTimer?
   priv mut pulse_phase : Double
   priv subs : Array[@Objc2Runtime.Subscription]
+  /// Rounded graphite card body (layer shadow included).
+  priv backdrop : @AppKit.NSView
+  /// Rounded clip holding the UiNative root; tracks the backdrop.
+  priv clip : @AppKit.NSView
+  priv root_view : @AppKit.NSView?
+  priv ribbons : VoiceRibbons
+  /// Size the UiNative tree is laid out at: the card's target size.
+  priv layout_size : Ref[(Double, Double)]
+  /// Active-stack note count of the last rendered world.
+  priv mut note_count : Int32
+  /// Transparent canvas margin around the card (shadow, shake, overshoot).
+  priv margin : Double
+  priv mut canvas_w : Double
+  priv mut canvas_h : Double
+  /// Card rect currently on screen, in canvas coordinates, and its alpha.
+  priv mut presented : @core.PanelFrame
+  priv mut presented_alpha : Double
+  /// Vsync-aligned frame driver (on screen) and a timer fallback (offscreen).
+  priv mut display_link : @QuartzCore.CADisplayLink?
+  priv mut link_running : Bool
+  priv mut fallback_timer : @Foundation.NSTimer?
+  priv mut last_tick_s : Double
+  priv mut meter_accum_ms : Double
+  /// Remaining card tweens; the first one runs from `tween_start_s`.
+  priv tweens : Array[@core.Tween]
+  priv mut tween_start_s : Double
+  /// The running tweens end with the card leaving the screen.
+  priv mut tween_exits : Bool
+  /// Window is ordered in (true through an exit tween).
+  priv mut on_screen : Bool
+  priv mut hint_timer : @Foundation.NSTimer?
+  /// Last `SetHintsVisible` sent: -1 unknown, 0 hidden, 1 shown.
+  priv mut hints_state : Int32
+  priv reduce_motion : Ref[Bool]
+  priv mut reduce_motion_sent : Bool?
+  priv mut unsubscribe_wakeup : () -> Unit
 }
 
 ///|
 fn panel_corner_radius(height : Double) -> Double {
-  if height <= 40.0 {
+  if height <= 44.0 {
     height / 2.0
   } else {
     14.0
@@ -279,10 +270,15 @@ fn panel_corner_radius(height : Double) -> Double {
 }
 
 ///|
+/// Width of the compact "Pasted N notes  ⌘Z Undo" pill.
+let paste_toast_width : Double = 280.0
+
+///|
 fn card_width_for_world(world : @core.World) -> Double {
   match world.mode {
     Notice(text, ..) =>
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
+    PasteToast(_, ..) => paste_toast_width.min(world.config.width)
     Drafting(_, queue_open=true, view=Capture) => 540.0
     _ => world.config.width
   }
@@ -309,7 +305,7 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
 fn card_height_for_world(world : @core.World) -> Double {
   match world.mode {
     Notice(_, ..) => return 36.0
-    PasteToast(_, ..) => return 50.0
+    PasteToast(_, ..) => return 44.0
     _ => ()
   }
   let pad = 16.0 + 13.0
@@ -408,10 +404,26 @@ pub fn Panels::new(
   offscreen~ : Bool = false,
 ) -> Panels {
   @UiAppKit.set_app_appearance(app, Some(true))
-  let card_win = create_card_panel(460.0, 148.0, 0.86, on_cancel=fn() {
+  let (card_win, backdrop, clip) = create_card_panel(460.0, 148.0, 0.86, on_cancel=fn() {
     emit(@ui.Core(@core.Cancel))
   })
   let card_surface = @UiAppKit.AppKitSurface::new(card_win)
+  // Move the UiNative root into the card clip; Panels positions it.
+  let root_view = card_surface.view_of(0)
+  if root_view is Some(rv) {
+    rv.remove_from_superview()
+    rv.set_autoresizing_mask(
+      @AppKit.NSAutoresizingMaskOptions::view_not_sizable(),
+    )
+    clip.add_subview(rv)
+  }
+  let reduce_motion : Ref[Bool] = { val: false, }
+  let layout_size : Ref[(Double, Double)] = { val: (460.0, 148.0), }
+  let ribbons = define_voice_ribbon(
+    card_surface,
+    reduce_motion~,
+    driven=!offscreen,
+  )
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
   let thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])] = Map([],
@@ -528,8 +540,41 @@ pub fn Panels::new(
     ),
   )
 
+  // The tree is laid out at the card's target size (not the canvas window),
+  // and its animation frames come from Panels' display link instead of the
+  // surface's fixed-step 16.7ms timer.
+  let base = card_surface.host_ops()
+  let root_ops = @UiNativeReconciler.HostOps::make(
+    root_node=base.root_node,
+    create_node=base.create_node,
+    insert_before=base.insert_before,
+    detach_node=base.detach_node,
+    destroy_node=base.destroy_node,
+    set_prop=base.set_prop,
+    set_listener=base.set_listener,
+    run_host_effect=base.run_host_effect,
+    set_window_title=base.set_window_title,
+    schedule_flush?=base.schedule_flush,
+    commit=base.commit,
+    engine_layout=base.engine_layout,
+    viewport_size=fn() {
+      let (w, h) = layout_size.val
+      let scale = card_win.backing_scale_factor()
+      (w, h, if scale > 0.0 { scale } else { 2.0 })
+    },
+    titlebar_safe_insets=base.titlebar_safe_insets,
+    measure_leaf=base.measure_leaf,
+    set_frame=base.set_frame,
+    set_scroll_content_size=base.set_scroll_content_size,
+    set_scroll_offset=base.set_scroll_offset,
+    bring_to_front=base.bring_to_front,
+    set_popover_frame=base.set_popover_frame,
+    apply_visuals=base.apply_visuals,
+    set_tracked_states=base.set_tracked_states,
+    custom_views=base.custom_views,
+  )
   let card_root = @UiNativeReconciler.mount_root(
-    card_surface.host_ops(),
+    root_ops,
     @ui.card_app(emit=fn(out) {
       match out {
         RecordingShortcut(act) => recording_action.val = act
@@ -628,28 +673,7 @@ pub fn Panels::new(
     )
   }
 
-  let subs : Array[@Objc2Runtime.Subscription] = []
-  subs.push(
-    @Foundation.NSNotificationCenter::default_center().on_notification(
-      "NSWindowDidResizeNotification",
-      object=card_win.as_nsobject(),
-      fn(_) {
-        card_root.relayout()
-        for _, ed in editors {
-          ed.layout_fill()
-        }
-        for _, pair in thumbs {
-          let (c, iv, _) = pair
-          let b = c.bounds()
-          if b.size.width > 0.0 && b.size.height > 0.0 {
-            iv.as_nsview().set_frame(b)
-          }
-        }
-      },
-    ),
-  )
-
-  {
+  let panels : Panels = {
     card_win,
     card_surface,
     card_root,
@@ -662,61 +686,60 @@ pub fn Panels::new(
     panel_key_monitor,
     global_undo_monitor,
     applied_opacity: -1.0,
-    card_w: 480.0,
+    card_w: 460.0,
     card_h: 148.0,
     card_visible: false,
     offscreen,
     timers: Timers::new(),
-    pulse_timer: None,
     pulse_phase: 0.0,
-    subs,
-  }
-}
-
-///|
-fn Panels::stop_pulse(self : Panels) -> Unit {
-  if self.pulse_timer is Some(t) {
-    t.invalidate()
-    self.pulse_timer = None
-  }
-}
-
-///|
-pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
-  ignore(self.emit)
-  self.current_mode.val = world.mode
-  self.last_world.val = world
-  if world.mode == Idle || world.mode is Annotating(..) {
-    if self.card_visible {
-      self.card_win.order_out()
-      self.card_visible = false
-    }
-    self.stop_pulse()
-    return
-  }
-  let target_w = card_width_for_world(world)
-  let target_h = card_height_for_world(world)
-  let target_opacity = world.config.opacity
-  let geom_changed = target_w != self.card_w ||
-    target_h != self.card_h ||
-    target_opacity != self.applied_opacity
-  if geom_changed {
-    self.card_w = target_w
-    self.card_h = target_h
-    self.applied_opacity = target_opacity
-    if self.card_visible {
-      resize_panel_bottom_anchored(
-        self.card_win,
-        target_w,
-        target_h,
-        target_opacity,
-      )
+    subs: [],
+    backdrop,
+    clip,
+    root_view,
+    ribbons,
+    layout_size,
+    note_count: 0,
+    margin: if offscreen {
+      0.0
     } else {
-      layout_panel(self.card_win, target_w, target_h, target_opacity)
-    }
+      32.0
+    },
+    canvas_w: 460.0,
+    canvas_h: 148.0,
+    presented: { x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
+    presented_alpha: 1.0,
+    display_link: None,
+    link_running: false,
+    fallback_timer: None,
+    last_tick_s: 0.0,
+    meter_accum_ms: 0.0,
+    tweens: [],
+    tween_start_s: 0.0,
+    tween_exits: false,
+    on_screen: false,
+    hint_timer: None,
+    hints_state: -1,
+    reduce_motion,
+    reduce_motion_sent: None,
+    unsubscribe_wakeup: fn() {  },
   }
-  self.card_root.send(@ui.CardMsg::SyncWorld(world))
-  self.card_root.flush()
+  if !offscreen {
+    backdrop
+    .layer()
+    .unwrap()
+    .set_shadow(a=1.0, opacity=0.38, offset_x=0.0, offset_y=-8.0, radius=18.0)
+  }
+  // An AnimValue starting anywhere in the card wakes the frame driver.
+  panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
+    panels.ensure_frames()
+  })
+  panels
+}
+
+///|
+/// Lay the UiNative tree out at the card's target size and re-fit the
+/// native custom views (editors, thumbnails, voice ribbons).
+fn Panels::relayout_content(self : Panels) -> Unit {
   unbezel_drawer_fields(self.card_surface)
   self.card_root.relayout()
   for _, ed in self.editors {
@@ -729,60 +752,575 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       iv.as_nsview().set_frame(b)
     }
   }
+  self.ribbons.sync_bounds()
+}
 
-  let animating = match world.mode {
-    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) => true
-    _ => false
+///|
+/// Where the card rests in the canvas: bottom-centred above the margin.
+fn Panels::resting_card(self : Panels) -> @core.PanelFrame {
+  {
+    x: (self.canvas_w - self.card_w) * 0.5,
+    y: self.margin,
+    w: self.card_w,
+    h: self.card_h,
   }
-  if animating && self.pulse_timer is None {
-    let t = self.timers.every(0.033, fn(_t) {
+}
+
+///|
+/// Present one card sample: backdrop, clip and root move as layers inside
+/// the still canvas window (no window resize, no relayout); the root keeps
+/// its target-size layout, bottom-anchored and centred in the clip.
+fn Panels::apply_card(
+  self : Panels,
+  f : @core.PanelFrame,
+  alpha : Double,
+) -> Unit {
+  self.presented = f
+  if alpha != self.presented_alpha {
+    self.presented_alpha = alpha
+    self.card_win.set_alpha_value(alpha)
+  }
+  @QuartzCore.CATransaction::begin()
+  @QuartzCore.CATransaction::set_disable_actions(true)
+  let r = rect_of(f)
+  let radius = panel_corner_radius(f.h)
+  self.backdrop.set_frame(r)
+  self.clip.set_frame(r)
+  if self.backdrop.layer() is Some(layer) {
+    layer.set_corner_radius(radius)
+    if !self.offscreen {
+      let shape_rect = @CoreFoundation.CGRect::new(0.0, 0.0, f.w, f.h)
+      match
+        @CoreGraphics.cg_path_create_with_rounded_rect(
+          shape_rect,
+          radius,
+          radius,
+          None,
+        ) {
+        Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))
+        None => ()
+      }
+    }
+  }
+  if self.clip.layer() is Some(layer) {
+    layer.set_corner_radius(radius)
+  }
+  if self.root_view is Some(root) {
+    let (w, h) = self.layout_size.val
+    root.set_frame(@CoreFoundation.CGRect::new((f.w - w) * 0.5, 0.0, w, h))
+  }
+  @QuartzCore.CATransaction::commit()
+}
+
+///|
+/// Resize the canvas window so the card (and anything a tween passes
+/// through) fits with margins, keeping the card's bottom-centre fixed on
+/// screen. Only grows while the card is on screen; it is rare and never per
+/// frame. Offscreen, the window is exactly the card.
+fn Panels::fit_canvas(self : Panels, w : Double, h : Double) -> Unit {
+  let need_w = w + 2.0 * self.margin
+  let need_h = h + 2.0 * self.margin
+  let (cw, ch) = if self.offscreen || !self.on_screen {
+    (need_w, need_h)
+  } else {
+    (need_w.max(self.canvas_w), need_h.max(self.canvas_h))
+  }
+  if cw == self.canvas_w && ch == self.canvas_h {
+    return
+  }
+  let old = self.card_win.frame()
+  let dx = (cw - self.canvas_w) * 0.5
+  self.card_win.set_frame(
+    @CoreFoundation.CGRect::new(old.origin.x - dx, old.origin.y, cw, ch),
+    display=false,
+  )
+  self.canvas_w = cw
+  self.canvas_h = ch
+  self.presented = self.presented.offset(dx, 0.0)
+  for i, t in self.tweens {
+    self.tweens[i] = {
+      ..t,
+      from: t.from.offset(dx, 0.0),
+      to: t.to.offset(dx, 0.0),
+    }
+  }
+}
+
+///|
+/// Start (or retarget) the card motion for `transition` toward `target`,
+/// always from the presented rect and alpha so nothing jumps.
+fn Panels::start_transition(
+  self : Panels,
+  transition : @core.PanelTransition,
+  target : @core.PanelFrame,
+) -> Unit {
+  let plan = @core.plan_transition(
+    transition,
+    current=self.presented,
+    current_alpha=self.presented_alpha,
+    target~,
+    reduce_motion=self.reduce_motion.val,
+  )
+  self.tweens.clear()
+  self.tweens.push_iter(plan.iter())
+  self.tween_start_s = @QuartzCore.ca_current_media_time()
+  self.tween_exits = transition is (Dismiss | CollapseToDeck)
+  if plan.is_empty() {
+    self.finish_tweens()
+    return
+  }
+  let (f, a) = plan[0].sample(0.0)
+  self.apply_card(f, a)
+  self.ensure_frames()
+}
+
+///|
+/// Sample the running tweens at absolute time `now_s` (the display link's
+/// target presentation time), so pacing never depends on callback jitter.
+fn Panels::step_tweens(self : Panels, now_s : Double) -> Unit {
+  while !self.tweens.is_empty() {
+    let t = self.tweens[0]
+    let elapsed = (now_s - self.tween_start_s) * 1000.0
+    if elapsed < t.duration_ms {
+      let (f, a) = t.sample(elapsed.max(0.0))
+      self.apply_card(f, a)
+      return
+    }
+    if self.tweens.length() > 1 {
+      self.tween_start_s += t.duration_ms / 1000.0
+      ignore(self.tweens.remove(0))
+      continue
+    }
+    let (f, a) = t.sample(t.duration_ms)
+    self.apply_card(f, a)
+    self.tweens.clear()
+    self.finish_tweens()
+  }
+}
+
+///|
+fn Panels::finish_tweens(self : Panels) -> Unit {
+  if self.tween_exits {
+    self.tween_exits = false
+    self.card_win.order_out()
+    self.on_screen = false
+    self.apply_card(self.resting_card(), 1.0)
+  }
+}
+
+///|
+fn is_live_voice(mode : @core.Mode) -> Bool {
+  mode is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..))
+}
+
+///|
+/// Frames are needed while voice is live (meter polling + pulse), a card
+/// tween runs, or any UiNative animation (AnimValue, layout or style
+/// transition) is in flight.
+fn Panels::needs_frames(self : Panels) -> Bool {
+  (self.card_visible && is_live_voice(self.current_mode.val)) ||
+  !self.tweens.is_empty() ||
+  self.card_root.has_active_animations()
+}
+
+///|
+/// Run the frame driver if anything needs frames: a display link on the
+/// card view while on screen (vsync-aligned, up to 120Hz), otherwise a
+/// timer (offscreen or hidden). Both pass real timestamps to `tick`.
+fn Panels::ensure_frames(self : Panels) -> Unit {
+  if !self.needs_frames() {
+    return
+  }
+  let use_link = !self.offscreen && self.on_screen
+  if use_link {
+    if self.fallback_timer is Some(t) {
+      t.invalidate()
+      self.fallback_timer = None
+    }
+    if self.link_running {
+      return
+    }
+    self.last_tick_s = @QuartzCore.ca_current_media_time()
+    match self.display_link {
+      Some(link) => link.set_paused(false)
+      None => self.display_link = self.make_display_link()
+    }
+    self.link_running = self.display_link is Some(_)
+    if self.link_running {
+      return
+    }
+  }
+  if self.fallback_timer is None {
+    self.last_tick_s = @QuartzCore.ca_current_media_time()
+    self.fallback_timer = Some(
+      self.timers.every(1.0 / 120.0, fn(_t) {
+        self.tick(@QuartzCore.ca_current_media_time())
+      }),
+    )
+  }
+}
+
+///|
+fn Panels::make_display_link(self : Panels) -> @QuartzCore.CADisplayLink? {
+  guard self.card_win.content_view() is Some(view) else { return None }
+  let target = @Objc2Runtime.ClassDecl::anonymous()
+    .action("sendpointFrame:", fn(_me, sender) {
+      let ts = match sender {
+        Some(obj) =>
+          @QuartzCore.CADisplayLink::from_object(obj).target_timestamp()
+        None => @QuartzCore.ca_current_media_time()
+      }
+      self.tick(ts)
+    })
+    .instance()
+  guard target is Some(obj) else { return None }
+  let link = view.display_link_with_target(
+    @Foundation.NSObject::from_object(obj),
+    selector=@Objc2Runtime.sel_register(b"sendpointFrame:"),
+  )
+  link.set_preferred_frame_rate_range((60.0, 120.0, 120.0))
+  link.add_to_run_loop(
+    @Foundation.NSRunLoop::main_run_loop(),
+    for_mode=@Foundation.NSRunLoop::common_modes().unwrap_or(
+      @Foundation.NSString::of("kCFRunLoopCommonModes"),
+    ),
+  )
+  Some(link)
+}
+
+///|
+fn Panels::stop_frames(self : Panels) -> Unit {
+  if self.display_link is Some(link) && self.link_running {
+    link.set_paused(true)
+  }
+  self.link_running = false
+  if self.fallback_timer is Some(t) {
+    t.invalidate()
+    self.fallback_timer = None
+  }
+}
+
+///|
+/// One frame at presentation time `now_s`: card tweens by absolute time,
+/// UiNative animations by the real elapsed time, meter polling every
+/// `meter_tick_ms` of real time.
+fn Panels::tick(self : Panels, now_s : Double) -> Unit {
+  let dt = ((now_s - self.last_tick_s) * 1000.0).max(0.0).min(50.0)
+  self.last_tick_s = now_s
+  self.step_tweens(now_s)
+  if self.card_visible && self.current_mode.val is Recording(_, ..) {
+    self.ribbons.step(now_s, dt)
+  }
+  if self.card_root.has_active_animations() {
+    ignore(self.card_root.advance_frame_ms(dt))
+    self.card_root.flush()
+  }
+  if self.card_visible && is_live_voice(self.current_mode.val) {
+    self.meter_accum_ms += dt
+    let period = @core.meter_tick_ms.to_double()
+    if self.meter_accum_ms >= period {
+      self.meter_accum_ms = (self.meter_accum_ms - period).min(period)
       self.pulse_phase += 0.03
       let p = 0.92 + 0.20 * triangle_wave_0_to_1(self.pulse_phase)
       let loudness = @sys.sp_speech_level()
       (self.on_meter_tick)(loudness)
       self.card_root.send(@ui.CardMsg::SetLoudness(loudness))
       self.card_root.send(@ui.CardMsg::PulseTick(p))
-      ignore(self.card_root.advance_frame_ms(33.0))
       self.card_root.flush()
-    })
-    self.pulse_timer = Some(t)
-  } else if !animating {
-    self.stop_pulse()
+    }
   }
+  if !self.needs_frames() {
+    self.stop_frames()
+  }
+}
+
+///|
+/// The card's rect on screen.
+fn Panels::card_screen_rect(self : Panels) -> @CoreFoundation.CGRect {
+  let o = self.card_win.frame().origin
+  @CoreFoundation.CGRect::new(
+    o.x + self.presented.x,
+    o.y + self.presented.y,
+    self.presented.w,
+    self.presented.h,
+  )
+}
+
+///|
+/// Hints show while ⌘ is held or the pointer is over the card.
+fn Panels::poll_hints(self : Panels) -> Unit {
+  let flags = @AppKit.NSEvent::modifier_flags_cls()
+  let cmd = !(flags & @AppKit.NSEventModifierFlags::command()).is_empty()
+  let over = point_in_rect(
+    @AppKit.NSEvent::mouse_location(),
+    self.card_screen_rect(),
+  )
+  let state = if cmd || over { 1 } else { 0 }
+  if state != self.hints_state {
+    self.hints_state = state
+    self.card_root.send(@ui.CardMsg::SetHintsVisible(state == 1))
+    self.card_root.flush()
+    self.ensure_frames()
+  }
+}
+
+///|
+fn Panels::start_hints(self : Panels) -> Unit {
+  if self.offscreen || self.hint_timer is Some(_) {
+    return
+  }
+  self.hint_timer = Some(self.timers.every(0.1, fn(_t) { self.poll_hints() }))
+  self.poll_hints()
+}
+
+///|
+fn Panels::stop_hints(self : Panels) -> Unit {
+  if self.hint_timer is Some(t) {
+    t.invalidate()
+    self.hint_timer = None
+  }
+  self.hints_state = -1
+}
+
+///|
+/// Read macOS "Reduce motion" and tell the UI when it changes.
+fn Panels::sync_reduce_motion(self : Panels) -> Unit {
+  let v = @AppKit.NSWorkspace::shared_workspace().accessibility_display_should_reduce_motion()
+  self.reduce_motion.val = v
+  if self.reduce_motion_sent != Some(v) {
+    self.reduce_motion_sent = Some(v)
+    self.card_root.send(@ui.CardMsg::SetReduceMotion(v))
+  }
+}
+
+///|
+/// Close the card: fade and drop (Dismiss) or collapse to a thin edge after
+/// a save (CollapseToDeck), then order out. Offscreen closes instantly.
+fn Panels::hide_card(self : Panels, transition : @core.PanelTransition) -> Unit {
+  if self.offscreen {
+    self.card_win.order_out()
+    self.on_screen = false
+    return
+  }
+  let kind : @core.PanelTransition = if transition is CollapseToDeck {
+    CollapseToDeck
+  } else {
+    Dismiss
+  }
+  self.start_transition(kind, self.presented)
+}
+
+///|
+/// Canvas origin that puts the card at the bottom centre of the screen
+/// under the pointer.
+fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
+  let card = bottom_centre_frame(self.card_w, self.card_h)
+  @CoreFoundation.CGPoint::new(
+    card.origin.x - (self.canvas_w - self.card_w) * 0.5,
+    card.origin.y - self.margin,
+  )
+}
+
+///|
+pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
+  ignore(self.emit)
+  let was_visible = self.card_visible
+  let prev_mode = if was_visible { self.current_mode.val } else { @core.Idle }
+  let prev_count = self.note_count
+  let next_count = world.active_stack().notes.length()
+  self.note_count = next_count
+  self.current_mode.val = world.mode
+  self.last_world.val = world
+  self.sync_reduce_motion()
+  let transition = @core.classify_transition(
+    prev=prev_mode,
+    next=world.mode,
+    prev_count~,
+    next_count~,
+  )
+  if @core.mode_hides_card(world.mode) {
+    if was_visible {
+      self.card_visible = false
+      self.stop_hints()
+      self.hide_card(transition)
+    }
+    return
+  }
+  let target_w = card_width_for_world(world)
+  let target_h = card_height_for_world(world)
+  let target_opacity = world.config.opacity
+  let geom_changed = target_w != self.card_w || target_h != self.card_h
+  if target_opacity != self.applied_opacity {
+    self.applied_opacity = target_opacity
+    set_graphite_background(self.backdrop, target_opacity)
+  }
+  self.card_w = target_w
+  self.card_h = target_h
+  // Content is laid out once, at the target size, before any motion.
+  self.layout_size.val = (target_w, target_h)
+  let mut pending : (@core.PanelTransition, @core.PanelFrame)? = None
+  if self.offscreen {
+    // Screenshots/film: the window is exactly the card, final geometry.
+    self.fit_canvas(target_w, target_h)
+    if !was_visible {
+      self.card_win.set_frame(
+        @CoreFoundation.CGRect::new(-30000.0, -30000.0, target_w, target_h),
+        display=true,
+      )
+    }
+    self.apply_card(self.resting_card(), 1.0)
+  } else if !was_visible && !self.on_screen {
+    // Summon: size and place the canvas while hidden, then rise in.
+    self.fit_canvas(target_w, target_h)
+    let origin = self.summon_origin()
+    self.card_win.set_frame(
+      @CoreFoundation.CGRect::new(
+        origin.x,
+        origin.y,
+        self.canvas_w,
+        self.canvas_h,
+      ),
+      display=false,
+    )
+    self.presented_alpha = 0.0
+    self.card_win.set_alpha_value(0.0)
+    pending = Some((Summon, self.resting_card()))
+  } else if !was_visible ||
+    geom_changed ||
+    transition is (ShakeThenMorph | SpringMorph) {
+    // Morph (also a summon caught mid-exit): retarget from the presented
+    // rect toward the new bottom-centred rest.
+    self.fit_canvas(
+      target_w.max(self.presented.w) + 24.0,
+      target_h.max(self.presented.h) + 24.0,
+    )
+    let kind : @core.PanelTransition = match transition {
+      ShakeThenMorph | SpringMorph | Morph => transition
+      _ => Morph
+    }
+    pending = Some((kind, self.resting_card()))
+  }
+  self.card_root.send(@ui.CardMsg::SyncWorld(world))
+  self.card_root.flush()
+  self.settle_offscreen()
+  self.relayout_content()
 
   let needs_key = mode_needs_key(world.mode)
-  if !self.card_visible {
-    present_panel_bottom_centre(
-      self.card_win,
-      self.card_w,
-      self.card_h,
-      needs_key,
-      self.offscreen,
-    )
-    self.card_visible = true
-  } else {
-    if needs_key && !self.offscreen && !self.card_win.is_key_window() {
-      self.card_win.make_key_and_order_front()
+  if self.offscreen {
+    if !was_visible {
+      self.card_win.order_front_regardless()
+      self.card_visible = true
+      self.on_screen = true
     }
     self.card_win.display_if_needed()
+  } else {
+    if pending is Some((kind, target)) {
+      self.start_transition(kind, target)
+    } else if self.tweens.is_empty() {
+      self.apply_card(self.resting_card(), self.presented_alpha)
+    }
+    if !was_visible {
+      self.card_visible = true
+      if needs_key {
+        self.card_win.make_key_and_order_front()
+      } else if !self.on_screen {
+        self.card_win.order_front_regardless()
+      }
+      self.on_screen = true
+    } else if needs_key && !self.card_win.is_key_window() {
+      self.card_win.make_key_and_order_front()
+    }
+    self.start_hints()
+  }
+  self.ensure_frames()
+}
+
+///|
+/// Offscreen (shots/film) only: run every pending UiNative animation to its
+/// end so captures are deterministic instead of catching an entrance mid-way.
+fn Panels::settle_offscreen(self : Panels) -> Unit {
+  if !self.offscreen {
+    return
+  }
+  let mut frames = 0
+  while self.card_root.has_active_animations() && frames < 240 {
+    ignore(self.card_root.advance_frame_ms(1000.0 / 60.0))
+    frames += 1
+  }
+  if frames > 0 {
+    self.card_root.flush()
   }
 }
 
 ///|
 pub fn Panels::flush(self : Panels) -> Unit {
   self.card_root.flush()
-  unbezel_drawer_fields(self.card_surface)
-  self.card_root.relayout()
-  for _, ed in self.editors {
-    ed.layout_fill()
+  self.settle_offscreen()
+  self.relayout_content()
+  self.ensure_frames()
+}
+
+///|
+/// Average cost in ms of (one card motion frame, one UiNative relayout at an
+/// intermediate size, one window resize + shadow invalidation) over `frames` samples of a 260ms morph on the
+/// current card. Used by the
+/// smoke runner to check motion frames stay far below a 120Hz budget.
+pub fn Panels::measure_motion_cost(
+  self : Panels,
+  frames~ : Int32 = 120,
+) -> (Double, Double, Double) {
+  let rest = self.resting_card()
+  let small = rest.bottom_anchored(rest.w * 0.6, rest.h * 0.5)
+  let tween : @core.Tween = {
+    from: small,
+    to: rest,
+    from_alpha: 1.0,
+    to_alpha: 1.0,
+    duration_ms: 260.0,
+    curve: EaseOut,
+    shake: false,
   }
-  for _, pair in self.thumbs {
-    let (c, iv, _) = pair
-    let b = c.bounds()
-    if b.size.width > 0.0 && b.size.height > 0.0 {
-      iv.as_nsview().set_frame(b)
-    }
+  let t0 = @QuartzCore.ca_current_media_time()
+  for i in 0..<frames {
+    let (f, a) = tween.sample(260.0 * i.to_double() / frames.to_double())
+    self.apply_card(f, a)
+    @QuartzCore.CATransaction::flush()
   }
+  // The old approach: re-lay out the tree at every intermediate size.
+  let t1 = @QuartzCore.ca_current_media_time()
+  for i in 0..<frames {
+    let (f, _) = tween.sample(260.0 * i.to_double() / frames.to_double())
+    self.layout_size.val = (f.w, f.h)
+    self.relayout_content()
+    @QuartzCore.CATransaction::flush()
+  }
+  let t2 = @QuartzCore.ca_current_media_time()
+  // The old window path: resize the window itself every frame.
+  let origin = self.card_win.frame().origin
+  for i in 0..<frames {
+    let (f, _) = tween.sample(260.0 * i.to_double() / frames.to_double())
+    self.card_win.set_frame(
+      @CoreFoundation.CGRect::new(origin.x, origin.y, f.w, f.h),
+      display=true,
+    )
+    self.card_win.invalidate_shadow()
+    @QuartzCore.CATransaction::flush()
+  }
+  let t3 = @QuartzCore.ca_current_media_time()
+  self.card_win.set_frame(
+    @CoreFoundation.CGRect::new(
+      origin.x,
+      origin.y,
+      self.canvas_w,
+      self.canvas_h,
+    ),
+    display=true,
+  )
+  self.layout_size.val = (rest.w, rest.h)
+  self.relayout_content()
+  self.apply_card(rest, 1.0)
+  let n = frames.to_double()
+  ((t1 - t0) * 1000.0 / n, (t2 - t1) * 1000.0 / n, (t3 - t2) * 1000.0 / n)
 }
 
 ///|
@@ -802,7 +1340,14 @@ pub fn Panels::card_window(self : Panels) -> @AppKit.NSWindow {
 
 ///|
 pub fn Panels::close(self : Panels) -> Unit {
-  self.stop_pulse()
+  self.stop_frames()
+  if self.display_link is Some(link) {
+    link.invalidate()
+    self.display_link = None
+  }
+  (self.unsubscribe_wakeup)()
+  self.stop_hints()
+  self.tweens.clear()
   self.timers.invalidate_all()
   if self.panel_key_monitor is Some(mon) {
     @AppKit.NSEvent::remove_monitor(mon)

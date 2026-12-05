@@ -120,61 +120,132 @@ fn keycap(key : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// "keycap + word" hint; pressable when it has an action.
+/// "keycap + word" hint; pressable when it has an action. With `fade`, the
+/// hint's opacity follows that value (shortcut hints show only while ⌘ is
+/// held or the pointer is over the card); it stays clickable when hidden.
 fn hint(
   key : String,
   word : String,
   on_press : CardMsg?,
   testid : String,
+  fade? : @UiNative.AnimValue,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let content = @UiNative.hstack(spacing=6.0, align=Center, [
     keycap(key),
     ink_text(word, 12.0, ink_tertiary, weight=Medium),
   ])
-  match on_press {
+  let node = match on_press {
     Some(msg) => @UiNative.pressable(on_press=msg, testid~, [content])
     None => @UiNative.hstack(testid~, [content])
+  }
+  match fade {
+    Some(v) => @UiNative.bind_opacity(node, fn() { v.get() })
+    None => node
   }
 }
 
 ///|
-/// Thin rounded bars driven by loudness history (newest on the right).
-fn waveform(
-  meter : @core.Meter,
-  frozen : Bool,
+fn clamp01(x : Double) -> Double {
+  if x <= 0.0 {
+    0.0
+  } else if x >= 1.0 {
+    1.0
+  } else {
+    x
+  }
+}
+
+///|
+/// Eased progress of staggered item `index` on a millisecond `clock`: the item
+/// starts at `index * step_ms` and settles `dur_ms` later.
+fn stagger_progress(
+  clock_ms : Double,
+  index : Int32,
+  step_ms : Double,
+  dur_ms : Double,
+) -> Double {
+  @UiNative.Easing::EaseOut.eval(
+    clamp01((clock_ms - index.to_double() * step_ms) / dur_ms),
+  )
+}
+
+///|
+/// Bind a staggered fade + rise of item `index` to the millisecond `clock`.
+/// Under reduce motion every item shares one plain fade and never moves.
+fn bind_rise(
+  node : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  clock : @UiNative.AnimValue,
+  index : Int32,
+  step_ms~ : Double,
+  dur_ms~ : Double,
+  rise_px~ : Double,
+  reduce~ : Bool,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let bars : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+  if reduce {
+    @UiNative.bind_opacity(node, fn() { clamp01(clock.get() / reduced_fade_ms) })
+  } else {
+    let t = fn() { stagger_progress(clock.get(), index, step_ms, dur_ms) }
+    @UiNative.bind_anim_style(node, opacity=t, translate_y=fn() {
+      rise_px * (1.0 - t())
+    })
+  }
+}
+
+///|
+/// Bind the view-family entrance (fade + 6px rise) onto a card body.
+fn bind_enter(
+  m : CardModel,
+  node : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let enter = m.enter
+  if m.reduce_motion {
+    @UiNative.bind_opacity(node, fn() { enter.get() })
+  } else {
+    @UiNative.bind_anim_style(node, opacity=fn() { enter.get() }, translate_y=fn() {
+      enter_rise_px * (1.0 - enter.get())
+    })
+  }
+}
+
+///|
+/// The last `@core.meter_bars` loudness values (oldest first, zero-padded on
+/// the left) as a comma-separated list for the `voice-ribbon` custom view.
+fn ribbon_levels_csv(meter : @core.Meter) -> String {
   let levels = meter.levels
   let n = levels.length()
   let total = @core.meter_bars
+  let buf = StringBuilder()
   for i in 0..<total {
     let src = n - total + i
-    let lvl = if src >= 0 { levels[src] } else { 0.0 }
-    let mut h = 6.0 + lvl.max(0.0).min(1.0) * 34.0
-    if frozen {
-      let tail = total - 1 - i
-      if tail < 10 {
-        h = 6.0 + (h - 6.0) * tail.to_double() / 10.0
-      }
+    let lvl = if src >= 0 { levels[src].max(0.0).min(1.0) } else { 0.0 }
+    if i > 0 {
+      buf.write_char(',')
     }
-    let bar_bg = if frozen { "bg-[#48484A]" } else { "bg-[#F2F2F0]" }
-    bars.push(
-      @UiNative.vstack(
-        width=3.0,
-        height=h.round(),
-        class="\{bar_bg} rounded-[1.5px]",
-        key="bar-\{i}",
-        [],
-      ),
-    )
+    buf.write_string(((lvl * 1000.0).round() / 1000.0).to_string())
   }
-  @UiNative.vstack(
-    min_height=64.0,
+  buf.to_string()
+}
+
+///|
+/// One continuous loudness line drawn by the host (`voice-ribbon`): live in
+/// the accent while recording; frozen flattens to a dim baseline with a sweep.
+fn voice_ribbon(
+  meter : @core.Meter,
+  frozen : Bool,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  @UiNative.custom_view(
+    "voice-ribbon",
     grow=true,
-    justify=Center,
-    padding=@UiNative.Insets::make(top=4.0),
+    min_height=64.0,
     testid="voice-wave",
-    [@UiNative.hstack(height=44.0, align=Center, justify=SpaceBetween, bars)],
+    props=[
+      ("levels", @Ui.PropValue::Str(ribbon_levels_csv(meter))),
+      ("phase", @Ui.PropValue::Str(if frozen { "frozen" } else { "live" })),
+      (
+        "color",
+        @Ui.PropValue::Str(if frozen { ribbon_frozen_hex } else { accent_hex }),
+      ),
+    ],
   )
 }
 
@@ -213,15 +284,12 @@ fn has_multiple_active_stacks(world : @core.World) -> Bool {
 }
 
 ///|
-/// Single explicit queue pill in the capture footer (opens the Queue Drawer).
-fn queue_pill(
-  world : @core.World,
-  interactive : Bool,
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+/// Footer label naming the active stack's queue ("2 notes", or "Name · 2" once
+/// several stacks are in use).
+fn queue_label(world : @core.World) -> String {
   let stack = world.active_stack()
   let cnt = stack.notes.length()
-  let multi = has_multiple_active_stacks(world)
-  let label = if multi {
+  if has_multiple_active_stacks(world) {
     let name = short_stack_name(stack.name)
     if cnt > 0 {
       "\{name} · \{cnt}"
@@ -233,39 +301,25 @@ fn queue_pill(
   } else {
     "\{cnt} notes"
   }
-  let parts : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
-    ink_text(
-      label,
-      12.0,
-      if cnt > 0 || multi {
-        ink_primary
-      } else {
-        ink_tertiary
-      },
-      weight=Medium,
-      testid="queue-pill-label",
-    ),
-  ]
-  if interactive {
-    let caret = if world.mode.is_queue_open() { "▴" } else { "▾" }
-    parts.push(ink_text(caret, 10.5, ink_tertiary, weight=Medium))
-  }
-  let content = @UiNative.hstack(
-    height=22.0,
-    spacing=5.0,
-    align=Center,
-    padding=@UiNative.Insets::make(left=8.0, right=8.0),
-    class=if interactive {
-      control_pill_class
-    } else {
-      "bg-[#FFFFFF08] rounded-[6px] border border-[#FFFFFF0A]"
-    },
-    parts,
+}
+
+///|
+/// Quiet mono queue count in the footer; the single drawer toggle.
+fn queue_count(
+  world : @core.World,
+  interactive : Bool,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let text = mono_text(
+    queue_label(world),
+    11.5,
+    Secondary,
+    weight=Medium,
+    testid="queue-pill-label",
   )
   if interactive {
-    @UiNative.pressable(on_press=ToggleDrawer, testid="queue-pill", [content])
+    @UiNative.pressable(on_press=ToggleDrawer, testid="queue-pill", [text])
   } else {
-    @UiNative.hstack(testid="queue-pill", [content])
+    @UiNative.hstack(testid="queue-pill", [text])
   }
 }
 
@@ -327,7 +381,7 @@ fn card_footer(
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if show_queue {
-    kids.push(queue_pill(world, interactive_queue))
+    kids.push(queue_count(world, interactive_queue))
   }
   kids.push(@UiNative.spacer(grow=true))
   kids.push(status)

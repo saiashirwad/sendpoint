@@ -417,6 +417,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
   )
 
   let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
+  // Shots and films show the shortcut hints, as with the pointer on the card.
+  panels.send_card(@ui.CardMsg::SetHintsVisible(true))
   let timers = @host.Timers::new()
 
   timers.after(0.15, fn() {
@@ -434,6 +436,16 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ),
       voice: @core.Ready,
     }
+    panels.render(w_draft)
+    panels.flush()
+    // Motion budget: one card motion frame vs one full relayout (120Hz = 8.3ms).
+    let (motion_ms, relayout_ms, resize_ms) = panels.measure_motion_cost(
+      frames=240,
+    )
+    let ms = (v : Double) => (v * 1000.0).round() / 1000.0
+    println(
+      "Motion frame cost: \{ms(motion_ms)}ms (per-frame relayout \{ms(relayout_ms)}ms, per-frame window resize \{ms(resize_ms)}ms)",
+    )
     panels.render(w_draft)
     panels.flush()
 
@@ -707,6 +719,8 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
     ),
   )
   let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
+  // Shots and films show the shortcut hints, as with the pointer on the card.
+  panels.send_card(@ui.CardMsg::SetHintsVisible(true))
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
     let base = smoke_base_world()
@@ -892,9 +906,108 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
 }
 
 ///|
+/// `--frame-pacing`: measure the display-link cadence the card motion is
+/// driven by, on a nearly invisible 8x8 click-through window in the screen
+/// corner (no focus steal), and how evenly a 260ms ease-out card tween
+/// samples on it. Prints one summary line and exits.
+fn run_frame_pacing(app : @AppKit.NSApplication) -> Unit {
+  ignore(
+    app.set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
+  let win = @AppKit.NSWindow::alloc().init_with_content_rect(
+    @CoreFoundation.CGRect::new(0.0, 0.0, 8.0, 8.0),
+    style_mask=@AppKit.NSWindowStyleMask::borderless(),
+    backing=@AppKit.NSBackingStoreType::buffered(),
+    defer_=false,
+  )
+  win.set_opaque(false)
+  win.set_background_color(@AppKit.NSColor::clear_color())
+  win.set_ignores_mouse_events(true)
+  win.set_alpha_value(0.01)
+  win.set_level(3L)
+  win.order_front_regardless()
+  guard win.content_view() is Some(view) else {
+    @sys.sp_eprintln("frame pacing: no content view")
+    @sys.sp_exit(1)
+    return
+  }
+  let stamps : Array[Double] = []
+  let sub : Ref[@Objc2Runtime.Subscription?] = { val: None, }
+  sub.val = Some(
+    view.on_display_frame(fn(ts_ms) {
+      stamps.push(ts_ms)
+      if stamps.length() == 2 || stamps.length() < 240 {
+        return
+      }
+      if sub.val is Some(s) {
+        s.cancel()
+        sub.val = None
+      }
+      let gaps = []
+      for i in 1..<stamps.length() {
+        gaps.push(stamps[i] - stamps[i - 1])
+      }
+      let mut sum = 0.0
+      let mut worst = 0.0
+      let mut late = 0
+      let mut best = 1.0e9
+      for g in gaps {
+        sum += g
+        worst = worst.max(g)
+        best = best.min(g)
+      }
+      let mean = sum / gaps.length().to_double()
+      for g in gaps {
+        if g > mean * 1.5 {
+          late += 1
+        }
+      }
+      // A 260ms ease-out tween sampled on these stamps: biggest per-frame
+      // jump in progress (smaller = smoother; ideal is the first frame).
+      let tween : @core.Tween = {
+        from: { x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
+        to: { x: 0.0, y: 0.0, w: 460.0, h: 400.0, },
+        from_alpha: 1.0,
+        to_alpha: 1.0,
+        duration_ms: 260.0,
+        curve: EaseOut,
+        shake: false,
+      }
+      let t0 = stamps[0]
+      let mut prev = 148.0
+      let mut max_step = 0.0
+      let mut tween_frames = 0
+      for s in stamps {
+        let el = s - t0
+        if el > 260.0 {
+          break
+        }
+        let h = tween.sample(el).0.h
+        max_step = max_step.max(h - prev)
+        prev = h
+        tween_frames += 1
+      }
+      let r = (v : Double) => (v * 100.0).round() / 100.0
+      println(
+        "Frame pacing: \{gaps.length()} display-link frames, mean \{r(mean)}ms (\{r(1000.0 / mean)}Hz), min \{r(best)}ms, max \{r(worst)}ms, \{late} late (>1.5x mean); 260ms morph = \{tween_frames} frames, largest step \{r(max_step)}px",
+      )
+      win.order_out()
+      @sys.sp_exit(0)
+    }),
+  )
+  app.run()
+}
+
+///|
 fn main {
   let args = @env.args()
   for arg in args {
+    if arg == "--frame-pacing" {
+      run_frame_pacing(@AppKit.ns_app())
+      return
+    }
     if arg == "--bridge-check" {
       if @sys.sp_bridge_check() {
         println("Bridge check: passed")

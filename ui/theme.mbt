@@ -11,6 +11,53 @@ let ink_tertiary : String = "#8E8E8A"
 let ink_key : String = "#C7C7C3"
 
 ///|
+/// The one accent: used only while recording is live.
+pub let accent_hex : String = "#FF6A3D"
+
+///|
+/// Dim baseline grey for the frozen (transcribing) voice ribbon.
+let ribbon_frozen_hex : String = "#5E5E5B"
+
+///|
+/// Value an idle reveal clock rests at: every staggered item fully shown.
+let anim_done_ms : Double = 1.0e6
+
+///|
+let word_stagger_ms : Double = 30.0
+
+///|
+let word_rise_ms : Double = 240.0
+
+///|
+let word_rise_px : Double = 8.0
+
+///|
+let row_stagger_ms : Double = 45.0
+
+///|
+let row_rise_ms : Double = 240.0
+
+///|
+let row_rise_px : Double = 14.0
+
+///|
+let enter_ms : Double = 180.0
+
+///|
+let enter_rise_px : Double = 6.0
+
+///|
+/// Height of the compact paste-toast pill.
+let paste_toast_height : Double = 44.0
+
+///|
+let hint_fade_ms : Double = 150.0
+
+///|
+/// Plain fade used for every transition under "Reduce motion".
+let reduced_fade_ms : Double = 120.0
+
+///|
 let hairline_class : String = "bg-[#FFFFFF14]"
 
 ///|

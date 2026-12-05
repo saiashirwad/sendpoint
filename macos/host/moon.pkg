@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
   "texoport/sendpoint/macos/sys",
@@ -10,6 +11,7 @@ import {
   "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
   "opraying/objc2/QuartzCore",
+  "opraying/objc2/CoreGraphics",
   "opraying/objc2/AppKit",
 }
 

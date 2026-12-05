@@ -170,29 +170,39 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         ),
       )
     }
+    let row = @UiNative.vstack(key="note-\{idx}", [
+      hairline(),
+      @UiNative.hstack(
+        spacing=12.0,
+        align=Start,
+        padding=@UiNative.Insets::make(top=10.0, bottom=10.0),
+        testid="stack-note-\{idx}",
+        [
+          mono_text("\{idx + 1}", 12.0, Secondary, weight=Medium),
+          @UiNative.vstack(spacing=3.0, grow=true, flex_shrink=1.0, text_col),
+          @UiNative.pressable(
+            on_press=DeleteNote(idx),
+            width=16.0,
+            height=20.0,
+            align=Center,
+            justify=Center,
+            testid="stack-note-delete-\{idx}",
+            [ink_text("×", 15.0, ink_tertiary)],
+          ),
+        ],
+      ),
+    ])
+    // Rows fan up from the bottom: the bottom-most row moves first.
     note_nodes.push(
-      @UiNative.vstack(key="note-\{idx}", [
-        hairline(),
-        @UiNative.hstack(
-          spacing=12.0,
-          align=Start,
-          padding=@UiNative.Insets::make(top=10.0, bottom=10.0),
-          testid="stack-note-\{idx}",
-          [
-            mono_text("\{idx + 1}", 12.0, Secondary, weight=Medium),
-            @UiNative.vstack(spacing=3.0, grow=true, flex_shrink=1.0, text_col),
-            @UiNative.pressable(
-              on_press=DeleteNote(idx),
-              width=16.0,
-              height=20.0,
-              align=Center,
-              justify=Center,
-              testid="stack-note-delete-\{idx}",
-              [ink_text("×", 15.0, ink_tertiary)],
-            ),
-          ],
-        ),
-      ]),
+      bind_rise(
+        row,
+        m.deck,
+        active_notes.length() - 1 - idx,
+        step_ms=row_stagger_ms,
+        dur_ms=row_rise_ms,
+        rise_px=row_rise_px,
+        reduce=m.reduce_motion,
+      ),
     )
   }
   if active_notes.is_empty() {

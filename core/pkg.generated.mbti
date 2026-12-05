@@ -6,25 +6,65 @@ import {
 }
 
 // Values
+pub fn clamp01(Double) -> Double
+
+pub fn classify_transition(prev~ : Mode, next~ : Mode, prev_count~ : Int32, next_count~ : Int32) -> PanelTransition
+
+pub let collapse_edge : Double
+
 pub fn compose(Array[Note]) -> String
 
 pub fn default_stack_name(Int32) -> String
+
+pub fn ease_in(Double) -> Double
+
+pub fn ease_in_out(Double) -> Double
+
+pub fn ease_out(Double) -> Double
+
+pub fn ease_toward(Double, Double, Double, attack_ms? : Double, release_ms? : Double) -> Double
 
 pub fn export_markdown(Array[Note]) -> String
 
 pub fn format_config(Config) -> String
 
+pub fn gate_level(Double, floor? : Double) -> Double
+
+pub fn history_at(Array[Double], Double) -> Double
+
 pub let hybrid_hold_threshold_ms : Int64
+
+pub fn lerp(Double, Double, Double) -> Double
 
 pub let meter_bars : Int32
 
 pub let meter_tick_ms : Int32
+
+pub fn mode_hides_card(Mode) -> Bool
 
 pub fn parse_annotation_payload(String) -> (Array[Frame], String)
 
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
 pub fn parse_stack_document(StringView) -> Array[Note]
+
+pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, lip? : Double, reduce_motion? : Bool) -> Array[Tween]
+
+pub let reduced_fade_ms : Double
+
+pub let ribbon_humps : Double
+
+pub fn ribbon_offset(Double, Double, Double, humps? : Double) -> Double
+
+pub fn ribbon_taper(Double) -> Double
+
+pub let shake_ms : Double
+
+pub fn shake_offset(Double) -> Double
+
+pub let speech_floor : Double
+
+pub fn spring(Double, damping_ratio? : Double, omega? : Double) -> Double
 
 pub let stack_count : Int32
 
@@ -75,6 +115,16 @@ pub(all) struct ConfigWarning {
   line : Int32
   message : String
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Curve {
+  Linear
+  EaseOut
+  EaseIn
+  EaseInOut
+  Spring
+}
+pub fn Curve::at(Self, Double) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Draft {
@@ -214,6 +264,28 @@ pub(all) struct Note {
 pub fn Note::new(quote? : String, body? : String, frames? : Array[Frame], contact_sheet? : String) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PanelFrame {
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+}
+pub fn PanelFrame::bottom_anchored(Self, Double, Double) -> Self
+pub fn PanelFrame::lerp(Self, Self, Double) -> Self
+pub fn PanelFrame::offset(Self, Double, Double) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PanelTransition {
+  Stay
+  Summon
+  Morph
+  SpringMorph
+  ShakeThenMorph
+  Dismiss
+  CollapseToDeck
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum PanelView {
   Capture
   Settings
@@ -252,6 +324,18 @@ pub fn StackId::all() -> ReadOnlyArray[Self]
 pub fn StackId::first() -> Self
 pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tween {
+  from : PanelFrame
+  to : PanelFrame
+  from_alpha : Double
+  to_alpha : Double
+  duration_ms : Double
+  curve : Curve
+  shake : Bool
+}
+pub fn Tween::sample(Self, Double) -> (PanelFrame, Double)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {

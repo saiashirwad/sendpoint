@@ -27,6 +27,9 @@ fn Timers::schedule(
     timer,
     for_mode="kCFRunLoopCommonModes",
   )
+  // Drop timers that already fired or were invalidated, so frequently
+  // restarted frame/hint timers don't accumulate.
+  self.items.retain(fn(t) { t.is_valid() })
   self.items.push(timer)
   timer
 }

@@ -79,5 +79,7 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
       ({ ..m, recording_action: None, }, outs)
     }
     SetVoiceModel(model_id) => (m, [Core(@core.SetVoiceModel(model_id))])
+    SetHintsVisible(_) => (m, [])
+    SetReduceMotion(on) => ({ ..m, reduce_motion: on, }, [])
   }
 }

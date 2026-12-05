@@ -161,7 +161,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     card_footer(
       m.world,
       false,
-      hint("⌘,", "Done", Some(ToggleSettings), "settings-done"),
+      hint("⌘,", "Done", Some(ToggleSettings), "settings-done", fade=m.hints),
     ),
   ])
 }

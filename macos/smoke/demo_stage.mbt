@@ -412,13 +412,11 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
     )
   } else if m.world.mode != @core.Idle &&
     !(m.world.mode is @core.AnnotateTranscribing(..)) {
+    // Staged demo: hints stay shown, as if the pointer rests on the card.
     let card_m : @ui.CardModel = {
-      world: m.world,
-      focus_seq: 0,
-      pulse_phase: 0.0,
-      loudness: @UiNative.AnimValue::new(0.0),
+      ..@ui.CardModel::new(m.world),
       pulse: m.pulse,
-      recording_action: None,
+      hints: @UiNative.AnimValue::new(1.0),
     }
     let card_node = @ui.card_view(card_m).map(fn(_msg) { StageMsg::Card })
     let radius = match m.world.mode {
@@ -499,6 +497,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
   let surface = @UiAppKit.AppKitSurface::new(win)
   let ops = surface.host_ops()
+  ignore(@host.define_voice_ribbon(surface))
   let agent_tvs : Map[Int32, (@AppKit.NSView, @AppKit.NSTextView)] = Map([])
   let cur_sel_start : Ref[Int32] = { val: 0, }
   let cur_sel_len : Ref[Int32] = { val: 0, }

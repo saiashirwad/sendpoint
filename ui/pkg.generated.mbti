@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub let accent_hex : String
+
 pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
@@ -29,7 +31,13 @@ pub(all) struct CardModel {
   loudness : @UiNative.AnimValue
   pulse : @UiNative.AnimValue
   recording_action : @core.Action?
+  hints : @UiNative.AnimValue
+  enter : @UiNative.AnimValue
+  reveal : @UiNative.AnimValue
+  deck : @UiNative.AnimValue
+  reduce_motion : Bool
 }
+pub fn CardModel::new(@core.World) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CardMsg {
@@ -61,6 +69,8 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  SetHintsVisible(Bool)
+  SetReduceMotion(Bool)
 }
 
 #derive(Eq, @debug.Debug)

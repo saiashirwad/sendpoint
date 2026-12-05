@@ -107,8 +107,8 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-fn voice_preview_body(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+/// Wrapped transcript lines shown in the saved voice preview.
+fn preview_lines(note : @core.Note) -> Array[String] {
   let display = if !note.body.is_empty() {
     note.body
   } else if !note.frames.is_empty() {
@@ -121,20 +121,64 @@ fn voice_preview_body(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   } else {
     "Saved"
   }
-  let wrapped = wrap_excerpt_lines(display, 54, 3)
-  for i in 0..<wrapped.length() {
-    if i == 0 {
-      content.push(
-        ink_text(
-          wrapped[i],
-          14.5,
-          ink_primary,
-          testid="voice-preview-transcript",
+  wrap_excerpt_lines(display, 54, 3)
+}
+
+///|
+/// Number of words that rise in for `note`'s preview.
+fn preview_word_count(note : @core.Note) -> Int32 {
+  let mut n : Int32 = 0
+  for line in preview_lines(note) {
+    for part in line.split(" ") {
+      if !part.is_empty() {
+        n += 1
+      }
+    }
+  }
+  n
+}
+
+///|
+fn voice_preview_body(
+  m : CardModel,
+  note : @core.Note,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+  // Words rise into place one at a time in reading order. Each word after the
+  // first on a line carries its leading space, so a line reads as its text.
+  let mut word_idx : Int32 = 0
+  let lines = preview_lines(note)
+  for i in 0..<lines.length() {
+    let words : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+    let mut first = true
+    for part in lines[i].split(" ") {
+      let w = part.to_owned()
+      if w.is_empty() {
+        continue
+      }
+      let shown = if first { w } else { " \{w}" }
+      first = false
+      words.push(
+        bind_rise(
+          ink_text(shown, 14.5, ink_primary),
+          m.reveal,
+          word_idx,
+          step_ms=word_stagger_ms,
+          dur_ms=word_rise_ms,
+          rise_px=word_rise_px,
+          reduce=m.reduce_motion,
         ),
       )
-    } else {
-      content.push(ink_text(wrapped[i], 14.5, ink_primary))
+      word_idx += 1
     }
+    content.push(
+      @UiNative.hstack(
+        align=Center,
+        key="preview-line-\{i}",
+        testid?=if i == 0 { Some("voice-preview-transcript") } else { None },
+        words,
+      ),
+    )
   }
   if !note.frames.is_empty() {
     let shown = if note.frames.length() > 4 { 4 } else { note.frames.length() }
@@ -236,10 +280,10 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   }
   match m.world.mode {
     VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
-    Recording(_, ..) => kids.push(waveform(m.world.meter, false))
+    Recording(_, ..) => kids.push(voice_ribbon(m.world.meter, false))
     Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      kids.push(waveform(m.world.meter, true))
-    VoicePreview(note, ..) => kids.push(voice_preview_body(note))
+      kids.push(voice_ribbon(m.world.meter, true))
+    VoicePreview(note, ..) => kids.push(voice_preview_body(m, note))
     _ =>
       kids.push(
         @UiNative.vstack(key="composer-body", grow=true, [
@@ -250,7 +294,9 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let status = match m.world.mode {
     Recording(_, ..) => {
       let label = m.world.voice.label()
-      let red = @UiNative.bind_scale(dot("bg-[#FF5A4E]"), fn() { m.pulse.get() })
+      let red = @UiNative.bind_scale(dot("bg-[\{accent_hex}]"), fn() {
+        m.pulse.get()
+      })
       @UiNative.hstack(spacing=7.0, align=Center, [
         red,
         if label.is_empty() {
@@ -273,7 +319,13 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ])
     }
     VoiceSetup(_, ..) =>
-      hint("↩", "Type instead", Some(EditVoiceSetup), "voice-type-instead")
+      hint(
+        "↩",
+        "Type instead",
+        Some(EditVoiceSetup),
+        "voice-type-instead",
+        fade=m.hints,
+      )
     Transcribing(_, ..) | AnnotateTranscribing(..) =>
       @UiNative.hstack(spacing=7.0, align=Center, [
         dot("bg-[#8E8E8A]"),
@@ -291,16 +343,13 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           on_press=EditVoicePreview,
           testid="voice-preview-edit-hint",
           [
-            @UiNative.hstack(spacing=6.0, align=Center, [
-              dot("bg-[#30D158]"),
-              ink_text(
-                "Saved · Click to edit",
-                12.0,
-                ink_tertiary,
-                weight=Medium,
-                testid="voice-status",
-              ),
-            ]),
+            ink_text(
+              "Saved · Click to edit",
+              12.0,
+              ink_tertiary,
+              weight=Medium,
+              testid="voice-status",
+            ),
           ],
         ),
         @UiNative.pressable(
@@ -322,10 +371,18 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       let right_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
       if can_paste {
         right_kids.push(
-          hint(paste_sc, "Paste", Some(RequestPaste), "drawer-paste-btn"),
+          hint(
+            paste_sc,
+            "Paste",
+            Some(RequestPaste),
+            "drawer-paste-btn",
+            fade=m.hints,
+          ),
         )
       }
-      right_kids.push(hint("↩", "Save", Some(RequestCommit), "save-hint"))
+      right_kids.push(
+        hint("↩", "Save", Some(RequestCommit), "save-hint", fade=m.hints),
+      )
       @UiNative.hstack(spacing=10.0, align=Center, right_kids)
     }
   }

@@ -9,6 +9,34 @@ pub(all) struct CardModel {
   loudness : @UiNative.AnimValue
   pulse : @UiNative.AnimValue
   recording_action : @core.Action?
+  /// Shortcut-hint visibility, 0 (hidden) .. 1 (shown); driven by `SetHintsVisible`.
+  hints : @UiNative.AnimValue
+  /// Content entrance, 0 .. 1; restarted when the view family changes.
+  enter : @UiNative.AnimValue
+  /// Word-reveal clock in ms; word `i` rises in from `i * word_stagger_ms`.
+  reveal : @UiNative.AnimValue
+  /// Queue-row reveal clock in ms; rows fan up bottom-first.
+  deck : @UiNative.AnimValue
+  /// macOS "Reduce motion": staggers and rises collapse to a plain fade.
+  reduce_motion : Bool
+}
+
+///|
+/// Fresh model for `world` with every animation at rest (fully shown, hints hidden).
+pub fn CardModel::new(world : @core.World) -> CardModel {
+  {
+    world,
+    focus_seq: 0,
+    pulse_phase: 0.0,
+    loudness: @UiNative.AnimValue::new(0.0),
+    pulse: @UiNative.AnimValue::new(1.0),
+    recording_action: None,
+    hints: @UiNative.AnimValue::new(0.0),
+    enter: @UiNative.AnimValue::new(1.0),
+    reveal: @UiNative.AnimValue::new(anim_done_ms),
+    deck: @UiNative.AnimValue::new(anim_done_ms),
+    reduce_motion: false,
+  }
 }
 
 ///|
@@ -42,6 +70,10 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  /// Host reports whether shortcut hints should show (⌘ held or pointer over the card).
+  SetHintsVisible(Bool)
+  /// Host reports macOS "Reduce motion"; views fall back to plain fades.
+  SetReduceMotion(Bool)
 }
 
 ///|
