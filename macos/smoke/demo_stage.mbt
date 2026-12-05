@@ -12,6 +12,28 @@ let agent_proposal_text : String =
   #|3. Move rate limiting into an in-memory map per worker process to avoid a Redis round-trip.
 
 ///|
+
+///|
+extern "C" fn cc_sp_demo_ink_attach() -> Unit = "mbt_sp_demo_ink_attach"
+
+///|
+extern "C" fn cc_sp_demo_ink_update(
+  active : Int32,
+  ripple_x : Double,
+  ripple_y : Double,
+  ripple_t : Double,
+  circle_prog : Double,
+  circle_alpha : Double,
+  underline_prog : Double,
+  underline_alpha : Double,
+  arrow_prog : Double,
+  arrow_alpha : Double,
+) -> Unit = "mbt_sp_demo_ink_update"
+
+///|
+extern "C" fn cc_sp_demo_ink_detach() -> Unit = "mbt_sp_demo_ink_detach"
+
+///|
 struct StageModel {
   world : @core.World
   pulse : @UiNative.AnimValue
@@ -19,12 +41,13 @@ struct StageModel {
   sel_len : Int32
   pasted_reply : String
   key_hud : String
-  annotate_progress : Double
+  ann_status : String
+  ann_pen_on : Bool
 }
 
 ///|
 enum StageMsg {
-  SetState(@core.World, Int32, Int32, String, String, Double)
+  SetState(@core.World, Int32, Int32, String, String, String, Bool)
   Card
 }
 
@@ -272,68 +295,69 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
   ]
 
   if m.world.mode is @core.Annotating(..) {
-    // Frozen-screen annotation overlay: coral frame border, animated ink loop
-    // around item #2, and bottom-center HUD pill.
-    let loop_w = (470.0 * m.annotate_progress).max(28.0)
-    let loop_layer : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = []
-    if m.annotate_progress > 0.02 {
-      loop_layer.push(
+    // Live click-through overlay border + pixel-accurate HUD pill matching SPAnnotateHudView.
+    let hud_btn = fn(
+      label : String,
+      width : Double,
+      bg : String,
+      fg : String,
+    ) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
+      @UiNative.hstack(
+        width~,
+        height=24.0,
+        align=Center,
+        justify=Center,
+        class="\{bg} rounded-[7px]",
+        [stage_text(label, 12.0, fg, weight=Medium)],
+      )
+    }
+    let border_cls = if m.ann_pen_on {
+      "border-2 border-[#FF453AC7]"
+    } else {
+      "border-2 border-[#FF453A6B]"
+    }
+    let pen_bg = if m.ann_pen_on { "bg-[#FF453AE6]" } else { "bg-[#FFFFFF1A]" }
+    layers.push(
+      @UiNative.zstack(align=Stretch, grow=true, class=border_cls, [
         @UiNative.vstack(
           grow=true,
-          align=Start,
-          justify=Start,
-          padding=@UiNative.Insets::make(top=150.0, left=42.0),
+          align=Center,
+          justify=End,
+          padding=@UiNative.Insets::make(bottom=24.0),
           [
-            @UiNative.vstack(
-              width=loop_w,
-              height=28.0,
-              class="rounded-[14px] border-2 border-[#FF453AF5] bg-[#FF453A14]",
-              [],
+            @UiNative.hstack(
+              width=430.0,
+              height=38.0,
+              spacing=6.0,
+              align=Center,
+              padding=@UiNative.Insets::make(left=14.0, right=10.0),
+              class="bg-[#1C1C1EF0] rounded-[19px] border border-[#FFFFFF29]",
+              [
+                @UiNative.vstack(
+                  width=8.0,
+                  height=8.0,
+                  class="bg-[#FF453A] rounded-[4px]",
+                  [],
+                ),
+                stage_text(
+                  m.ann_status,
+                  12.0,
+                  "text-[#F2F2F0F2]",
+                  weight=Medium,
+                ),
+                @UiNative.spacer(grow=true),
+                hud_btn("Pen", 44.0, pen_bg, "text-[#F5F5F2F5]"),
+                hud_btn("Freeze", 56.0, "bg-[#FFFFFF1A]", "text-[#F5F5F2F5]"),
+                hud_btn("Done", 50.0, "bg-[#30D158EB]", "text-[#0D140F]"),
+                hud_btn("×", 24.0, "bg-[#FFFFFF1A]", "text-[#F5F5F2F5]"),
+              ],
             ),
           ],
         ),
-      )
-    }
-    loop_layer.push(
-      @UiNative.vstack(
-        grow=true,
-        align=Center,
-        justify=End,
-        padding=@UiNative.Insets::make(bottom=26.0),
-        [
-          @UiNative.hstack(
-            height=32.0,
-            spacing=8.0,
-            align=Center,
-            padding=@UiNative.Insets::make(left=14.0, right=14.0),
-            class="bg-[#1C1C1EE6] rounded-[16px] border border-[#FFFFFF24]",
-            [
-              @UiNative.vstack(
-                width=8.0,
-                height=8.0,
-                class="bg-[#FF453A] rounded-[4px]",
-                [],
-              ),
-              stage_text(
-                "0:03  ·  2 frames   |   Pen   Freeze   Done   ×",
-                12.0,
-                "text-[#F2F2F0F5]",
-                weight=Medium,
-              ),
-            ],
-          ),
-        ],
-      ),
+      ]),
     )
-    layers.push(
-      @UiNative.zstack(
-        align=Stretch,
-        grow=true,
-        class="border-2 border-[#FF453AA6]",
-        loop_layer,
-      ),
-    )
-  } else if m.world.mode != @core.Idle {
+  } else if m.world.mode != @core.Idle &&
+    !(m.world.mode is @core.AnnotateTranscribing(..)) {
     let card_m : @ui.CardModel = {
       world: m.world,
       focus_seq: 0,
@@ -479,7 +503,8 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         sel_len: 0,
         pasted_reply: "",
         key_hud: "",
-        annotate_progress: 0.0,
+        ann_status: "",
+        ann_pen_on: false,
       }
       ctx.set(initial)
     },
@@ -492,7 +517,8 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
           sel_len,
           pasted_reply,
           key_hud,
-          annotate_progress,
+          ann_status,
+          ann_pen_on,
         ) =>
           ctx.set({
             ..cur,
@@ -501,7 +527,8 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
             sel_len,
             pasted_reply,
             key_hud,
-            annotate_progress,
+            ann_status,
+            ann_pen_on,
           })
         Card => ctx.set(cur)
       }
@@ -511,6 +538,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
   let root = @UiNativeReconciler.mount_root(surface.host_ops(), comp, ())
   root.flush()
   root.relayout()
+  cc_sp_demo_ink_attach()
 
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
@@ -533,10 +561,11 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       sel_len : Int32,
       pasted : String,
       hud : String,
-      annotate_progress : Double,
+      ann_status : String,
+      ann_pen_on : Bool,
     ) {
       root.send(
-        SetState(world, sel_start, sel_len, pasted, hud, annotate_progress),
+        SetState(world, sel_start, sel_len, pasted, hud, ann_status, ann_pen_on),
       )
       root.flush()
       root.relayout()
@@ -559,7 +588,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       pasted : String,
       hud : String,
     ) {
-      render_ann(world, sel_start, sel_len, pasted, hud, 0.0)
+      render_ann(world, sel_start, sel_len, pasted, hud, "", false)
     }
     // Hard cut (fade=0.0): zero crossfade flashing/ghosting in SVG or WebP.
     let shoot = fn(
@@ -657,51 +686,186 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     shoot("Saved note 1", world, q1_start, q1.length(), "", "", 1.0)
     world = @core.step(world, @core.Cancel).0
 
-    // 3. Frozen-screen annotation (⇧⌘S): circle item #2 while speaking
+    // 3. Live screen annotation (⇧⌘S): click ripple, double-tap Shift for Pen,
+    //    freehand circle (fades out), then underline + arrow, then silent save.
     world = @core.step(world, @core.AnnotateStart).0
-    let ann_steps = 20
-    let ann_prog : Ref[Double] = { val: 0.0, }
+    cam.point_xy(200.0, 162.0)
+    render_ann(world, 0, 0, "", "⇧⌘S", "0:00  ·  1 frame", false)
+    cam.snap("Live annotate start", hold=0.45, fade=0.0) catch {
+      err => {
+        @sys.sp_eprintln("Film demo failed: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+
+    // 3a. Click on item #2 -> expanding red click ripple (frame #2)
+    let rip_t : Ref[Double] = { val: 0.0, }
     cam.burst(
-      1.2,
+      0.45,
       30.0,
       i => {
-        let t = (i + 1).to_double() / ann_steps.to_double()
-        let eased = if t > 1.0 { 1.0 } else { t }
-        ann_prog.val = eased
-        let cx = 50.0 + 454.0 * eased
-        cam.point_xy(cx, 164.0)
+        let t = (i + 1).to_double() / 13.0
+        rip_t.val = if t > 1.0 { 1.0 } else { t }
       },
-      () => render_ann(world, 0, 0, "", "⇧⌘S", ann_prog.val),
+      () => {
+        render_ann(world, 0, 0, "", "", "0:01  ·  2 frames", false)
+        cc_sp_demo_ink_update(
+          1,
+          200.0,
+          162.0,
+          rip_t.val,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+        )
+      },
     ) catch {
       err => {
         @sys.sp_eprintln("Film demo failed: \{err}")
         @sys.sp_exit(1)
       }
     }
-    cam.hide_cursor()
-    render_ann(world, 0, 0, "", "↩", 1.0)
-    cam.snap("Annotated item #2", hold=0.45, fade=0.0) catch {
+
+    // 3b. Double-tap Shift -> Pen turns coral; draw freehand circle around "up to 3 times"
+    let c_prog : Ref[Double] = { val: 0.0, }
+    cam.burst(
+      0.9,
+      30.0,
+      i => {
+        let t = (i + 1).to_double() / 24.0
+        let p = if t > 1.0 { 1.0 } else { t }
+        c_prog.val = p
+        let angle = -3.14159265 * 0.85 + p * (2.0 * 3.14159265 * 1.06)
+        let rx = 58.0 + 3.0 * @math.sin(angle * 2.0)
+        let ry = 14.5 + 1.5 * @math.cos(angle * 3.0)
+        cam.point_xy(
+          288.0 + rx * @math.cos(angle),
+          162.0 + ry * @math.sin(angle),
+        )
+      },
+      () => {
+        render_ann(world, 0, 0, "", "2× ⇧", "0:02  ·  3 frames", true)
+        cc_sp_demo_ink_update(
+          1,
+          0.0,
+          0.0,
+          0.0,
+          c_prog.val,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+        )
+      },
+    ) catch {
       err => {
         @sys.sp_eprintln("Film demo failed: \{err}")
         @sys.sp_exit(1)
       }
     }
+
+    // 3c. Circle fades out smoothly while cursor moves down to draw underline on item #3
+    let c_alpha : Ref[Double] = { val: 1.0, }
+    let u_prog : Ref[Double] = { val: 0.0, }
+    cam.burst(
+      0.7,
+      30.0,
+      i => {
+        let t = (i + 1).to_double() / 20.0
+        let eased = if t > 1.0 { 1.0 } else { t }
+        c_alpha.val = (1.0 - eased) * (1.0 - eased)
+        u_prog.val = eased
+        let ux = 216.0 + 130.0 * eased
+        let uy = 195.0 - 2.5 * @math.sin(eased * 3.14159265)
+        cam.point_xy(ux, uy)
+      },
+      () => {
+        render_ann(world, 0, 0, "", "", "0:03  ·  3 frames", true)
+        cc_sp_demo_ink_update(
+          1,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          c_alpha.val,
+          u_prog.val,
+          1.0,
+          0.0,
+          0.0,
+        )
+      },
+    ) catch {
+      err => {
+        @sys.sp_eprintln("Film demo failed: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+
+    // 3d. Draw crisp coral arrow pointing at "in-memory map" (frame #4)
+    let a_prog : Ref[Double] = { val: 0.0, }
+    cam.burst(
+      0.55,
+      30.0,
+      i => {
+        let t = (i + 1).to_double() / 15.0
+        let eased = if t > 1.0 { 1.0 } else { t }
+        a_prog.val = eased
+        cam.point_xy(
+          418.0 + (352.0 - 418.0) * eased,
+          228.0 + (194.0 - 228.0) * eased,
+        )
+      },
+      () => {
+        render_ann(world, 0, 0, "", "", "0:04  ·  4 frames", true)
+        cc_sp_demo_ink_update(
+          1,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          a_prog.val,
+          1.0,
+        )
+      },
+    ) catch {
+      err => {
+        @sys.sp_eprintln("Film demo failed: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+
+    // Tap ⇧⌘S to stop & save silently (no card popup)
+    cam.hide_cursor()
+    render_ann(world, 0, 0, "", "⇧⌘S", "0:04  ·  4 frames", true)
+    cc_sp_demo_ink_update(1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
+    cam.snap("Stop live annotate", hold=0.45, fade=0.0) catch {
+      err => {
+        @sys.sp_eprintln("Film demo failed: \{err}")
+        @sys.sp_exit(1)
+      }
+    }
+    cc_sp_demo_ink_update(0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     world = @core.step(
         world,
         @core.AnnotateFinish(
-          image_path="Contact sheet: /Users/you/Library/Caches/Sendpoint/attachments/2026-12-05-204512/contact-sheet.png\n- #1 (0:01) [clicked] — .../frame-01.png\n- #2 (0:03) [marked] — .../frame-02.png",
+          image_path="Contact sheet: /Users/you/Library/Caches/Sendpoint/attachments/2026-12-05-204512/contact-sheet.png\n- #1 (0:00) [start] — .../frame-01.png\n- #2 (0:01) [clicked] — .../frame-02.png\n- #3 (0:02) [marked] — .../frame-03.png\n- #4 (0:04) [marked] — .../frame-04.png",
         ),
       ).0
-    shoot("Transcribing annotation", world, 0, 0, "", "", 0.65)
     world = @core.step(
         world,
         @core.Final(
           take=world.take,
-          "Keep retries at 2 max so failed requests don't stall.",
+          "Cap retries at 2 and keep Redis for rate limiting.",
         ),
       ).0
-    shoot("Saved annotation", world, 0, 0, "", "", 1.0)
-    world = @core.step(world, @core.Cancel).0
+    shoot("Saved silently", world, 0, 0, "", "", 0.35)
 
     // 4. Focus the reply box and paste all stacked comments at once (⌃⌘V)
     render(world, 0, 0, "", "")
@@ -731,6 +895,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         []
       }
     }
+    cc_sp_demo_ink_detach()
     win.close()
     println(
       "Film demo: wrote \{written.join(", ")} (\{cam.reel().frames.length()} frames, \{options.fps} fps, \{options.scale}x)",
