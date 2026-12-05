@@ -46,6 +46,9 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     EditNote(idx, body) => (m, [Core(@core.EditNote(index=idx, body~))])
     DeleteNote(idx) => (m, [Core(@core.DeleteNote(index=idx))])
     EditVoicePreview => (m, [Core(@core.EditVoicePreview)])
+    RetryVoice => (m, [Core(@core.RetryVoice)])
+    EditVoiceSetup => (m, [Core(@core.EditVoiceSetup)])
+    OpenMicSettings => (m, [Out::OpenMicSettings])
     UndoPaste => (m, [Core(@core.UndoPaste)])
     ToggleRecordShortcut(action) => {
       let next = if m.recording_action == Some(action) {

@@ -58,15 +58,17 @@ pub fn[H] AppController::new(
 ///|
 pub fn[H : Host] AppController::load_config_once(
   self : AppController[H],
-) -> Unit {
+) -> Bool {
   match read_text_file(self.config_path) {
-    None =>
+    None => {
       write_text_atomic(
         self.config_path,
         @core.format_config(self.world.config),
       ) catch {
         err => @sys.sp_eprintln("config write failed: \{err}")
       }
+      true
+    }
     Some(text) => {
       let (cfg, warnings) = @core.parse_config(text)
       for w in warnings {
@@ -75,6 +77,7 @@ pub fn[H : Host] AppController::load_config_once(
       if cfg != self.world.config {
         self.send(@core.Configure(cfg))
       }
+      false
     }
   }
 }
@@ -185,6 +188,7 @@ pub fn[H : Host] AppController::handle_ui_out(
         Recording(_, ..) => self.send(@core.SpeakStopNow)
         _ => self.send(@core.SpeakDown(selection="", now_ms=now_ms()))
       }
+    OpenMicSettings => open_microphone_settings()
     RecordingShortcut(_) => ()
   }
 }

@@ -36,7 +36,7 @@ test "format_config and parse_config round-trip" {
   let cfg = @core.Config::default()
     .with_name(0, "Inbox")
     .with_key(1, Some(opt_space))
-  let cfg2 = { ..cfg, voice_model: "Qwen/Qwen3-ASR-0.6B", }
+  let cfg2 = { ..cfg, voice_model: "qwen3-asr-0.6b-int8", }
   let formatted = @core.format_config(cfg2)
   inspect(
     formatted,
@@ -47,7 +47,7 @@ test "format_config and parse_config round-trip" {
       #|paste = "ctrl+cmd+v"
       #|
       #|[voice]
-      #|model = "Qwen/Qwen3-ASR-0.6B"
+      #|model = "qwen3-asr-0.6b-int8"
       #|
       #|[stacks]
       #|1 = "Inbox"
@@ -84,7 +84,7 @@ test "parse_config reports warnings for bad lines, unknown keys, and duplicates"
       #|  <FixedArray: [Some({ code: 40, mods: Mods(256) }), None, None]>,
       #|  <FixedArray:
       #|    ["Reading notes", "Work \"Notes\"", "Questions", "Scratch"]>,
-      #|  "Qwen/Qwen3-ASR-1.7B",
+      #|  "parakeet-unified-en-0.6b-int8",
       #|  [
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
       #|    { line: 7, message: "unknown key 'unknown_key' in section 'keys'" },

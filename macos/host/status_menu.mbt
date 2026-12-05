@@ -145,16 +145,6 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     )
   }
 
-  if !world.voice.label().is_empty() {
-    ignore(
-      self.tray.add_menu_item(
-        world.voice.label(),
-        fn(_item) { () },
-        enabled=false,
-      ),
-    )
-  }
-
   self.tray.add_separator()
 
   ignore(

@@ -284,39 +284,55 @@ test "hearing nothing while typing keeps the draft open" {
 }
 
 ///|
-test "speaking before the model is ready opens the card for typing" {
-  let (w, fx) = run(
-    [
-      @core.VoiceChanged(@core.Downloading(42)),
-      @core.SpeakDown(selection="sel", now_ms=0L),
-      @core.SpeakUp(now_ms=400L),
-    ],
+test "speaking before the model is ready enters VoiceSetup and auto-records on Ready" {
+  let (w0, fx0) = run(
+    [@core.SpeakDown(selection="sel", now_ms=0L)],
     start=@core.World::default(),
   )
-  let (later, more) = run(
-    [
-      @core.VoiceChanged(@core.Ready),
-      @core.SpeakDown(selection="", now_ms=100L),
-    ],
-    start=w,
+  let (w1, fx1) = run(
+    [@core.VoiceChanged(@core.Downloading(42)), @core.SpeakUp(now_ms=400L)],
+    start=w0,
   )
+  let (later, more) = run([@core.VoiceChanged(@core.Ready)], start=w1)
   debug_inspect(
-    (w.voice, w.mode, fx, later.mode, more),
+    (w0.voice, fx0, w1.voice, w1.mode, fx1, later.mode, more),
     content=(
       #|(
+      #|  Preparing,
+      #|  [ReloadVoiceModel("parakeet-unified-en-0.6b-int8")],
       #|  Downloading(42),
-      #|  Drafting({ quote: "sel", detached_quote: "", body: "" }, view=Capture),
+      #|  VoiceSetup({ quote: "sel", detached_quote: "", body: "" }, save=true),
       #|  [],
       #|  Recording(
       #|    { quote: "sel", detached_quote: "", body: "" },
-      #|    save=false,
-      #|    latched=false,
-      #|    down_ms=100,
+      #|    save=true,
+      #|    latched=true,
+      #|    down_ms=0,
       #|  ),
       #|  [MicStart(take=1)],
       #|)
     ),
   )
+}
+
+///|
+test "VoiceSetup supports RetryVoice and switching to typing" {
+  let (w0, _) = run(
+    [
+      @core.SpeakDown(selection="q", now_ms=0L),
+      @core.VoiceChanged(@core.Unavailable("Offline")),
+    ],
+    start=@core.World::default(),
+  )
+  let (w1, fx1) = run([@core.RetryVoice], start=w0)
+  let (w2, fx2) = run([@core.EditVoiceSetup], start=w1)
+  assert_eq(w1.voice, @core.Preparing)
+  assert_eq(fx1, [@core.ReloadVoiceModel("parakeet-unified-en-0.6b-int8")])
+  assert_eq(
+    w2.mode,
+    @core.Drafting(@core.Draft::new(quote="q"), view=@core.Capture),
+  )
+  assert_eq(fx2, [])
 }
 
 ///|
@@ -539,7 +555,7 @@ test "inline stack drawer toggle, edit, delete, rename, and prompt" {
 test "SetShortcut clears duplicates and emits BindKeys + SaveConfig" {
   let note_key = @core.Config::default().keys[0]
   let (w1, fx1) = run([@core.SetShortcut(@core.Action::Speak, note_key)])
-  let (w2, fx2) = run([@core.SetVoiceModel("Qwen/Qwen3-ASR-0.6B")], start=w1)
+  let (w2, fx2) = run([@core.SetVoiceModel("qwen3-asr-0.6b-int8")], start=w1)
   debug_inspect(
     (w1.config.keys[0], w1.config.keys[1], fx1, w2.config.voice_model, fx2),
     content=(
@@ -547,8 +563,8 @@ test "SetShortcut clears duplicates and emits BindKeys + SaveConfig" {
       #|  None,
       #|  Some({ code: 45, mods: Mods(4352) }),
       #|  [BindKeys, SaveConfig],
-      #|  "Qwen/Qwen3-ASR-0.6B",
-      #|  [ReloadVoiceModel("Qwen/Qwen3-ASR-0.6B"), SaveConfig],
+      #|  "qwen3-asr-0.6b-int8",
+      #|  [ReloadVoiceModel("qwen3-asr-0.6b-int8"), SaveConfig],
       #|)
     ),
   )

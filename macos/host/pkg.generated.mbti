@@ -31,6 +31,8 @@ pub fn open_accessibility_settings() -> Unit
 
 pub fn open_in_editor(String) -> Unit
 
+pub fn open_microphone_settings() -> Unit
+
 pub fn paste_text_with_restore(String, Timers) -> Unit
 
 pub fn read_text_file(String) -> String?
@@ -61,7 +63,7 @@ pub struct AppController[H] {
   host : H
 }
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
-pub fn[H : Host] AppController::load_config_once(Self[H]) -> Unit
+pub fn[H : Host] AppController::load_config_once(Self[H]) -> Bool
 pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
 pub fn[H : Host] AppController::on_key(Self[H], Int32, Bool, () -> String?, () -> Unit, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit
@@ -100,7 +102,7 @@ pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
 pub fn Panels::card_window(Self) -> @AppKit.NSWindow
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
-pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit) -> Self
+pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit
 pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
 

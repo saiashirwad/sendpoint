@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" width="720" height="210" role="img" aria-label="Before and after ASR architecture comparison">
+  <rect width="720" height="210" rx="12" fill="#161618"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">ASR Architecture &amp; Footprint</text>
+
+  <!-- Before -->
+  <rect x="24" y="48" width="672" height="64" rx="8" fill="#1F1F22" stroke="#FFFFFF1A"/>
+  <text x="38" y="68" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">BEFORE (2-language + 4.4 GB eager download)</text>
+  <rect x="38" y="76" width="110" height="26" rx="5" fill="#2C2C2E"/>
+  <text x="93" y="93" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">MoonBit App</text>
+  <line x1="148" y1="89" x2="174" y2="89" stroke="#636366" stroke-width="1.5"/>
+  <polygon points="174,85 182,89 174,93" fill="#636366"/>
+  <rect x="184" y="76" width="214" height="26" rx="5" fill="#2C2C2E"/>
+  <text x="291" y="93" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Rust asr/ + Candle Metal (LTO)</text>
+  <line x1="398" y1="89" x2="424" y2="89" stroke="#636366" stroke-width="1.5"/>
+  <polygon points="424,85 432,89 424,93" fill="#636366"/>
+  <rect x="434" y="76" width="248" height="26" rx="5" fill="#3A2322" stroke="#FF5A4E55"/>
+  <text x="558" y="93" text-anchor="middle" fill="#FF9F96" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Qwen3-ASR-1.7B · 4.4 GB (~/.cache/hf)</text>
+
+  <!-- After -->
+  <rect x="24" y="126" width="672" height="64" rx="8" fill="#1F1F22" stroke="#30D15855"/>
+  <text x="38" y="146" fill="#30D158" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">AFTER (pure MoonBit + C API, 9.2× smaller model)</text>
+  <rect x="38" y="154" width="110" height="26" rx="5" fill="#2C2C2E"/>
+  <text x="93" y="171" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">MoonBit App</text>
+  <line x1="148" y1="167" x2="174" y2="167" stroke="#30D158" stroke-width="1.5"/>
+  <polygon points="174,163 182,167 174,171" fill="#30D158"/>
+  <rect x="184" y="154" width="214" height="26" rx="5" fill="#2C2C2E"/>
+  <text x="291" y="171" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">sherpa-onnx C API (prebuilt dylib)</text>
+  <line x1="398" y1="167" x2="424" y2="167" stroke="#30D158" stroke-width="1.5"/>
+  <polygon points="424,163 432,167 424,171" fill="#30D158"/>
+  <rect x="434" y="154" width="248" height="26" rx="5" fill="#1E3326" stroke="#30D15866"/>
+  <text x="558" y="171" text-anchor="middle" fill="#98F5B1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Parakeet 0.6B INT8 · 478 MB (app cache)</text>
+</svg>

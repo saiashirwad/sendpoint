@@ -41,6 +41,7 @@ pub(all) struct PasteArchive {
 pub(all) enum Mode {
   Idle
   Drafting(Draft, view~ : PanelView)
+  VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
   VoicePreview(Draft, preview_id~ : Int32)
@@ -55,7 +56,10 @@ pub(all) enum Mode {
 pub fn Mode::is_resting(self : Mode) -> Bool {
   match self {
     Idle | PasteToast(_, ..) | VoicePreview(_, ..) | Notice(_, ..) => true
-    Drafting(_, ..) | Recording(_, ..) | Transcribing(_, ..) => false
+    Drafting(_, ..)
+    | VoiceSetup(_, ..)
+    | Recording(_, ..)
+    | Transcribing(_, ..) => false
   }
 }
 
@@ -71,6 +75,7 @@ pub fn Mode::panel_view(self : Mode) -> PanelView {
 ///|
 #derive(Eq, Debug)
 pub(all) enum Voice {
+  NotLoaded
   Preparing
   Downloading(Int32)
   Ready
@@ -80,6 +85,7 @@ pub(all) enum Voice {
 ///|
 pub fn Voice::label(self : Voice) -> String {
   match self {
+    NotLoaded => "Voice model not downloaded"
     Preparing => "Preparing voice…"
     Downloading(pct) => "Downloading voice model \{pct}%"
     Ready => ""
@@ -112,7 +118,7 @@ pub fn World::default() -> World {
     meter: Meter::empty(),
     take: 0,
     config,
-    voice: Preparing,
+    voice: NotLoaded,
     paste_archive: None,
     toast_seq: 0,
   }
@@ -176,6 +182,8 @@ pub(all) enum Event {
   SetShortcut(Action, Shortcut?)
   SetVoiceModel(String)
   VoiceChanged(Voice)
+  RetryVoice
+  EditVoiceSetup
   EditVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)

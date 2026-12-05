@@ -2,10 +2,114 @@
 /// Capture, Recording, and Transcribing unified card view.
 
 ///|
+fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = match voice {
+    Downloading(pct) => {
+      let clamped = pct.max(0).min(100)
+      let fill_w = (424.0 * clamped.to_double() / 100.0).max(6.0)
+      [
+        @UiNative.hstack(align=Center, [
+          ink_text(
+            "Downloading voice model…",
+            13.5,
+            ink_primary,
+            weight=Medium,
+            testid="voice-setup-title",
+          ),
+          @UiNative.spacer(grow=true),
+          mono_text("\{clamped}%", 12.0, Secondary, testid="voice-setup-pct"),
+        ]),
+        @UiNative.hstack(height=4.0, class="bg-[#FFFFFF1A] rounded-[2px]", [
+          @UiNative.vstack(
+            width=fill_w,
+            height=4.0,
+            class="bg-[#F2F2F0] rounded-[2px]",
+            [],
+          ),
+          @UiNative.spacer(grow=true),
+        ]),
+        ink_text(
+          "One-time setup · starts recording automatically", 11.5, ink_tertiary,
+        ),
+      ]
+    }
+    Unavailable(reason) => {
+      let actions : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+      if reason.contains("Microphone") {
+        actions.push(
+          @UiNative.pressable(
+            on_press=OpenMicSettings,
+            testid="voice-open-mic-settings",
+            [
+              @UiNative.hstack(
+                height=24.0,
+                align=Center,
+                padding=@UiNative.Insets::make(left=10.0, right=10.0),
+                class="bg-[#3A3A3C] rounded-[6px]",
+                [
+                  ink_text(
+                    "Open Mic Settings",
+                    12.0,
+                    ink_primary,
+                    weight=Medium,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        )
+      }
+      actions.push(
+        @UiNative.pressable(on_press=RetryVoice, testid="voice-retry", [
+          @UiNative.hstack(
+            height=24.0,
+            align=Center,
+            padding=@UiNative.Insets::make(left=10.0, right=10.0),
+            class="bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF1A]",
+            [ink_text("Retry", 12.0, ink_primary, weight=Medium)],
+          ),
+        ]),
+      )
+      [
+        ink_text(
+          reason,
+          13.5,
+          ink_primary,
+          weight=Medium,
+          testid="voice-setup-title",
+        ),
+        @UiNative.hstack(spacing=8.0, align=Center, actions),
+      ]
+    }
+    _ =>
+      [
+        ink_text(
+          "Preparing voice…",
+          13.5,
+          ink_primary,
+          weight=Medium,
+          testid="voice-setup-title",
+        ),
+        ink_text(
+          "One-time on-device setup · starts recording automatically", 11.5, ink_tertiary,
+        ),
+      ]
+  }
+  @UiNative.vstack(
+    min_height=64.0,
+    grow=true,
+    spacing=8.0,
+    justify=Center,
+    testid="voice-setup-body",
+    content,
+  )
+}
+
+///|
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let (draft, editable) : (@core.Draft, Bool) = match m.world.mode {
     Drafting(d, ..) => (d, true)
-    Recording(d, ..) | Transcribing(d, ..) => (d, false)
+    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) => (d, false)
     _ => (@core.Draft::new(quote="", body=""), false)
   }
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
@@ -73,6 +177,8 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         },
       ])
     }
+    VoiceSetup(_, ..) =>
+      hint("↩", "Type instead", Some(EditVoiceSetup), "voice-type-instead")
     Transcribing(_, ..) =>
       @UiNative.hstack(spacing=7.0, align=Center, [
         dot("bg-[#8E8E8A]"),
@@ -87,6 +193,7 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     _ => hint("↩", "Save", Some(RequestCommit), "save-hint")
   }
   match m.world.mode {
+    VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
     Recording(_, ..) => kids.push(waveform(m.world.meter, false))
     Transcribing(_, ..) => kids.push(waveform(m.world.meter, true))
     _ => kids.push(note_editor(m, draft.body, "Add a note…", editable, 64.0))

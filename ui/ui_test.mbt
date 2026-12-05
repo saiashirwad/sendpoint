@@ -193,7 +193,10 @@ test "card_app unified panel headless tests" {
     host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()),
     "Type shortcut…",
   )
-  root.send(@ui.CardMsg::SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
+  root.send(@ui.CardMsg::SetVoiceModel("qwen3-asr-0.6b-int8"))
+  root.send(@ui.CardMsg::RetryVoice)
+  root.send(@ui.CardMsg::EditVoiceSetup)
+  root.send(@ui.CardMsg::OpenMicSettings)
   root.send(@ui.CardMsg::EditVoicePreview)
   root.send(@ui.CardMsg::UndoPaste)
   root.send(@ui.CardMsg::EditorInput("test edit"))
@@ -214,7 +217,10 @@ test "card_app unified panel headless tests" {
     content=(
       #|[
       #|  RecordingShortcut(Some(Note)),
-      #|  Core(SetVoiceModel("Qwen/Qwen3-ASR-0.6B")),
+      #|  Core(SetVoiceModel("qwen3-asr-0.6b-int8")),
+      #|  Core(RetryVoice),
+      #|  Core(EditVoiceSetup),
+      #|  OpenMicSettings,
       #|  Core(EditVoicePreview),
       #|  Core(UndoPaste),
       #|  Core(Edit("test edit")),

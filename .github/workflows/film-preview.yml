@@ -1,0 +1,51 @@
+name: film-preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# Recording settings read by the smoke recorder (Options::from_env). Defaults shown.
+env:
+  FILM_FPS: "30"          # video frame rate (1..240)
+  FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
+  FILM_SVG_BURST: "12"    # most frames of one tick burst kept in the SVG
+  FILM_FORMATS: "svg,mp4" # files to write: svg,mp4 | svg | mp4
+  FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
+  FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
+
+concurrency:
+  group: film-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  film:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: saiashirwad/mbt-film/.github/actions/setup@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+
+      - name: Cache vendor
+        uses: actions/cache@v6
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('dev.mbtx') }}
+
+      - name: Fetch vendor deps
+        run: moon run - fetch-vendor < dev.mbtx
+
+      - name: Record film
+        run: moon run dev.mbtx film
+
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
+        with:
+          svg: docs/demo.svg
+          mp4: docs/demo.mp4
+          comment-title: Film preview
