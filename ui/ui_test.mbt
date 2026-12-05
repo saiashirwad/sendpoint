@@ -1,13 +1,39 @@
 ///|
-test "card_app headless tests" {
+test "card_app unified panel headless tests" {
   let edit_called : Ref[String] = Ref("")
   let commit_called : Ref[Bool] = Ref(false)
   let cancel_called : Ref[Bool] = Ref(false)
+  let selected_stack : Ref[Int] = Ref(-1)
+  let detached_called : Ref[Bool] = Ref(false)
+  let reattached_called : Ref[Bool] = Ref(false)
+  let voice_toggled : Ref[Bool] = Ref(false)
+  let drawer_toggled : Ref[Int] = Ref(0)
+  let renamed_to : Ref[String] = Ref("")
+  let prompt_set : Ref[String] = Ref("")
+  let edited_note : Ref[(Int, String)] = Ref((-1, ""))
+  let deleted_note : Ref[Int] = Ref(-1)
+  let preview_edit_called : Ref[Bool] = Ref(false)
+  let undo_paste_called : Ref[Bool] = Ref(false)
+  let rec_action : Ref[@core.Action?] = Ref(None)
+  let voice_model_set : Ref[String] = Ref("")
 
   let app = @ui.card_app(
     on_edit=fn(s) { edit_called.val = s },
     on_commit=fn() { commit_called.val = true },
     on_cancel=fn() { cancel_called.val = true },
+    on_select_stack=fn(i) { selected_stack.val = i },
+    on_detach_excerpt=fn() { detached_called.val = true },
+    on_reattach_excerpt=fn() { reattached_called.val = true },
+    on_toggle_voice=fn() { voice_toggled.val = true },
+    on_toggle_drawer=fn() { drawer_toggled.val = drawer_toggled.val + 1 },
+    on_rename_stack=fn(s) { renamed_to.val = s },
+    on_set_prompt=fn(s) { prompt_set.val = s },
+    on_edit_note=fn(i, s) { edited_note.val = (i, s) },
+    on_delete_note=fn(i) { deleted_note.val = i },
+    on_edit_voice_preview=fn() { preview_edit_called.val = true },
+    on_undo_paste=fn() { undo_paste_called.val = true },
+    on_recording_shortcut=fn(a) { rec_action.val = a },
+    on_set_voice_model=fn(m) { voice_model_set.val = m },
   )
 
   let host = @UiNativeTesting.MockNativeHost::new()
@@ -32,35 +58,71 @@ test "card_app headless tests" {
 
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
-  // 1. Drafting with empty quote
-  let world_empty = @core.World::new()
-  let cfg_empty = world_empty.config.with_name(0, "Reading notes")
-  let world_empty = { ..world_empty, config: cfg_empty, mode: Drafting(@core.Draft::new(quote="", body="")) }
+  // 1. Drafting with empty quote + 4 stack pills
+  let base = @core.World::new()
+  let cfg = base.config.with_name(0, "Reading notes").with_name(1, "Ideas")
+  let world_empty : @core.World = {
+    ..base,
+    config: cfg,
+    stacks: [[{ quote: "q1", body: "b1" }], [], [], []],
+    mode: Drafting(@core.Draft::new(quote="", body="")),
+  }
   root.send(@ui.CardMsg::SyncWorld(world_empty))
   root.flush()
 
-  assert_true(host.node_by_testid("quote-tether") is None)
-  let stack_name_id = host.node_by_testid("stack-name").unwrap()
-  assert_eq(host.text_of(stack_name_id), "Reading notes")
-  let stack_count_id = host.node_by_testid("stack-count").unwrap()
-  assert_eq(host.text_of(stack_count_id), "0")
+  assert_true(host.node_by_testid("excerpt-chip") is None)
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()), "1 Reading")
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-count-1").unwrap()), "1")
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()), "2 Ideas")
+  assert_eq(host.text_of(host.node_by_testid("stack-pill-count-2").unwrap()), "0")
   let editor_id = host.node_by_testid("note-editor").unwrap()
   let frame = host.frame_of(editor_id).unwrap()
   assert_true(frame.w > 0.0 && frame.h > 0.0)
 
-  // 2. Drafting with 3-word quote
-  let world_quote = { ..world_empty, mode: Drafting(@core.Draft::new(quote="one two three", body="hello")) }
+  // 2. Visible excerpt chip + detach / reattach
+  let world_quote : @core.World = {
+    ..world_empty,
+    mode: Drafting(@core.Draft::new(quote="one two three", body="hello")),
+  }
   root.send(@ui.CardMsg::SyncWorld(world_quote))
   root.flush()
 
-  let tether_id = host.node_by_testid("quote-tether").unwrap()
-  assert_eq(host.text_of(tether_id), "3 words selected")
+  assert_eq(host.text_of(host.node_by_testid("excerpt-text").unwrap()), "> one two three")
+  assert_true(host.node_by_testid("detach-excerpt") is Some(_))
 
-  // 3. Recording
-  let world_rec = { ..world_empty, mode: Recording(@core.Draft::new(quote="", body=""), save=true) }
-  root.send(@ui.CardMsg::SyncWorld(world_rec))
+  let world_detached : @core.World = {
+    ..world_empty,
+    mode: Drafting(@core.Draft::new(quote="", body="hello", detached_quote="one two three")),
+  }
+  root.send(@ui.CardMsg::SyncWorld(world_detached))
   root.flush()
 
+  assert_true(host.node_by_testid("excerpt-chip") is None)
+  assert_true(host.node_by_testid("restore-excerpt") is Some(_))
+
+  // 3. Inline stack drawer
+  let world_drawer : @core.World = {
+    ..world_empty,
+    prompts: ["Review context", "", "", ""],
+    panel_view: @core.StackDrawer,
+  }
+  root.send(@ui.CardMsg::SyncWorld(world_drawer))
+  root.flush()
+
+  assert_true(host.node_by_testid("stack-drawer") is Some(_))
+  assert_true(host.node_by_testid("stack-title-input") is Some(_))
+  assert_true(host.node_by_testid("stack-prompt-input") is Some(_))
+  assert_eq(host.text_of(host.node_by_testid("stack-note-quote-0").unwrap()), "q1")
+  assert_true(host.node_by_testid("stack-note-body-0") is Some(_))
+  assert_true(host.node_by_testid("stack-note-delete-0") is Some(_))
+
+  // 4. Recording, Transcribing, VoicePreview, PasteToast, and Settings
+  let world_rec : @core.World = {
+    ..world_empty,
+    mode: Recording(@core.Draft::new(quote="", body=""), save=true, latched=false, down_ms=0L),
+  }
+  root.send(@ui.CardMsg::SyncWorld(world_rec))
+  root.flush()
   match editor_props.val.get("placeholder") {
     Some(Str(p)) => assert_eq(p, "Listening…")
     _ => assert_true(false)
@@ -70,77 +132,76 @@ test "card_app headless tests" {
     _ => assert_true(false)
   }
 
-  // 4. Transcribing
-  let world_trans = { ..world_empty, mode: Transcribing(@core.Draft::new(quote="", body=""), save=true) }
+  let world_trans : @core.World = {
+    ..world_empty,
+    mode: Transcribing(@core.Draft::new(quote="", body=""), save=true),
+  }
   root.send(@ui.CardMsg::SyncWorld(world_trans))
   root.flush()
+  assert_eq(host.text_of(host.node_by_testid("voice-status").unwrap()), "Transcribing…")
 
-  let status_id = host.node_by_testid("voice-status").unwrap()
-  assert_eq(host.text_of(status_id), "Transcribing…")
-  match editor_props.val.get("placeholder") {
-    Some(Str(p)) => assert_eq(p, "Transcribing…")
-    _ => assert_true(false)
+  let world_preview : @core.World = {
+    ..world_empty,
+    mode: VoicePreview(@core.Draft::new(quote="", body="Spoken preview text"), preview_id=1),
   }
+  root.send(@ui.CardMsg::SyncWorld(world_preview))
+  root.flush()
+  assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
+  assert_eq(host.text_of(host.node_by_testid("voice-preview-transcript").unwrap()), "Spoken preview text")
+
+  let world_paste : @core.World = {
+    ..world_empty,
+    mode: PasteToast({ stack: 0, notes: [{ quote: "q1", body: "b1" }] }, toast_id=1),
+  }
+  root.send(@ui.CardMsg::SyncWorld(world_paste))
+  root.flush()
+  assert_true(host.node_by_testid("paste-toast-banner") is Some(_))
+  assert_true(host.node_by_testid("undo-paste-btn") is Some(_))
+
+  let world_settings : @core.World = {
+    ..world_empty,
+    panel_view: @core.Settings,
+  }
+  root.send(@ui.CardMsg::SyncWorld(world_settings))
+  root.flush()
+  assert_true(host.node_by_testid("settings-panel") is Some(_))
+  assert_eq(host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()), "⌃⌘N")
+  root.send(@ui.CardMsg::ToggleRecordShortcut(@core.Note))
+  root.flush()
+  assert_eq(rec_action.val, Some(@core.Note))
+  assert_eq(host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()), "Press keys…")
+  root.send(@ui.CardMsg::SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
+  assert_eq(voice_model_set.val, "Qwen/Qwen3-ASR-0.6B")
+  root.send(@ui.CardMsg::EditVoicePreview)
+  assert_true(preview_edit_called.val)
+  root.send(@ui.CardMsg::UndoPaste)
+  assert_true(undo_paste_called.val)
 
   // 5. Callbacks
   root.send(@ui.CardMsg::EditorInput("test edit"))
   assert_eq(edit_called.val, "test edit")
-
   root.send(@ui.CardMsg::RequestCommit)
   assert_true(commit_called.val)
-
   root.send(@ui.CardMsg::RequestCancel)
   assert_true(cancel_called.val)
-
-  root.dispose()
-}
-
-///|
-test "readout_app headless tests" {
-  let app = @ui.readout_app()
-  let host = @UiNativeTesting.MockNativeHost::new()
-  let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
-
-  // Stack 0: empty notes
-  let w0 = @core.World::new(active=0)
-  let world = { ..w0, config: w0.config.with_name(0, "Inbox") }
-  root.send(@ui.ReadoutMsg::SyncWorld(world))
-  root.flush()
-
-  assert_eq(host.text_of(host.node_by_testid("readout-number").unwrap()), "1")
-  assert_eq(host.text_of(host.node_by_testid("readout-name").unwrap()), "Inbox")
-  assert_eq(host.text_of(host.node_by_testid("readout-count").unwrap()), "Empty")
-
-  // Stack 1: 1 note
-  let stacks = []
-  for i = 0; i < 4; i = i + 1 {
-    stacks.push([])
-  }
-  stacks[1].push(@core.Note::{ quote: "q", body: "b" })
-  let world2 = @core.World::new(stacks~, active=1)
-  let world2 = { ..world2, config: world2.config.with_name(1, "Notes") }
-  root.send(@ui.ReadoutMsg::SyncWorld(world2))
-  root.flush()
-
-  assert_eq(host.text_of(host.node_by_testid("readout-number").unwrap()), "2")
-  assert_eq(host.text_of(host.node_by_testid("readout-name").unwrap()), "Notes")
-  assert_eq(host.text_of(host.node_by_testid("readout-count").unwrap()), "1 note")
-
-  // Stack 1 with 2 notes
-  stacks[1].push(@core.Note::{ quote: "q2", body: "b2" })
-  let world3 = @core.World::new(stacks~, active=1)
-  let world3 = { ..world3, config: world3.config.with_name(1, "Notes") }
-  root.send(@ui.ReadoutMsg::SyncWorld(world3))
-  root.flush()
-
-  assert_eq(host.text_of(host.node_by_testid("readout-count").unwrap()), "2 notes")
-
-  // Verify readout strips 1..4
-  for i = 1; i <= 4; i = i + 1 {
-    let testid = "readout-strip-" + i.to_string()
-    let strip_id = host.node_by_testid(testid).unwrap()
-    assert_eq(host.text_of(strip_id), i.to_string())
-  }
+  root.send(@ui.CardMsg::SelectStack(2))
+  assert_eq(selected_stack.val, 2)
+  root.send(@ui.CardMsg::DetachExcerpt)
+  assert_true(detached_called.val)
+  root.send(@ui.CardMsg::ReattachExcerpt)
+  assert_true(reattached_called.val)
+  root.send(@ui.CardMsg::ToggleVoice)
+  assert_true(voice_toggled.val)
+  root.send(@ui.CardMsg::ToggleDrawer)
+  assert_eq(drawer_toggled.val, 1)
+  root.send(@ui.CardMsg::RenameStack("New Name"))
+  assert_eq(renamed_to.val, "New Name")
+  root.send(@ui.CardMsg::SetStackPrompt("Prompt:"))
+  assert_eq(prompt_set.val, "Prompt:")
+  root.send(@ui.CardMsg::EditNote(0, "updated"))
+  assert_eq(edited_note.val, (0, "updated"))
+  root.send(@ui.CardMsg::DeleteNote(0))
+  assert_eq(deleted_note.val, 0)
 
   root.dispose()
 }

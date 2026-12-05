@@ -1,4 +1,4 @@
-/// Step and core logic tests ported from Swift and extended.
+/// Sendpoint v2 pure state-machine tests.
 
 fn ready() -> @core.World {
   let w = @core.World::new()
@@ -31,7 +31,7 @@ test "typed note lands in active stack" {
   ])
   assert_eq(w.mode, @core.Idle)
   assert_eq(w.stacks[2], [{ quote: "quoted", body: "thought" }])
-  assert_eq(fx, [@core.Save, @core.ExpireReadout(1), @core.Save])
+  assert_eq(fx, [@core.Save, @core.Save])
 }
 
 test "switching stack while drafting moves the destination" {
@@ -68,43 +68,82 @@ test "empty note is dropped" {
   assert_true(fx.is_empty())
 }
 
-fn tap_mode() -> @core.World {
-  let w = ready()
-  { ..w, config: { ..w.config, voice: @core.VoiceMode::Tap } }
-}
-
-test "hold talks while down and saves on release" {
-  let (_, _) = run([
-    @core.SpeakDown(selection="sel"),
-    @core.Final(take=1, "hel"),
-  ])
-  let (w2, fx2) = run([
-    @core.SpeakDown(selection="sel"),
-    @core.SpeakUp,
+test "hybrid voice: hold >= 250ms stops on release and shows 1.2s VoicePreview" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, "hello there"),
   ])
-  assert_eq(w2.mode, @core.Idle)
-  assert_eq(w2.stacks[0], [{ quote: "sel", body: "hello there" }])
-  assert_eq(fx2, [@core.MicStart(take=1), @core.MicStop(take=1, quote="sel"), @core.Save])
+  assert_eq(w.stacks[0], [{ quote: "sel", body: "hello there" }])
+  assert_eq(
+    w.mode,
+    @core.VoicePreview(@core.Draft::new(quote="sel", body="hello there"), preview_id=1),
+  )
+  assert_eq(
+    fx,
+    [
+      @core.MicStart(take=1),
+      @core.MicStop(take=1, quote="sel"),
+      @core.Save,
+      @core.ExpirePreview(1),
+    ],
+  )
+
+  let (done, _) = run([@core.PreviewElapsed(1)], start=w)
+  assert_eq(done.mode, @core.Idle)
 }
 
-test "tap starts and the next tap stops and saves" {
-  let (w, fx) = run([@core.SpeakDown(selection="sel"), @core.SpeakUp], start=tap_mode())
+test "hybrid voice: tap < 250ms latches until second tap" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakUp(now_ms=1120L),
+  ])
   assert_eq(fx, [@core.MicStart(take=1)])
-  assert_eq(w.mode, @core.Recording(@core.Draft::new(quote="sel", body=""), save=true))
+  assert_eq(
+    w.mode,
+    @core.Recording(@core.Draft::new(quote="sel"), save=true, latched=true, down_ms=1000L),
+  )
 
-  let (done, more) = run([@core.SpeakDown(selection=""), @core.SpeakUp, @core.Final(take=1, "said")], start=w)
-  assert_eq(more, [@core.MicStop(take=1, quote="sel"), @core.Save])
-  assert_eq(done.mode, @core.Idle)
+  let (done, more) = run([
+    @core.SpeakDown(selection="", now_ms=2000L),
+    @core.SpeakUp(now_ms=2080L),
+    @core.Final(take=1, "said"),
+  ], start=w)
+  assert_eq(
+    more,
+    [@core.MicStop(take=1, quote="sel"), @core.Save, @core.ExpirePreview(1)],
+  )
   assert_eq(done.stacks[0], [{ quote: "sel", body: "said" }])
+  assert_eq(
+    done.mode,
+    @core.VoicePreview(@core.Draft::new(quote="sel", body="said"), preview_id=1),
+  )
+}
+
+test "EditVoicePreview pops saved note back into Drafting without duplicating" {
+  let (w1, _) = run([
+    @core.SpeakDown(selection="sel", now_ms=100L),
+    @core.SpeakUp(now_ms=500L),
+    @core.Final(take=1, "typo text"),
+  ])
+  assert_eq(w1.stacks[0].length(), 1)
+
+  let (w2, fx2) = run([
+    @core.EditVoicePreview,
+    @core.Edit("fixed text"),
+    @core.Commit,
+  ], start=w1)
+  assert_eq(w2.mode, @core.Idle)
+  assert_eq(w2.stacks[0], [{ quote: "sel", body: "fixed text" }])
+  assert_eq(fx2, [@core.Save, @core.Save])
 }
 
 test "speaking into an open card appends and keeps it open" {
   let (w, fx) = run([
     @core.Capture(selection="q"),
     @core.Edit("typed"),
-    @core.SpeakDown(selection="ignored"),
-    @core.SpeakUp,
+    @core.SpeakDown(selection="ignored", now_ms=0L),
+    @core.SpeakUp(now_ms=400L),
     @core.Final(take=1, "hello there"),
   ])
   assert_eq(w.mode, @core.Drafting(@core.Draft::new(quote="q", body="typed hello there")))
@@ -114,8 +153,8 @@ test "speaking into an open card appends and keeps it open" {
 
 test "hearing nothing leaves the card open instead of saving" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel"),
-    @core.SpeakUp,
+    @core.SpeakDown(selection="sel", now_ms=0L),
+    @core.SpeakUp(now_ms=400L),
     @core.Final(take=1, " "),
   ])
   assert_eq(w.mode, @core.Drafting(@core.Draft::new(quote="sel", body="")))
@@ -123,45 +162,56 @@ test "hearing nothing leaves the card open instead of saving" {
   assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote="sel")])
 }
 
-test "speaking before the model is in opens the card for typing" {
+test "speaking before the model is ready opens the card for typing" {
   let (w, fx) = run([
     @core.VoiceChanged(@core.Downloading(42)),
-    @core.SpeakDown(selection="sel"),
-    @core.SpeakUp,
-    @core.SpeakDown(selection=""),
+    @core.SpeakDown(selection="sel", now_ms=0L),
+    @core.SpeakUp(now_ms=400L),
   ], start=@core.World::new())
   assert_eq(w.voice, @core.Downloading(42))
   assert_eq(w.mode, @core.Drafting(@core.Draft::new(quote="sel", body="")))
   assert_true(fx.is_empty())
 
-  let (later, more) = run([@core.VoiceChanged(@core.Ready), @core.SpeakDown(selection="")], start=w)
-  assert_eq(later.mode, @core.Recording(@core.Draft::new(quote="sel", body=""), save=false))
+  let (later, more) = run([
+    @core.VoiceChanged(@core.Ready),
+    @core.SpeakDown(selection="", now_ms=100L),
+  ], start=w)
+  assert_eq(
+    later.mode,
+    @core.Recording(@core.Draft::new(quote="sel"), save=false, latched=false, down_ms=100L),
+  )
   assert_eq(more, [@core.MicStart(take=1)])
-}
-
-test "voice mode comes from config" {
-  assert_eq(@core.parse_config("[voice]\nmode = \"tap\"").voice, @core.VoiceMode::Tap)
-  assert_eq(@core.parse_config("[voice]\nmode = \"toggle\"").problems.length() == 0, false)
 }
 
 test "stale speech results are ignored" {
   let (w, fx) = run([
-    @core.SpeakDown(selection=""),
+    @core.SpeakDown(selection="", now_ms=0L),
     @core.Cancel,
-    @core.SpeakDown(selection=""),
+    @core.SpeakDown(selection="", now_ms=500L),
     @core.Final(take=1, "old"),
     @core.Final(take=2, "new"),
   ])
   assert_eq(w.stacks[0], [{ quote: "", body: "new" }])
-  assert_eq(fx, [@core.MicStart(take=1), @core.MicCancel, @core.MicStart(take=2), @core.Save])
+  assert_eq(
+    fx,
+    [
+      @core.MicStart(take=1),
+      @core.MicCancel,
+      @core.MicStart(take=2),
+      @core.Save,
+      @core.ExpirePreview(1),
+    ],
+  )
 }
 
-test "results after cancel do nothing" {
-  let (w, _) = run([
-    @core.SpeakDown(selection=""),
+test "Cancel during Transcribing emits MicCancel and ignores stale Final" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="", now_ms=0L),
+    @core.SpeakUp(now_ms=400L),
     @core.Cancel,
-    @core.Final(take=1, "late"),
+    @core.Final(take=1, "late transcription"),
   ])
+  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote=""), @core.MicCancel])
   assert_eq(w.mode, @core.Idle)
   assert_true(w.stacks[0].is_empty())
 }
@@ -172,11 +222,12 @@ test "invalid transitions are no-ops" {
     @core.Commit,
     @core.Cancel,
     @core.Edit("x"),
-    @core.SpeakUp,
+    @core.SpeakUp(now_ms=500L),
     @core.Final(take=0, "x"),
     @core.Select(9),
     @core.Select(-1),
     @core.Paste,
+    @core.UndoPaste,
   ]
   for e in events {
     let (w, fx) = run([e], start=start)
@@ -185,210 +236,111 @@ test "invalid transitions are no-ops" {
   }
 }
 
-test "edits are ignored while listening" {
-  let (w, _) = run([
-    @core.SpeakDown(selection=""),
-    @core.Edit("x"),
-    @core.Commit,
-  ])
-  assert_eq(w.mode, @core.Recording(@core.Draft::new(quote="", body=""), save=true))
-}
-
-test "paste composes and clears only the active stack" {
-  let start = @core.World::new()
+test "paste shows PasteToast, archives notes, and UndoPaste restores them" {
   let notes1 : Array[@core.Note] = [{ quote: "a\n\nb", body: "one" }, { quote: "", body: "two" }]
   let notes2 : Array[@core.Note] = [{ quote: "", body: "keep" }]
-  start.stacks[0] = notes1
-  start.stacks[1] = notes2
+  let start = @core.World::new(stacks=[notes1, notes2, [], []], prompts=["Review:", "", "", ""])
+
   let (w, fx) = run([@core.Paste], start=start)
-  assert_eq(fx, [@core.PasteText("> a\n>\n> b\n\none\n\n---\n\ntwo"), @core.Save])
+  assert_eq(
+    fx,
+    [
+      @core.PasteText("Review:\n\n> a\n>\n> b\n\none\n\n---\n\ntwo"),
+      @core.Save,
+      @core.ExpireToast(1),
+    ],
+  )
   assert_true(w.stacks[0].is_empty())
   assert_eq(w.stacks[1].length(), 1)
+  assert_eq(w.mode, @core.PasteToast({ stack: 0, notes: notes1 }, toast_id=1))
+
+  let (restored, undo_fx) = run([@core.UndoPaste], start=w)
+  assert_eq(restored.stacks[0], notes1)
+  assert_true(restored.paste_archive is None)
+  assert_eq(restored.mode, @core.Idle)
+  assert_eq(undo_fx, [@core.Save])
 }
 
 test "paste is blocked while drafting" {
-  let start = @core.World::new()
-  let notes1 : Array[@core.Note] = [{ quote: "", body: "x" }]
-  start.stacks[0] = notes1
+  let start = @core.World::new(stacks=[[{ quote: "", body: "x" }], [], [], []])
   let (w, fx) = run([@core.Capture(selection=""), @core.Paste], start=start)
   assert_true(fx.is_empty())
   assert_eq(w.stacks[0].length(), 1)
 }
 
-test "default config file parses to the built-in defaults" {
-  assert_eq(@core.parse_config(@core.default_config_text), @core.Config::default())
+test "detach and reattach excerpt" {
+  let (w1, _) = run([
+    @core.Capture(selection="let x = 1"),
+    @core.DetachExcerpt,
+  ])
+  assert_eq(w1.mode, @core.Drafting(@core.Draft::new(quote="", body="", detached_quote="let x = 1")))
+
+  let (w2, _) = run([@core.Quoted("stray")], start=w1)
+  assert_eq(w2.mode, w1.mode)
+
+  let (w3, _) = run([@core.ReattachExcerpt, @core.Edit("note"), @core.Commit], start=w2)
+  assert_eq(w3.stacks[0], [{ quote: "let x = 1", body: "note" }])
 }
 
-test "config reads keys names and card" {
-  let c = @core.parse_config(
-    "[keys]\nnote = \"ctrl+shift+n\"   # comment\npaste = \"\"\n[stacks]\n2 = \"Papers # to read\"\n[card]\nlines = 99\nopacity = 0.5\n"
-  )
-  assert_eq(c.keys[@core.Action::Note.index()], Some(@core.Shortcut::{ code: 45, mods: 4608 }))
-  assert_true(c.keys[@core.Action::Paste.index()] is None)
-  assert_eq(c.names[1], "Papers # to read")
-  assert_eq(c.lines, 12)
-  assert_eq(c.opacity, 0.5)
-  assert_true(c.problems.length() == 0)
+test "inline stack drawer toggle, edit, delete, rename, and prompt" {
+  let start = run([
+    @core.Capture(selection="q1"),
+    @core.Edit("first"),
+    @core.Commit,
+  ]).0
+
+  let (w1, fx1) = run([
+    @core.ToggleDrawer,
+    @core.RenameStack("Reading"),
+    @core.SetStackPrompt("Please review:"),
+    @core.EditNote(index=0, body="first edited"),
+    @core.Edit("second"),
+    @core.Commit,
+  ], start=start)
+
+  assert_eq(w1.panel_view, @core.StackDrawer)
+  assert_eq(w1.config.names[0], "Reading")
+  assert_eq(w1.prompts[0], "Please review:")
+  assert_eq(w1.stacks[0], [
+    { quote: "q1", body: "first edited" },
+    { quote: "", body: "second" },
+  ])
+  assert_eq(fx1, [@core.Save, @core.SaveConfig, @core.Save, @core.Save, @core.Save])
+
+  let (w2, fx2) = run([@core.DeleteNote(index=0), @core.Cancel], start=w1)
+  assert_eq(w2.stacks[0], [{ quote: "", body: "second" }])
+  assert_eq(w2.panel_view, @core.Capture)
+  assert_eq(fx2, [@core.Save])
 }
 
-test "config reports mistakes and keeps defaults" {
-  let c = @core.parse_config(
-    "stray = 1\n[keys]\nnote = \"g\"\nspeak = \"cmd+banana\"\nnope = \"cmd+x\"\n[stacks]\n5 = \"too many\"\n[card]\nlines = lots\n"
-  )
-  assert_eq(c.keys, @core.Config::default().keys)
-  assert_eq(c.problems.length(), 6)
+test "config format_config and parse_config round-trip" {
+  let cfg = @core.Config::default()
+    .with_name(0, "Inbox")
+    .with_key(1, @core.parse_shortcut("opt+space"))
+  let cfg2 = { ..cfg, voice_model: "Qwen/Qwen3-ASR-0.6B" }
+  assert_eq(@core.parse_config(@core.format_config(cfg2)), cfg2)
 }
 
-test "duplicate shortcut turns the later action off" {
-  let c = @core.parse_config("[keys]\nopen = \"cmd+g\"")
-  assert_eq(c.keys[@core.Action::Note.index()], Some(@core.Shortcut::{ code: 5, mods: 256 }))
-  assert_true(c.keys[@core.Action::Open.index()] is None)
-  assert_eq(c.problems.length(), 1)
+test "SetShortcut clears duplicates and emits BindKeys + SaveConfig" {
+  let note_key = @core.Config::default().keys[0]
+  let (w1, fx1) = run([@core.SetShortcut(@core.Action::Speak, note_key)])
+  assert_eq(w1.config.keys[1], note_key)
+  assert_true(w1.config.keys[0] is None)
+  assert_eq(fx1, [@core.BindKeys, @core.SaveConfig])
+
+  let (w2, fx2) = run([@core.SetVoiceModel("Qwen/Qwen3-ASR-0.6B")], start=w1)
+  assert_eq(w2.config.voice_model, "Qwen/Qwen3-ASR-0.6B")
+  assert_eq(fx2, [@core.ReloadVoiceModel("Qwen/Qwen3-ASR-0.6B"), @core.SaveConfig])
 }
 
-test "shortcut labels" {
-  assert_eq(@core.shortcut_label(@core.parse_shortcut("cmd+ctrl+v").unwrap()), "⌃⌘V")
-  assert_eq(@core.shortcut_label(@core.parse_shortcut("opt+space").unwrap()), "⌥Space")
-  assert_true(@core.parse_shortcut("shift+a") is None)
-}
-
-test "configure rebinds only when keys change" {
-  let cfg = @core.Config::default().with_name(0, "Inbox")
-  let (w, fx) = run([@core.Configure(cfg)])
-  assert_eq(w.config.names[0], "Inbox")
-  assert_true(fx.is_empty())
-
-  let cfg_keys = @core.Config::default().with_key(0, None)
-  let (_, more) = run([@core.Configure(cfg_keys)])
-  assert_eq(more, [@core.BindKeys])
-}
-
-test "open shows the active stack when idle" {
-  let res1 = run([@core.Select(2), @core.Open])
-  assert_eq(res1.1, [@core.Save, @core.ExpireReadout(1), @core.OpenStack(2)])
-  let res2 = run([@core.Capture(selection=""), @core.Open])
-  assert_true(res2.1.is_empty())
-}
-
-test "stack document has name and paste body" {
-  let notes : Array[@core.Note] = [{ quote: "q", body: "b" }]
-  assert_eq(@core.stack_document(name="Ideas", notes=[]), "# Ideas\n\n_No notes yet._\n")
-  assert_eq(@core.stack_document(name="Ideas", notes=notes), "# Ideas\n\n> q\n\nb\n")
-}
-
-test "switching stacks flashes the readout until its own timer ends" {
-  let (w, fx) = run([@core.Select(1), @core.Select(1), @core.ReadoutElapsed(1)])
-  assert_eq(w.active, 1)
-  assert_eq(fx, [@core.Save, @core.ExpireReadout(1), @core.ExpireReadout(2)])
-  assert_eq(w.readout, Some(2))
-  let (w2, _) = run([@core.Select(1), @core.ReadoutElapsed(1)])
-  assert_true(w2.readout is None)
-}
-
-test "the card hides the readout and switching from it shows none" {
-  let (w, _) = run([@core.Select(1), @core.Capture(selection="q")])
-  assert_true(w.readout is None)
-  let (drafting, fx) = run([@core.Capture(selection="q"), @core.Select(2)])
-  assert_true(drafting.readout is None)
-  assert_eq(fx, [@core.Save])
-}
-
-test "stack files read back to their notes" {
+test "stack document prompt and notes round-trip" {
   let notes : Array[@core.Note] = [
     { quote: "line one\n\n  indented", body: "thought\n\nsecond paragraph" },
     { quote: "", body: "just a body" },
     { quote: "just a quote", body: "" },
   ]
-  assert_eq(@core.parse_stack_document(@core.stack_document(name="Ideas", notes=notes)), notes)
-  assert_true(@core.parse_stack_document(@core.stack_document(name="Ideas", notes=[])).is_empty())
-  assert_true(@core.parse_stack_document("").is_empty())
-}
-
-test "deleting a note from the file drops it from the stack" {
-  let text =
-    #|# Ideas
-    #|
-    #|> kept
-    #|
-    #|---
-    #|
-    #|---
-    #|> also kept
-    #|and its body
-  let expected : Array[@core.Note] = [{ quote: "kept", body: "" }, { quote: "also kept", body: "and its body" }]
-  assert_eq(@core.parse_stack_document(text), expected)
-}
-
-test "an edited file replaces its stack and writes nothing" {
-  let start = run([@core.Capture(selection="a"), @core.Commit, @core.Capture(selection="b"), @core.Commit]).0
-  let replacement : Array[@core.Note] = [{ quote: "b", body: "" }]
-  let (w, fx) = run([@core.Edited(stack=0, replacement)], start=start)
-  assert_eq(w.stacks[0], replacement)
-  assert_true(fx.is_empty())
-  let (_, more_fx) = run([@core.Edited(stack=0, w.stacks[0])], start=w)
-  assert_true(more_fx.is_empty())
-}
-
-test "clear empties the current stack without pasting" {
-  let start = @core.World::new()
-  start.stacks[0] = [{ quote: "a", body: "one" }]
-  start.stacks[1] = [{ quote: "b", body: "two" }]
-  let (w, fx) = run([@core.Clear], start=start)
-  assert_eq(fx, [@core.Save])
-  assert_true(w.stacks[0].is_empty())
-  assert_eq(w.stacks[1].length(), 1)
-  let (_, fx_empty) = run([@core.Clear])
-  assert_true(fx_empty.is_empty())
-}
-
-// Additional specific required tests:
-test "MicStop forwarding a late quoted passage as quote context when SpeakUp fires" {
-  let (w, fx) = run([
-    @core.SpeakDown(selection=""),
-    @core.Quoted("SQLite WAL .shm"),
-    @core.SpeakUp,
-  ])
-  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote="SQLite WAL .shm")])
-  assert_eq(w.mode, @core.Transcribing(@core.Draft::new(quote="SQLite WAL .shm", body=""), save=true))
-}
-
-test "Cancel during Transcribing emitting MicCancel and ignoring a subsequent Final for the cancelled take" {
-  let (w, fx) = run([
-    @core.SpeakDown(selection=""),
-    @core.SpeakUp, // now Transcribing
-    @core.Cancel,
-    @core.Final(take=1, "late transcription"),
-  ])
-  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote=""), @core.MicCancel])
-  assert_eq(w.mode, @core.Idle)
-  assert_true(w.stacks[0].is_empty())
-}
-
-test "export preamble single-line and multiline prepending while leaving stack_document round-trips untouched" {
-  let cfg_single = @core.parse_config("[export]\npreamble = \"Preamble text\"")
-  assert_eq(cfg_single.preamble, "Preamble text")
-
-  let cfg_multi = @core.parse_config(
-    "[export]\npreamble = \"\"\"\nLine one\nLine two\n\"\"\"\n"
-  )
-  assert_eq(cfg_multi.preamble, "Line one\nLine two")
-
-  let notes : Array[@core.Note] = [{ quote: "q", body: "b" }]
-  let exported = @core.export_markdown("Preamble text", notes)
-  assert_eq(exported, "Preamble text\n\n> q\n\nb")
-
-  let doc = @core.stack_document(name="Test", notes=notes)
-  let parsed = @core.parse_stack_document(doc)
+  let doc = @core.stack_document(name="Ideas", notes=notes, prompt="Line 1\nLine 2")
+  let (p, parsed) = @core.parse_stack_document_full(doc)
+  assert_eq(p, "Line 1\nLine 2")
   assert_eq(parsed, notes)
-}
-
-test "voice model change emitting ReloadVoiceModel" {
-  let cfg1 = @core.parse_config("[voice]\nmodel = \"custom-model\"")
-  let (w, fx) = run([@core.Configure(cfg1)])
-  assert_eq(fx, [@core.ReloadVoiceModel("custom-model")])
-  assert_eq(w.config.voice_model, "custom-model")
-}
-
-test "parse_config default_config_text equals Config default" {
-  assert_eq(@core.parse_config(@core.default_config_text), @core.Config::default())
 }

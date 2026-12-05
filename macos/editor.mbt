@@ -39,6 +39,8 @@ pub fn NoteEditor::attach(
   on_edit~ : (String) -> Unit,
   on_commit~ : () -> Unit,
   on_cancel~ : () -> Unit,
+  on_select_stack~ : (Int) -> Unit = fn(_) { () },
+  on_toggle_drawer~ : () -> Unit = fn() { () },
 ) -> NoteEditor {
   let bounds = container.bounds()
   let w = if bounds.size.width > 0.0 { bounds.size.width } else { 428.0 }
@@ -136,12 +138,41 @@ pub fn NoteEditor::attach(
         let code = ev.key_code().to_int()
         let flags = ev.modifier_flags() &
           @AppKit.NSEventModifierFlags::device_independent_flags_mask()
-        if (code == 36 || code == 76) &&
-          flags == @AppKit.NSEventModifierFlags::command() {
-          on_commit()
-          None
-        } else if code == 53 {
+        let cmd = @AppKit.NSEventModifierFlags::command()
+        let shift = @AppKit.NSEventModifierFlags::shift()
+        let is_editor_focused = match card_win.first_responder() {
+          Some(fr) => fr.as_object() == text_view.as_object()
+          None => false
+        }
+        if code == 53 {
           on_cancel()
+          None
+        } else if flags == cmd && (code == 18 || code == 19 || code == 20 || code == 21) {
+          let idx = match code {
+            18 => 0
+            19 => 1
+            20 => 2
+            _ => 3
+          }
+          on_select_stack(idx)
+          None
+        } else if (code == 36 || code == 76) && is_editor_focused {
+          if flags == shift {
+            Some(ev)
+          } else if flags == cmd || (flags & (cmd | shift | @AppKit.NSEventModifierFlags::option() | @AppKit.NSEventModifierFlags::control())).is_empty() {
+            on_commit()
+            None
+          } else {
+            Some(ev)
+          }
+        } else if code == 126 && flags == cmd {
+          on_toggle_drawer()
+          None
+        } else if code == 126 &&
+          is_editor_focused &&
+          text_view.as_nstext().string().is_empty() &&
+          (flags & (cmd | shift | @AppKit.NSEventModifierFlags::option() | @AppKit.NSEventModifierFlags::control())).is_empty() {
+          on_toggle_drawer()
           None
         } else {
           Some(ev)

@@ -9,9 +9,7 @@ import {
 }
 
 // Values
-pub fn card_app(on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
-
-pub fn readout_app() -> @Ui.UiComp[Unit, ReadoutModel, ReadoutMsg, @Ui.NoEnv]
+pub fn card_app(on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit, on_select_stack? : (Int32) -> Unit, on_detach_excerpt? : () -> Unit, on_reattach_excerpt? : () -> Unit, on_toggle_voice? : () -> Unit, on_toggle_drawer? : () -> Unit, on_toggle_settings? : () -> Unit, on_rename_stack? : (String) -> Unit, on_set_prompt? : (String) -> Unit, on_edit_note? : (Int32, String) -> Unit, on_delete_note? : (Int32) -> Unit, on_edit_voice_preview? : () -> Unit, on_undo_paste? : () -> Unit, on_recording_shortcut? : (@core.Action?) -> Unit, on_set_voice_model? : (String) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
 
 // Errors
 
@@ -22,6 +20,7 @@ pub(all) struct CardModel {
   pulse_phase : Double
   loudness : @UiNative.AnimValue
   pulse : @UiNative.AnimValue
+  recording_action : @core.Action?
 }
 
 #derive(Eq, @debug.Debug)
@@ -32,16 +31,21 @@ pub(all) enum CardMsg {
   EditorInput(String)
   RequestCommit
   RequestCancel
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ReadoutModel {
-  world : @core.World
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ReadoutMsg {
-  SyncWorld(@core.World)
+  SelectStack(Int32)
+  DetachExcerpt
+  ReattachExcerpt
+  ToggleVoice
+  ToggleDrawer
+  ToggleSettings
+  RenameStack(String)
+  SetStackPrompt(String)
+  EditNote(Int32, String)
+  DeleteNote(Int32)
+  EditVoicePreview
+  UndoPaste
+  ToggleRecordShortcut(@core.Action)
+  ClearRecordShortcut
+  SetVoiceModel(String)
 }
 
 // Type aliases

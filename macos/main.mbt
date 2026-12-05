@@ -4,14 +4,17 @@ pub struct AppController {
   data_dir : String
   config_path : String
   stack_files : Array[String]
-  mut config_mtime : Int64
-  key_problems : Array[String]
   mut panels : Panels?
   mut status_menu : StatusMenu?
   timers : Array[@Foundation.NSTimer]
   subs : Array[@Objc2Runtime.Subscription]
   mut custom_effect_handler : ((AppController, @core.Effect) -> Bool)?
   mut custom_render_handler : ((AppController) -> Unit)?
+}
+
+///|
+pub fn now_ms() -> Int64 {
+  (@Foundation.NSDate::new().time_interval_since1970() * 1000.0).to_int64()
 }
 
 ///|
@@ -28,20 +31,47 @@ pub fn AppController::stack_path_in(self : AppController, i : Int) -> String {
 pub fn load_world_from_disk(data_dir : String) -> (@core.World, Array[String]) {
   let stack_files : Array[String] = []
   let stacks : Array[Array[@core.Note]] = []
+  let prompts : Array[String] = []
   for i = 0; i < @core.stack_count; i = i + 1 {
     let path = stack_path(data_dir, i)
     match sp_read_text_file(path) {
       Some(text) => {
         stack_files.push(text)
-        stacks.push(@core.parse_stack_document(text))
+        let (prompt, notes) = @core.parse_stack_document_full(text)
+        prompts.push(prompt)
+        stacks.push(notes)
       }
       None => {
         stack_files.push("")
+        prompts.push("")
         stacks.push([])
       }
     }
   }
-  (@core.World::new(stacks~), stack_files)
+  (@core.World::new(stacks~, prompts~), stack_files)
+}
+
+///|
+pub fn AppController::load_config_once(self : AppController) -> Unit {
+  match sp_read_text_file(self.config_path) {
+    None =>
+      ignore(
+        sp_write_text_atomic(self.config_path, @core.format_config(self.world.config)),
+      )
+    Some(text) => {
+      let cfg = @core.parse_config(text)
+      if cfg != self.world.config {
+        self.send(@core.Configure(cfg))
+      }
+    }
+  }
+}
+
+///|
+pub fn AppController::save_config(self : AppController) -> Unit {
+  ignore(
+    sp_write_text_atomic(self.config_path, @core.format_config(self.world.config)),
+  )
 }
 
 ///|
@@ -49,7 +79,8 @@ pub fn AppController::save_stacks(self : AppController) -> Unit {
   for i = 0; i < @core.stack_count; i = i + 1 {
     let path = self.stack_path_in(i)
     let name = self.world.config.names[i]
-    let doc = @core.stack_document(name~, notes=self.world.stacks[i])
+    let prompt = if i < self.world.prompts.length() { self.world.prompts[i] } else { "" }
+    let doc = @core.stack_document(name~, notes=self.world.stacks[i], prompt~)
     if doc != self.stack_files[i] {
       ignore(sp_write_text_atomic(path, doc))
       self.stack_files[i] = doc
@@ -65,29 +96,11 @@ pub fn AppController::poll_stacks(self : AppController) -> Unit {
       Some(disk) =>
         if disk != self.stack_files[i] {
           self.stack_files[i] = disk
-          let notes = @core.parse_stack_document(disk)
+          let (prompt, notes) = @core.parse_stack_document_full(disk)
+          self.send(@core.EditedPrompt(stack=i, prompt))
           self.send(@core.Edited(stack=i, notes))
         }
       None => ()
-    }
-  }
-}
-
-///|
-pub fn AppController::poll_config(self : AppController) -> Unit {
-  let mtime = sp_file_mtime_ms(self.config_path)
-  if mtime == self.config_mtime {
-    return
-  }
-  self.config_mtime = mtime
-  match sp_read_text_file(self.config_path) {
-    None =>
-      ignore(sp_write_text_atomic(self.config_path, @core.default_config_text))
-    Some(text) => {
-      let cfg = @core.parse_config(text)
-      if cfg != self.world.config {
-        self.send(@core.Configure(cfg))
-      }
     }
   }
 }
@@ -106,7 +119,7 @@ pub fn AppController::render(self : AppController) -> Unit {
     None => ()
   }
   match self.status_menu {
-    Some(sm) => sm.render(self.world, self.key_problems)
+    Some(sm) => sm.render(self.world)
     None => ()
   }
 }
@@ -130,20 +143,32 @@ pub fn AppController::perform_effect(
     ReloadVoiceModel(model) => sp_speech_load_model(model)
     PasteText(text) => sp_selection_paste(text, self.timers)
     Save => self.save_stacks()
+    SaveConfig => self.save_config()
     OpenStack(idx) => {
       self.save_stacks()
       sp_open_in_editor(self.stack_path_in(idx))
     }
     BindKeys => {
-      self.key_problems.clear()
       sp_keys_bind(self.world.config.keys)
       self.render()
     }
-    ExpireReadout(n) => {
+    ExpirePreview(n) => {
       let timer = @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
-        0.7,
+        1.2,
         false,
-        block=fn(_t) { self.send(@core.ReadoutElapsed(n)) },
+        block=fn(_t) { self.send(@core.PreviewElapsed(n)) },
+      )
+      @Foundation.NSRunLoop::main_run_loop().add_timer(
+        timer,
+        for_mode="kCFRunLoopCommonModes",
+      )
+      self.timers.push(timer)
+    }
+    ExpireToast(n) => {
+      let timer = @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
+        4.0,
+        false,
+        block=fn(_t) { self.send(@core.ToastElapsed(n)) },
       )
       @Foundation.NSRunLoop::main_run_loop().add_timer(
         timer,
@@ -171,6 +196,7 @@ pub fn AppController::on_key(
   down : Bool,
   read_sel : () -> String?,
   request_fallback : () -> Unit,
+  ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
   let actions = @core.Action::all()
   if action_idx < 0 || action_idx >= actions.length() {
@@ -191,14 +217,10 @@ pub fn AppController::on_key(
       if sel is None {
         request_fallback()
       }
-      self.send(@core.SpeakDown(selection=sel.unwrap_or("")))
+      self.send(@core.SpeakDown(selection=sel.unwrap_or(""), now_ms=ts_ms))
     }
-    (Speak, false) => self.send(@core.SpeakUp)
+    (Speak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
     (Paste, true) => self.send(@core.Paste)
-    (Open, true) => self.send(@core.Open)
-    (Clear, true) => self.send(@core.Clear)
-    (Stack1 | Stack2 | Stack3 | Stack4, true) =>
-      self.send(@core.Select(action.index() - @core.Action::Stack1.index()))
     _ => ()
   }
 }
@@ -307,8 +329,6 @@ fn main {
     data_dir,
     config_path,
     stack_files,
-    config_mtime: -2L,
-    key_problems: [],
     panels: None,
     status_menu: None,
     timers: [],
@@ -322,6 +342,25 @@ fn main {
     on_edit=fn(text) { ctrl.send(@core.Edit(text)) },
     on_commit=fn() { ctrl.send(@core.Commit) },
     on_cancel=fn() { ctrl.send(@core.Cancel) },
+    on_select_stack=fn(idx) { ctrl.send(@core.Select(idx)) },
+    on_detach_excerpt=fn() { ctrl.send(@core.DetachExcerpt) },
+    on_reattach_excerpt=fn() { ctrl.send(@core.ReattachExcerpt) },
+    on_toggle_voice=fn() {
+      match ctrl.world.mode {
+        Recording(_, ..) => ctrl.send(@core.SpeakStopNow)
+        _ => ctrl.send(@core.SpeakDown(selection="", now_ms=now_ms()))
+      }
+    },
+    on_toggle_drawer=fn() { ctrl.send(@core.ToggleDrawer) },
+    on_toggle_settings=fn() { ctrl.send(@core.ToggleSettings) },
+    on_rename_stack=fn(name) { ctrl.send(@core.RenameStack(name)) },
+    on_set_prompt=fn(prompt) { ctrl.send(@core.SetStackPrompt(prompt)) },
+    on_edit_note=fn(idx, body) { ctrl.send(@core.EditNote(index=idx, body~)) },
+    on_delete_note=fn(idx) { ctrl.send(@core.DeleteNote(index=idx)) },
+    on_edit_voice_preview=fn() { ctrl.send(@core.EditVoicePreview) },
+    on_undo_paste=fn() { ctrl.send(@core.UndoPaste) },
+    on_set_shortcut=fn(act, sc) { ctrl.send(@core.SetShortcut(act, sc)) },
+    on_set_voice_model=fn(model) { ctrl.send(@core.SetVoiceModel(model)) },
   )
   ctrl.panels = Some(panels)
 
@@ -329,12 +368,8 @@ fn main {
     on_select=fn(idx) { ctrl.send(@core.Select(idx)) },
     on_open=fn() { ctrl.send(@core.Open) },
     on_paste=fn() { ctrl.send(@core.Paste) },
-    on_edit_config=fn() {
-      if sp_read_text_file(ctrl.config_path) is None {
-        ignore(sp_write_text_atomic(ctrl.config_path, @core.default_config_text))
-      }
-      sp_open_in_editor(ctrl.config_path)
-    },
+    on_undo_paste=fn() { ctrl.send(@core.UndoPaste) },
+    on_open_settings=fn() { ctrl.send(@core.ToggleSettings) },
     on_quit=fn() { app.terminate() },
   )
   ctrl.status_menu = Some(status_menu)
@@ -358,10 +393,7 @@ fn main {
                 )
               },
             )
-          KeyProblem(prob) => {
-            ctrl.key_problems.push(prob)
-            ctrl.render()
-          }
+          KeyProblem(_) => ()
           VoiceState(state~, pct~, msg~) => {
             let v = match state {
               0 => @core.Preparing
@@ -379,19 +411,17 @@ fn main {
   ctrl.subs.push(sub)
 
   sp_keys_install()
+  ctrl.load_config_once()
   sp_keys_bind(ctrl.world.config.keys)
-  ctrl.poll_config()
-  ctrl.poll_config()
   sp_speech_load_model(ctrl.world.config.voice_model)
 
   let poll_timer = @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
     1.0,
     true,
     block=fn(_t) {
-      ctrl.poll_config()
       ctrl.poll_stacks()
       match ctrl.status_menu {
-        Some(sm) => sm.render(ctrl.world, ctrl.key_problems)
+        Some(sm) => sm.render(ctrl.world)
         None => ()
       }
     },

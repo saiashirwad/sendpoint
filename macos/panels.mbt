@@ -114,19 +114,17 @@ fn create_card_panel(
 }
 
 ///|
-fn create_readout_panel() -> @AppKit.NSWindow {
-  let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 320.0, 52.0)
-  let style = @AppKit.NSWindowStyleMask::borderless() |
-    @AppKit.NSWindowStyleMask::nonactivating_panel()
-  let panel = @AppKit.NSPanel::alloc().init_with_content_rect(
-    rect,
-    style_mask=style,
-    backing=@AppKit.NSBackingStoreType::buffered(),
-    defer_=false,
-  )
-  let win = panel.as_nswindow()
-  style_floating_panel(win, 320.0, 52.0, 0.94, ignores_mouse=true, movable=false)
-  win
+fn resize_panel_bottom_anchored(
+  win : @AppKit.NSWindow,
+  width : Double,
+  height : Double,
+  opacity : Double,
+) -> Unit {
+  let old = win.frame()
+  let next_x = old.origin.x + (old.size.width - width) * 0.5
+  let next_frame = @CoreFoundation.CGRect::new(next_x, old.origin.y, width, height)
+  win.set_frame(next_frame, display=true)
+  layout_panel(win, width, height, opacity)
 }
 
 ///|
@@ -222,24 +220,89 @@ pub struct Panels {
   priv card_win : @AppKit.NSWindow
   priv card_surface : @UiAppKit.AppKitSurface
   priv card_root : @UiNativeReconciler.MountedNativeRoot[Int32, @ui.CardModel, @ui.CardMsg]
-  priv readout_win : @AppKit.NSWindow
-  priv readout_surface : @UiAppKit.AppKitSurface
-  priv readout_root : @UiNativeReconciler.MountedNativeRoot[Int32, @ui.ReadoutModel, @ui.ReadoutMsg]
   priv editors : Map[Int32, NoteEditor]
-  priv mut applied_config : @core.Config?
+  priv current_mode : Ref[@core.Mode]
+  priv mut panel_key_monitor : @Foundation.NSObject?
+  priv mut applied_opacity : Double
   priv mut card_w : Double
   priv mut card_h : Double
   priv mut card_visible : Bool
-  priv mut readout_visible : Bool
   priv mut pulse_timer : @Foundation.NSTimer?
   priv mut pulse_phase : Double
   priv subs : Array[@Objc2Runtime.Subscription]
 }
 
 ///|
-fn card_height_for(config : @core.Config) -> Double {
-  let line_h = (config.font_size * 1.45).ceil() + 2.0
-  14.0 + config.lines.to_double() * line_h + 8.0 + 24.0 + 10.0
+fn card_height_for_world(world : @core.World) -> Double {
+  match world.mode {
+    PasteToast(_, ..) => return 100.0
+    VoicePreview(_, ..) => return 148.0
+    _ => ()
+  }
+  if world.panel_view == @core.Settings {
+    return 240.0
+  }
+  let line_h = (world.config.font_size * 1.45).ceil() + 2.0
+  let drawer_open = world.panel_view == @core.StackDrawer
+  let editor_lines = if drawer_open { 2.0 } else { world.config.lines.to_double() }
+  let base_h = 12.0 + editor_lines * line_h + 8.0 + 26.0 + 12.0
+
+  if drawer_open {
+    let notes = if world.active >= 0 && world.active < world.stacks.length() {
+      world.stacks[world.active]
+    } else {
+      []
+    }
+    let mut notes_h = 0.0
+    if notes.is_empty() {
+      notes_h = 28.0
+    } else {
+      for n in notes {
+        notes_h += if n.quote.is_empty() { 40.0 } else { 62.0 }
+      }
+      if notes_h > 176.0 {
+        notes_h = 176.0
+      }
+    }
+    base_h + 98.0 + notes_h
+  } else {
+    let has_excerpt_row = match world.mode {
+      Drafting(d) | Recording(d, ..) | Transcribing(d, ..) =>
+        !d.quote.is_empty() || !d.detached_quote.is_empty()
+      _ => false
+    }
+    if has_excerpt_row { base_h + 34.0 } else { base_h }
+  }
+}
+
+///|
+fn flags_to_core_mods(
+  flags : @Objc2Runtime.Bitflags[@AppKit.NSEventModifierFlags],
+) -> Int {
+  let mut m = 0
+  if !(flags & @AppKit.NSEventModifierFlags::command()).is_empty() {
+    m = m | @core.mod_cmd
+  }
+  if !(flags & @AppKit.NSEventModifierFlags::shift()).is_empty() {
+    m = m | @core.mod_shift
+  }
+  if !(flags & @AppKit.NSEventModifierFlags::option()).is_empty() {
+    m = m | @core.mod_opt
+  }
+  if !(flags & @AppKit.NSEventModifierFlags::control()).is_empty() {
+    m = m | @core.mod_ctrl
+  }
+  m
+}
+
+///|
+fn is_known_key_code(code : Int) -> Bool {
+  for kc in @core.key_codes {
+    if kc == code {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -258,6 +321,20 @@ pub fn Panels::new(
   on_edit~ : (String) -> Unit,
   on_commit~ : () -> Unit,
   on_cancel~ : () -> Unit,
+  on_select_stack~ : (Int) -> Unit = fn(_) { () },
+  on_detach_excerpt~ : () -> Unit = fn() { () },
+  on_reattach_excerpt~ : () -> Unit = fn() { () },
+  on_toggle_voice~ : () -> Unit = fn() { () },
+  on_toggle_drawer~ : () -> Unit = fn() { () },
+  on_toggle_settings~ : () -> Unit = fn() { () },
+  on_rename_stack~ : (String) -> Unit = fn(_) { () },
+  on_set_prompt~ : (String) -> Unit = fn(_) { () },
+  on_edit_note~ : (Int, String) -> Unit = fn(_, _) { () },
+  on_delete_note~ : (Int) -> Unit = fn(_) { () },
+  on_edit_voice_preview~ : () -> Unit = fn() { () },
+  on_undo_paste~ : () -> Unit = fn() { () },
+  on_set_shortcut~ : (@core.Action, @core.Shortcut?) -> Unit = fn(_, _) { () },
+  on_set_voice_model~ : (String) -> Unit = fn(_) { () },
 ) -> Panels {
   @UiAppKit.set_app_appearance(app, Some(true))
   let card_win = create_card_panel(460.0, 148.0, 0.86, on_cancel~)
@@ -265,6 +342,8 @@ pub fn Panels::new(
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
   let last_focus_seq : Ref[Double] = { val: 0.0 }
+  let current_mode : Ref[@core.Mode] = { val: @core.Idle }
+  let recording_action : Ref[@core.Action?] = { val: None }
 
   card_surface.define_view(
     "note-editor",
@@ -279,6 +358,8 @@ pub fn Panels::new(
               on_edit~,
               on_commit~,
               on_cancel~,
+              on_select_stack~,
+              on_toggle_drawer~,
             )
           None => ()
         }
@@ -321,10 +402,103 @@ pub fn Panels::new(
 
   let card_root = @UiNativeReconciler.mount_root(
     card_surface.host_ops(),
-    @ui.card_app(on_edit~, on_commit~, on_cancel~),
+    @ui.card_app(
+      on_edit~,
+      on_commit~,
+      on_cancel~,
+      on_select_stack~,
+      on_detach_excerpt~,
+      on_reattach_excerpt~,
+      on_toggle_voice~,
+      on_toggle_drawer~,
+      on_toggle_settings~,
+      on_rename_stack~,
+      on_set_prompt~,
+      on_edit_note~,
+      on_delete_note~,
+      on_edit_voice_preview~,
+      on_undo_paste~,
+      on_recording_shortcut=fn(act) { recording_action.val = act },
+      on_set_voice_model~,
+    ),
     (),
   )
   card_root.set_dark_mode(true)
+
+  // Panel-level key monitor for Settings chord recorder, ⌘,, Space on VoicePreview, and ⌘Z on PasteToast
+  let panel_key_monitor = @AppKit.NSEvent::add_local_monitor_for_events_matching_mask(
+    @AppKit.NSEventMask::key_down(),
+    handler=fn(ev) {
+      let from_card = match ev.window() {
+        Some(w) => w.as_object() == card_win.as_object()
+        None => false
+      }
+      if !from_card && !card_win.is_key_window() {
+        return Some(ev)
+      }
+      let code = ev.key_code().to_int()
+      let flags = ev.modifier_flags() &
+        @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+      let cmd = @AppKit.NSEventModifierFlags::command()
+
+      // 1. Shortcut recorder capture mode
+      match recording_action.val {
+        Some(act) => {
+          if code == 53 {
+            recording_action.val = None
+            card_root.send(@ui.CardMsg::ClearRecordShortcut)
+            card_root.flush()
+            return None
+          }
+          if code == 51 && flags.is_empty() {
+            recording_action.val = None
+            card_root.send(@ui.CardMsg::ClearRecordShortcut)
+            on_set_shortcut(act, None)
+            return None
+          }
+          let mods = flags_to_core_mods(flags)
+          if (mods & (@core.mod_cmd | @core.mod_opt | @core.mod_ctrl)) != 0 &&
+            is_known_key_code(code) {
+            recording_action.val = None
+            card_root.send(@ui.CardMsg::ClearRecordShortcut)
+            on_set_shortcut(act, Some({ code, mods }))
+            return None
+          }
+          return None
+        }
+        None => ()
+      }
+
+      // 2. ⌘, toggles Settings
+      if code == 43 && flags == cmd {
+        on_toggle_settings()
+        return None
+      }
+
+      // 3. Space during VoicePreview jumps into inline edit
+      match current_mode.val {
+        VoicePreview(_, ..) =>
+          if code == 49 && flags.is_empty() {
+            on_edit_voice_preview()
+            return None
+          } else if code == 53 {
+            on_cancel()
+            return None
+          }
+        PasteToast(_, ..) =>
+          if code == 6 && flags == cmd {
+            on_undo_paste()
+            return None
+          } else if code == 53 {
+            on_cancel()
+            return None
+          }
+        _ => ()
+      }
+
+      Some(ev)
+    },
+  )
 
   let subs : Array[@Objc2Runtime.Subscription] = []
   subs.push(
@@ -340,27 +514,17 @@ pub fn Panels::new(
     ),
   )
 
-  let readout_win = create_readout_panel()
-  let (readout_surface, readout_root) = @UiAppKit.mount_window(
-    readout_win,
-    @ui.readout_app(),
-    (),
-  )
-  readout_root.set_dark_mode(true)
-
   {
     card_win,
     card_surface,
     card_root,
-    readout_win,
-    readout_surface,
-    readout_root,
     editors,
-    applied_config: None,
+    current_mode,
+    panel_key_monitor,
+    applied_opacity: -1.0,
     card_w: 460.0,
     card_h: 148.0,
     card_visible: false,
-    readout_visible: false,
     pulse_timer: None,
     pulse_phase: 0.0,
     subs,
@@ -380,6 +544,7 @@ fn Panels::stop_pulse(self : Panels) -> Unit {
 
 ///|
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
+  self.current_mode.val = world.mode
   if world.mode == Idle {
     if self.card_visible {
       self.card_win.order_out()
@@ -387,14 +552,21 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     }
     self.stop_pulse()
   } else {
-    if self.applied_config != Some(world.config) {
-      let w = world.config.width
-      let h = card_height_for(world.config)
-      self.card_w = w
-      self.card_h = h
-      self.applied_config = Some(world.config)
-      layout_panel(self.card_win, w, h, world.config.opacity)
-      self.card_root.relayout()
+    let target_w = world.config.width
+    let target_h = card_height_for_world(world)
+    let target_opacity = world.config.opacity
+    let geom_changed = target_w != self.card_w ||
+      target_h != self.card_h ||
+      target_opacity != self.applied_opacity
+    if geom_changed {
+      self.card_w = target_w
+      self.card_h = target_h
+      self.applied_opacity = target_opacity
+      if self.card_visible {
+        resize_panel_bottom_anchored(self.card_win, target_w, target_h, target_opacity)
+      } else {
+        layout_panel(self.card_win, target_w, target_h, target_opacity)
+      }
     }
     self.card_root.send(@ui.CardMsg::SyncWorld(world))
     self.card_root.flush()
@@ -437,24 +609,6 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       self.card_win.display_if_needed()
     }
   }
-
-  match world.readout {
-    None =>
-      if self.readout_visible {
-        self.readout_win.order_out()
-        self.readout_visible = false
-      }
-    Some(_) => {
-      self.readout_root.send(@ui.ReadoutMsg::SyncWorld(world))
-      self.readout_root.flush()
-      let name_len = world.config.names[world.active].length().to_double()
-      let rw = (220.0 + name_len * 8.5).max(280.0)
-      layout_panel(self.readout_win, rw, 52.0, 0.94)
-      self.readout_root.relayout()
-      present_panel_bottom_centre(self.readout_win, rw, 52.0, false)
-      self.readout_visible = true
-    }
-  }
 }
 
 ///|
@@ -464,8 +618,6 @@ pub fn Panels::flush(self : Panels) -> Unit {
   for _, ed in self.editors {
     ed.layout_fill()
   }
-  self.readout_root.flush()
-  self.readout_root.relayout()
 }
 
 ///|
@@ -474,23 +626,20 @@ pub fn Panels::card_surface(self : Panels) -> @UiAppKit.AppKitSurface {
 }
 
 ///|
-pub fn Panels::readout_surface(self : Panels) -> @UiAppKit.AppKitSurface {
-  self.readout_surface
-}
-
-///|
 pub fn Panels::card_window(self : Panels) -> @AppKit.NSWindow {
   self.card_win
 }
 
 ///|
-pub fn Panels::readout_window(self : Panels) -> @AppKit.NSWindow {
-  self.readout_win
-}
-
-///|
 pub fn Panels::close(self : Panels) -> Unit {
   self.stop_pulse()
+  match self.panel_key_monitor {
+    Some(mon) => {
+      @AppKit.NSEvent::remove_monitor(mon)
+      self.panel_key_monitor = None
+    }
+    None => ()
+  }
   for _, ed in self.editors {
     ed.destroy()
   }
@@ -500,9 +649,6 @@ pub fn Panels::close(self : Panels) -> Unit {
   }
   self.subs.clear()
   self.card_win.order_out()
-  self.readout_win.order_out()
   self.card_root.dispose()
-  self.readout_root.dispose()
   self.card_surface.close()
-  self.readout_surface.close()
 }

@@ -1,4 +1,4 @@
-/// Sendpoint configuration parser and types.
+/// Sendpoint v2 configuration: 3 global shortcuts, 4 stack names, and voice model.
 
 pub let stack_count : Int = 4
 
@@ -7,16 +7,10 @@ pub(all) enum Action {
   Note
   Speak
   Paste
-  Open
-  Clear
-  Stack1
-  Stack2
-  Stack3
-  Stack4
 }
 
 pub fn Action::all() -> Array[Action] {
-  [Note, Speak, Paste, Open, Clear, Stack1, Stack2, Stack3, Stack4]
+  [Note, Speak, Paste]
 }
 
 pub fn Action::index(self : Action) -> Int {
@@ -24,12 +18,6 @@ pub fn Action::index(self : Action) -> Int {
     Note => 0
     Speak => 1
     Paste => 2
-    Open => 3
-    Clear => 4
-    Stack1 => 5
-    Stack2 => 6
-    Stack3 => 7
-    Stack4 => 8
   }
 }
 
@@ -38,12 +26,6 @@ pub fn Action::name(self : Action) -> String {
     Note => "note"
     Speak => "speak"
     Paste => "paste"
-    Open => "open"
-    Clear => "clear"
-    Stack1 => "stack1"
-    Stack2 => "stack2"
-    Stack3 => "stack3"
-    Stack4 => "stack4"
   }
 }
 
@@ -59,47 +41,29 @@ pub(all) struct Shortcut {
 }
 
 #derive(Eq, Debug)
-pub(all) enum VoiceMode {
-  Hold
-  Tap
-}
-
-#derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   names : FixedArray[String]
-  voice : VoiceMode
   voice_model : String
-  preamble : String
   lines : Int
   font_size : Double
   opacity : Double
   width : Double
-  problems : FixedArray[String]
 }
 
 pub fn Config::default() -> Config {
   {
     keys: FixedArray::from_array([
-      Some({ code: 5, mods: mod_cmd }),             // note   ⌘G
+      Some({ code: 45, mods: mod_ctrl | mod_cmd }), // note   ⌃⌘N
       Some({ code: 14, mods: mod_cmd }),            // speak  ⌘E
-      Some({ code: 9, mods: mod_ctrl | mod_cmd }),   // paste  ⌃⌘V
-      Some({ code: 1, mods: mod_ctrl | mod_cmd }),   // open   ⌃⌘S
-      Some({ code: 51, mods: mod_ctrl | mod_cmd }),  // clear  ⌃⌘⌫
-      Some({ code: 4, mods: mod_opt }),             // ⌥H
-      Some({ code: 38, mods: mod_opt }),            // ⌥J
-      Some({ code: 40, mods: mod_opt }),            // ⌥K
-      Some({ code: 37, mods: mod_opt }),            // ⌥L
+      Some({ code: 9, mods: mod_ctrl | mod_cmd }),  // paste  ⌃⌘V
     ]),
     names: FixedArray::from_array(["Reading notes", "Ideas", "Questions", "Scratch"]),
-    voice: Hold,
     voice_model: "Qwen/Qwen3-ASR-1.7B",
-    preamble: "",
     lines: 4,
     font_size: 14.0,
     opacity: 0.86,
     width: 460.0,
-    problems: FixedArray::from_array([]),
   }
 }
 
@@ -119,59 +83,17 @@ pub fn Config::with_key(self : Config, index : Int, key : Shortcut?) -> Config {
   { ..self, keys }
 }
 
-pub let default_config_text : String =
-  #|# Sendpoint. Changes apply as soon as you save this file.
-  #|#
-  #|# A shortcut is modifiers joined by "+" (cmd, opt, ctrl, shift) and then a key:
-  #|# a-z, 0-9, f1-f12, space, return, tab, escape, delete, up, down, left, right,
-  #|# or one of , . / ; ' [ ] - = ` \. Use "" to turn a shortcut off.
-  #|
-  #|[keys]
-  #|note   = "cmd+g"        # type a note about the selection
-  #|speak  = "cmd+e"        # speak a note; see [voice]
-  #|paste  = "ctrl+cmd+v"   # paste the current stack as Markdown, then clear it
-  #|open   = "ctrl+cmd+s"   # open the current stack as a Markdown file
-  #|clear  = "ctrl+cmd+delete"   # empty the current stack without pasting
-  #|stack1 = "opt+h"        # switch stacks
-  #|stack2 = "opt+j"
-  #|stack3 = "opt+k"
-  #|stack4 = "opt+l"
-  #|
-  #|[voice]
-  #|mode = "hold"   # hold: talk while the key is down, release to save
-  #|               # tap:  tap to start, tap again to save
-  #|model = "Qwen/Qwen3-ASR-1.7B"
-  #|
-  #|[stacks]
-  #|1 = "Reading notes"
-  #|2 = "Ideas"
-  #|3 = "Questions"
-  #|4 = "Scratch"
-  #|
-  #|[export]
-  #|preamble = ""  # Optional text prepended when exporting stacks.
-  #|               # Multi-line strings can be written using \"\"\"
-  #|               # Line 1
-  #|               # Line 2
-  #|               # \"\"\"
-  #|
-  #|[card]
-  #|lines     = 4      # lines of text the note card shows
-  #|font_size = 14
-  #|opacity   = 0.86   # 0.3 to 1
-  #|width     = 460
-  #|
-  #|
-
 pub fn trimmed(s : String) -> String {
   s.trim().to_owned()
 }
 
 pub fn parse_shortcut(text : String) -> Shortcut? {
-  let lower = text.to_lower()
-  let parts = lower.split("+")
+  let lower = trimmed(text).to_lower()
+  if lower.is_empty() {
+    return None
+  }
   let cleaned : Array[String] = []
-  for p in parts {
+  for p in lower.split("+") {
     cleaned.push(p.to_owned())
   }
   if cleaned.length() == 0 {
@@ -210,326 +132,204 @@ pub fn parse_shortcut(text : String) -> Shortcut? {
 }
 
 pub fn shortcut_label(s : Shortcut) -> String {
-  let mut out = ""
+  let buf = StringBuilder()
   if (s.mods & mod_ctrl) != 0 {
-    out = out + "⌃"
+    buf.write_string("⌃")
   }
   if (s.mods & mod_opt) != 0 {
-    out = out + "⌥"
+    buf.write_string("⌥")
   }
   if (s.mods & mod_shift) != 0 {
-    out = out + "⇧"
+    buf.write_string("⇧")
   }
   if (s.mods & mod_cmd) != 0 {
-    out = out + "⌘"
+    buf.write_string("⌘")
   }
-  let mut k_idx = -1
   for i in 0..<key_codes.length() {
     if key_codes[i] == s.code {
-      k_idx = i
+      buf.write_string(key_labels[i])
       break
     }
   }
-  if k_idx < 0 {
-    out + "?"
+  buf.to_string()
+}
+
+pub fn shortcut_toml(s : Shortcut) -> String {
+  let parts : Array[String] = []
+  if (s.mods & mod_ctrl) != 0 {
+    parts.push("ctrl")
+  }
+  if (s.mods & mod_opt) != 0 {
+    parts.push("opt")
+  }
+  if (s.mods & mod_shift) != 0 {
+    parts.push("shift")
+  }
+  if (s.mods & mod_cmd) != 0 {
+    parts.push("cmd")
+  }
+  for i in 0..<key_codes.length() {
+    if key_codes[i] == s.code {
+      parts.push(key_names[i])
+      break
+    }
+  }
+  parts.join("+")
+}
+
+fn escape_toml_string(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch == '\\' {
+      buf.write_string("\\\\")
+    } else if ch == '"' {
+      buf.write_string("\\\"")
+    } else if ch == '\n' {
+      buf.write_string("\\n")
+    } else if ch == '\t' {
+      buf.write_string("\\t")
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+pub fn format_config(cfg : Config) -> String {
+  let buf = StringBuilder()
+  buf.write_string("[keys]\n")
+  let actions = Action::all()
+  for i = 0; i < actions.length(); i = i + 1 {
+    let val = match cfg.keys[i] {
+      Some(sc) => shortcut_toml(sc)
+      None => ""
+    }
+    buf.write_string(actions[i].name() + " = \"" + val + "\"\n")
+  }
+  buf.write_string("\n[voice]\n")
+  buf.write_string("model = \"" + escape_toml_string(cfg.voice_model) + "\"\n")
+  buf.write_string("\n[stacks]\n")
+  for i = 0; i < cfg.names.length(); i = i + 1 {
+    buf.write_string(
+      (i + 1).to_string() + " = \"" + escape_toml_string(cfg.names[i]) + "\"\n",
+    )
+  }
+  buf.to_string()
+}
+
+fn parse_quoted_value(raw : String) -> String? {
+  let s = trimmed(raw)
+  if s.length() >= 2 && s.has_prefix("\"") && s.has_suffix("\"") {
+    let inner = s.clamped_view(start=1, end=s.length() - 1).to_owned()
+    Some(unescape_string(inner))
   } else {
-    out + key_labels[k_idx]
+    None
   }
 }
 
-fn clamp(x : Double, min_val : Double, max_val : Double) -> Double {
-  if x < min_val {
-    min_val
-  } else if x > max_val {
-    max_val
-  } else {
-    x
-  }
-}
-
-fn strip_comment(line : String) -> String {
-  let mut quoted = false
-  for idx, ch in line {
-    if ch == '"' {
-      let mut backslashes = 0
-      let mut j = idx - 1
-      while j >= 0 {
-        if line[j] == '\\' {
-          backslashes = backslashes + 1
-          j = j - 1
-        } else {
-          break
-        }
-      }
-      if (backslashes % 2) == 0 {
-        quoted = !quoted
-      }
-    }
-    if ch == '#' && !quoted {
-      return line.clamped_view(end=idx).to_owned()
+fn strip_inline_comment(line : String) -> String {
+  let mut in_quotes = false
+  let mut escaped = false
+  let buf = StringBuilder()
+  for ch in line {
+    if escaped {
+      buf.write_char(ch)
+      escaped = false
+    } else if ch == '\\' && in_quotes {
+      buf.write_char(ch)
+      escaped = true
+    } else if ch == '"' {
+      in_quotes = !in_quotes
+      buf.write_char(ch)
+    } else if ch == '#' && !in_quotes {
+      break
+    } else {
+      buf.write_char(ch)
     }
   }
-  line
+  trimmed(buf.to_string())
 }
 
 pub fn parse_config(text : String) -> Config {
-  let defaults = Config::default()
-  let keys = defaults.keys.copy()
-  let names = defaults.names.copy()
-  let mut voice = defaults.voice
-  let mut voice_model = defaults.voice_model
-  let mut preamble = defaults.preamble
-  let mut lines = defaults.lines
-  let mut font_size = defaults.font_size
-  let mut opacity = defaults.opacity
-  let mut width = defaults.width
-  let problems : Array[String] = []
-
-  let lines_array = text.split("\n")
+  let def = Config::default()
+  let keys = def.keys.copy()
+  let names = def.names.copy()
+  let mut voice_model = def.voice_model
   let mut section = ""
-  let mut line_number = 0
-  
-  // Multi-line string accumulation
-  let mut multi_key = ""
-  let mut multi_lines : Array[String] = []
-  let mut in_multiline = false
 
-  let mut i = 0
-  for raw in lines_array {
-    let raw = raw.to_owned()
-    line_number = line_number + 1
-
-    if in_multiline {
-      let trimmed_raw = trimmed(raw)
-      if trimmed_raw.has_suffix("\"\"\"") || trimmed_raw == "\"\"\"" {
-        let content_line = if trimmed_raw == "\"\"\"" {
-          ""
-        } else {
-          let without_quotes = trimmed_raw.clamped_view(end=trimmed_raw.length() - 3).to_owned()
-          without_quotes
-        }
-        if content_line.length() > 0 {
-          multi_lines.push(content_line)
-        }
-        in_multiline = false
-        let joined = multi_lines.join("\n")
-        if multi_key == "preamble" {
-          preamble = joined
-        }
-        multi_lines = []
-        multi_key = ""
-      } else {
-        multi_lines.push(raw)
-      }
-      i = i + 1
-      continue
-    }
-
-    let uncommented = strip_comment(raw)
-    let line = trimmed(uncommented)
+  for raw_line in text.split("\n") {
+    let line = strip_inline_comment(raw_line.to_owned())
     if line.is_empty() {
-      i = i + 1
       continue
     }
-
     if line.has_prefix("[") && line.has_suffix("]") {
-      let sec_content = trimmed(line.clamped_view(start=1, end=line.length() - 1).to_owned())
-      section = sec_content
-      if section != "keys" && section != "stacks" && section != "card" && section != "voice" && section != "export" {
-        problems.push("line \{line_number}: unknown section [\{section}]")
-      }
-      i = i + 1
+      section = trimmed(line.clamped_view(start=1, end=line.length() - 1).to_owned())
       continue
     }
-
-    // Find '='
-    let mut eq_idx = -1
-    let line_chars = line.to_array()
-    let mut quoted_eq = false
-
-    let mut k = 0
-    while k < line_chars.length() {
-      let ch = line_chars[k]
-      if ch == '"' {
-        quoted_eq = !quoted_eq
-      }
-      if ch == '=' && !quoted_eq {
-        eq_idx = k
-        break
-      }
-      k = k + 1
+    let eq_idx = match line.find("=") {
+      Some(i) => i
+      None => continue
+    }
+    let k = trimmed(line.clamped_view(start=0, end=eq_idx).to_owned())
+    let v_raw = trimmed(line.clamped_view(start=eq_idx + 1, end=line.length()).to_owned())
+    let val = match parse_quoted_value(v_raw) {
+      Some(s) => s
+      None => continue
     }
 
-    if eq_idx < 0 {
-      problems.push("line \{line_number}: expected key = value")
-      i = i + 1
-      continue
-    }
-
-    let key = trimmed(line.clamped_view(end=eq_idx).to_owned())
-    let mut value = trimmed(line.clamped_view(start=eq_idx + 1).to_owned())
-
-    // Check for multi-line start """
-    if value.has_prefix("\"\"\"") {
-      multi_key = key
-      in_multiline = true
-      let remainder = value.clamped_view(start=3).to_owned()
-      let rem_trimmed = trimmed(remainder)
-      if rem_trimmed.has_suffix("\"\"\"") {
-        let inner = rem_trimmed.clamped_view(end=rem_trimmed.length() - 3).to_owned()
-        if key == "preamble" {
-          preamble = inner
-        }
-        in_multiline = false
-      } else {
-        if remainder.has_prefix("\n") {
-          let content = remainder.clamped_view(start=1).to_owned()
-          if content.length() > 0 {
-            multi_lines.push(content)
-          }
-        } else if remainder.length() > 0 {
-          multi_lines.push(remainder)
-        }
+    if section == "keys" {
+      let idx = match k {
+        "note" => 0
+        "speak" => 1
+        "paste" => 2
+        _ => -1
       }
-      i = i + 1
-      continue
-    }
-
-    // Handle single-line string unescaping ("..." or standard value)
-    if value.length() >= 2 && value.has_prefix("\"") && value.has_suffix("\"") {
-      let inner = value.clamped_view(start=1, end=value.length() - 1).to_owned()
-      value = unescape_string(inner)
-    }
-
-    match section {
-      "keys" => {
-        let actions = Action::all()
-        let mut found_action : Action? = None
-        for a in actions {
-          if a.name() == key {
-            found_action = Some(a)
-            break
-          }
-        }
-        match found_action {
-          None => problems.push("line \{line_number}: unknown shortcut '\{key}'")
-          Some(a) => {
-            let idx = a.index()
-            if value.is_empty() || value == "none" {
-              keys[idx] = None
-            } else {
-              match parse_shortcut(value) {
-                Some(s) => keys[idx] = Some(s)
-                None => problems.push("line \{line_number}: can't read shortcut \"\{value}\" (needs cmd, opt or ctrl plus a key)")
-              }
-            }
-          }
-        }
-      }
-      "stacks" => {
-        match parse_int(key) {
-          Some(n) => {
-            if n >= 1 && n <= stack_count {
-              let name_val = if value.is_empty() { "Stack \{n}" } else { value }
-              names[n - 1] = name_val
-            } else {
-              problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
-            }
-          }
-          None => problems.push("line \{line_number}: stacks are numbered 1 to \{stack_count}")
-        }
-      }
-      "voice" => {
-        if key == "mode" {
-          if value == "hold" {
-            voice = Hold
-          } else if value == "tap" {
-            voice = Tap
-          } else {
-            problems.push("line \{line_number}: voice mode is \"hold\" or \"tap\"")
-          }
-        } else if key == "model" {
-          if !value.is_empty() {
-            voice_model = value
-          }
+      if idx >= 0 {
+        if trimmed(val).is_empty() {
+          keys[idx] = None
         } else {
-          problems.push("line \{line_number}: unknown voice setting '\{key}'")
-        }
-      }
-      "export" => {
-        if key == "preamble" {
-          preamble = value
-        } else {
-          problems.push("line \{line_number}: unknown export setting '\{key}'")
-        }
-      }
-      "card" => {
-        match parse_double(value) {
-          Some(number) => {
-            if key == "lines" {
-              lines = clamp(number, 1.0, 12.0).to_int()
-            } else if key == "font_size" {
-              font_size = clamp(number, 9.0, 32.0)
-            } else if key == "opacity" {
-              opacity = clamp(number, 0.3, 1.0)
-            } else if key == "width" {
-              width = clamp(number, 280.0, 1200.0)
-            } else {
-              problems.push("line \{line_number}: unknown card setting '\{key}'")
-            }
-          }
-          None => problems.push("line \{line_number}: \{key} needs a number")
-        }
-      }
-      _ => {
-        problems.push("line \{line_number}: '\{key}' is outside a section")
-      }
-    }
-
-    i = i + 1
-  }
-
-  // Detect duplicate shortcut chords across keys (later action loses)
-  let actions = Action::all()
-  let mut a_idx = 0
-  while a_idx < keys.length() {
-    match keys[a_idx] {
-      None => ()
-      Some(s) => {
-        let mut b_idx = 0
-        while b_idx < a_idx {
-          match keys[b_idx] {
+          match parse_shortcut(val) {
+            Some(sc) => keys[idx] = Some(sc)
             None => ()
-            Some(s_prev) => {
-              if s_prev == s {
-                let later = actions[a_idx].name()
-                let earlier = actions[b_idx].name()
-                let label = shortcut_label(s)
-                problems.push("\{later} and \{earlier} both use \{label}; \{later} is off")
-                keys[a_idx] = None
-                break
-              }
-            }
           }
-          b_idx = b_idx + 1
+        }
+      }
+    } else if section == "voice" && k == "model" {
+      let m = trimmed(val)
+      if !m.is_empty() {
+        voice_model = m
+      }
+    } else if section == "stacks" {
+      let idx = match k {
+        "1" => 0
+        "2" => 1
+        "3" => 2
+        "4" => 3
+        _ => -1
+      }
+      if idx >= 0 {
+        let cleaned = trimmed(val)
+        if !cleaned.is_empty() {
+          names[idx] = cleaned
         }
       }
     }
-    a_idx = a_idx + 1
   }
 
-  {
-    keys,
-    names,
-    voice,
-    voice_model,
-    preamble,
-    lines,
-    font_size,
-    opacity,
-    width,
-    problems: FixedArray::from_array(problems),
+  // Deduplicate shortcuts: keep earlier action if duplicate.
+  for i = 0; i < keys.length(); i = i + 1 {
+    match keys[i] {
+      Some(sc) =>
+        for j = i + 1; j < keys.length(); j = j + 1 {
+          if keys[j] == Some(sc) {
+            keys[j] = None
+          }
+        }
+      None => ()
+    }
   }
+
+  { ..def, keys, names, voice_model }
 }
 
 fn unescape_string(s : String) -> String {
@@ -560,22 +360,6 @@ fn unescape_string(s : String) -> String {
     buf.write_char('\\')
   }
   buf.to_string()
-}
-
-fn parse_int(s : String) -> Int? {
-  try {
-    Some(@string.parse_int(s))
-  } catch {
-    _ => None
-  }
-}
-
-fn parse_double(s : String) -> Double? {
-  try {
-    Some(@string.parse_double(s))
-  } catch {
-    _ => None
-  }
 }
 
 // ANSI virtual key codes (Carbon kVK_*), as parallel arrays.

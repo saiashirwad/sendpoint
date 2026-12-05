@@ -31,12 +31,12 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
   ignore(
     sp_write_text_atomic(
       stack_path(data_dir, 0),
-      @core.stack_document(name="Seed", notes=seed_notes),
+      @core.stack_document(name="Seed", notes=seed_notes, prompt="Review context:"),
     ),
   )
 
   let initial_config =
-    "[keys]\nnote = \"\"\n[stacks]\n1 = \"Smoke stack\"\n[export]\npreamble = \"\"\"\nReview context:\nPlease address each note.\n\"\"\"\n[voice]\nmodel = \"Qwen/Qwen3-ASR-1.7B\"\n"
+    "[keys]\nnote = \"\"\n[stacks]\n1 = \"Smoke stack\"\n[voice]\nmodel = \"Qwen/Qwen3-ASR-1.7B\"\n"
   ignore(sp_write_text_atomic(config_path, initial_config))
 
   let (world, stack_files) = load_world_from_disk(data_dir)
@@ -45,8 +45,6 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
     data_dir,
     config_path,
     stack_files,
-    config_mtime: -2L,
-    key_problems: [],
     panels: None,
     status_menu: None,
     timers: [],
@@ -67,7 +65,8 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
 
   ctrl.custom_effect_handler = Some(fn(c, effect) {
     match effect {
-      @core.Save | @core.ExpireReadout(_) => false
+      @core.Save | @core.SaveConfig => false
+      @core.ExpirePreview(_) | @core.ExpireToast(_) => true
       @core.OpenStack(idx) => {
         c.save_stacks()
         opened.push(c.stack_path_in(idx))
@@ -102,81 +101,65 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
 
   ctrl.custom_render_handler = Some(fn(_c) { renders += 1 })
 
-  // 1. Launch load
-  smoke_require(ctrl.world.stacks[0] == seed_notes, root, "launch load")
-
-  // 2. Config poll + multiline preamble + key rebind
-  ctrl.poll_config()
+  // 1. Launch load (notes + per-stack prompt)
   smoke_require(
-    bound &&
-    ctrl.world.config.names[0] == "Smoke stack" &&
-    ctrl.world.config.preamble == "Review context:\nPlease address each note.",
+    ctrl.world.stacks[0] == seed_notes && ctrl.world.prompts[0] == "Review context:",
     root,
-    "config poll, preamble, and key binding",
+    "launch load notes and prompt",
   )
 
-  // 3. Typing note persists to disk WITHOUT preamble inside stack-1.md
+  // 2. Startup config load
+  ctrl.load_config_once()
+  smoke_require(
+    bound && ctrl.world.config.names[0] == "Smoke stack",
+    root,
+    "startup config load and key binding",
+  )
+
+  // 3. Typing note persists to disk
   ctrl.on_key(0, true, fn() { selection_val.val }, fn() { () })
   ctrl.send(@core.Edit("Typed annotation"))
   ctrl.send(@core.Commit)
-  let disk_after_commit = sp_read_text_file(stack_path(data_dir, 0)).unwrap_or("")
-  smoke_require(
-    !disk_after_commit.contains("Review context:"),
-    root,
-    "stack file must exclude export preamble",
-  )
   smoke_require(
     load_world_from_disk(data_dir).0.stacks == ctrl.world.stacks,
     root,
     "typed note persisted",
   )
 
-  // 4. Open writes stack heading before opening
-  ctrl.on_key(3, true, fn() { selection_val.val }, fn() { () })
-  smoke_require(
-    opened == [stack_path(data_dir, 0)] && disk_after_commit.has_prefix("# "),
-    root,
-    "open effect",
-  )
+  // 4. Open escape hatch writes heading before opening
+  ctrl.send(@core.Open)
+  smoke_require(opened == [stack_path(data_dir, 0)], root, "open effect")
   let after_open = sp_read_text_file(stack_path(data_dir, 0)).unwrap_or("")
   smoke_require(after_open.has_prefix("# Smoke stack"), root, "stack heading updated")
 
-  // 5. Paste prepends preamble ONLY at export time and clears disk stack
-  let expected_paste = @core.export_markdown(ctrl.world.config.preamble, ctrl.world.stacks[0])
-  smoke_require(
-    expected_paste.has_prefix("Review context:\nPlease address each note.\n\n"),
-    root,
-    "export_markdown preamble",
-  )
+  // 5. Paste prepends per-stack prompt, shows PasteToast, and UndoPaste restores
+  let expected_paste = @core.export_markdown("Review context:", ctrl.world.stacks[0])
   ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
-    pasted == [expected_paste] && load_world_from_disk(data_dir).0.stacks[0].is_empty(),
+    pasted == [expected_paste] &&
+    load_world_from_disk(data_dir).0.stacks[0].is_empty() &&
+    ctrl.world.paste_archive is Some(_),
     root,
-    "paste and persisted clear",
+    "paste with prompt, archive, and persisted clear",
   )
-
-  // 6. Late selection fallback on Note
-  selection_val.val = None
-  let mut fallback_requested = false
-  ctrl.on_key(0, true, fn() { selection_val.val }, fn() { fallback_requested = true })
-  smoke_require(fallback_requested, root, "fallback triggered for Note")
-  ctrl.send(@core.Quoted("Fallback passage"))
+  ctrl.send(@core.UndoPaste)
   smoke_require(
-    ctrl.world.mode == @core.Drafting(@core.Draft::new(quote="Fallback passage")),
+    ctrl.world.stacks[0].length() == 2 && ctrl.world.paste_archive is None,
     root,
-    "selection fallback Quoted",
+    "undo paste restores stack",
   )
-  ctrl.send(@core.Cancel)
+  ctrl.send(@core.Clear)
 
-  // 7. Batch Qwen3-ASR flow with late fallback quote forwarded into MicStop
+  // 6. Hybrid voice: hold >= 250ms stops on release and enters 1.2s VoicePreview
+  selection_val.val = None
   ctrl.send(@core.VoiceChanged(@core.Ready))
   let mut speech_fallback = false
-  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { speech_fallback = true })
+  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { speech_fallback = true }, ts_ms=1000L)
   smoke_require(speech_fallback, root, "fallback requested for SpeakDown")
   ctrl.send(@core.Quoted("Fallback speech quote"))
   let take1 = ctrl.world.take
   smoke_require(started == [take1], root, "mic start effect")
-  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () })
+  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=1350L)
   smoke_require(
     ctrl.world.mode ==
     @core.Transcribing(@core.Draft::new(quote="Fallback speech quote"), save=true) &&
@@ -191,12 +174,28 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "final speech persisted with quote",
   )
+  // Space edits inline without duplicating
+  ctrl.send(@core.EditVoicePreview)
+  ctrl.send(@core.Edit("Spoken annotation fixed"))
+  ctrl.send(@core.Commit)
+  smoke_require(
+    ctrl.world.stacks[0] == [{ quote: "Fallback speech quote", body: "Spoken annotation fixed" }],
+    root,
+    "EditVoicePreview updates saved note without duplicating",
+  )
 
-  // 8. Cancel during Transcribing emits MicCancel and ignores stale Final
+  // 7. Hybrid voice: tap < 250ms latches until second tap
   selection_val.val = Some("Q2")
-  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () })
+  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2000L)
+  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=2100L)
   let take2 = ctrl.world.take
-  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () })
+  smoke_require(
+    ctrl.world.mode ==
+    @core.Recording(@core.Draft::new(quote="Q2"), save=true, latched=true, down_ms=2000L),
+    root,
+    "short tap latches recording",
+  )
+  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
   ctrl.send(@core.Cancel)
   ctrl.send(@core.Final(take=take2, "Cancelled result"))
   smoke_require(
@@ -205,69 +204,39 @@ pub fn run_integration_smoke(args : Array[String]) -> Unit {
     "cancelled speech ignored",
   )
 
-  // 9. Config voice model reload effect
-  let updated_cfg = "[voice]\nmodel = \"Qwen/Qwen3-ASR-0.6B\"\n"
-  ignore(sp_write_text_atomic(config_path, updated_cfg))
-  ctrl.config_mtime = -3L
-  ctrl.poll_config()
+  // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
+  ctrl.send(@core.SetVoiceModel("Qwen/Qwen3-ASR-0.6B"))
+  ctrl.send(@core.SetShortcut(@core.Note, @core.parse_shortcut("ctrl+cmd+n")))
+  let saved_cfg = @core.parse_config(sp_read_text_file(config_path).unwrap_or(""))
   smoke_require(
-    reloaded_models == ["Qwen/Qwen3-ASR-0.6B"],
+    reloaded_models == ["Qwen/Qwen3-ASR-0.6B"] &&
+    saved_cfg.voice_model == "Qwen/Qwen3-ASR-0.6B" &&
+    saved_cfg.keys[0] == @core.parse_shortcut("ctrl+cmd+n"),
     root,
-    "ReloadVoiceModel emitted on voice.model change",
+    "native settings saved to config.toml",
   )
 
-  // 10. External Markdown poll
+  // 9. Inline drawer mutations + external Markdown poll
   let external : Array[@core.Note] = [{ quote: "Editor quote", body: "Editor body" }]
   ignore(
     sp_write_text_atomic(
       stack_path(data_dir, 0),
-      @core.stack_document(name="External", notes=external),
+      @core.stack_document(name="External", notes=external, prompt="Disk prompt"),
     ),
   )
   ctrl.poll_stacks()
-  smoke_require(ctrl.world.stacks[0] == external, root, "external Markdown poll")
-
-  // 11. Real 0.7s ExpireReadout NSTimer on NSRunLoop
-  ctrl.on_key(6, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
-    ctrl.world.active == 1 && ctrl.world.readout is Some(_),
+    ctrl.world.stacks[0] == external && ctrl.world.prompts[0] == "Disk prompt",
     root,
-    "stack shortcut readout shown",
+    "external Markdown poll loads notes and prompt",
   )
 
-  let app = @AppKit.ns_app()
-  let verify_timer = @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
-    0.85,
-    false,
-    block=fn(_t) {
-      smoke_require(ctrl.world.readout is None, root, "real readout timer expiry")
-      smoke_require(renders > 10, root, "renders occurred")
-      smoke_require(
-        load_world_from_disk(data_dir).0.stacks == ctrl.world.stacks,
-        root,
-        "final disk state matches",
-      )
-      sp_rm_rf(root)
-      println(
-        "Integration smoke: passed (isolated storage, config, preamble, selection, qwen3-asr, effects, polling, timer)",
-      )
-      sp_exit(0)
-    },
+  smoke_require(renders > 10, root, "renders occurred")
+  sp_rm_rf(root)
+  println(
+    "Integration smoke: passed (v2 unified panel, hybrid voice, voice preview, undo paste, native settings, drawer)",
   )
-  @Foundation.NSRunLoop::main_run_loop().add_timer(
-    verify_timer,
-    for_mode="kCFRunLoopCommonModes",
-  )
-  ctrl.timers.push(verify_timer)
-
-  let watchdog = @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
-    8.0,
-    false,
-    block=fn(_t) { smoke_require(false, root, "integration smoke timed out") },
-  )
-  ctrl.timers.push(watchdog)
-
-  app.run()
+  sp_exit(0)
 }
 
 ///|
@@ -304,20 +273,24 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       let base = @core.World::new()
       let cfg0 = base.config.with_name(0, "Inbox").with_name(1, "Next")
 
-      // 1. Drafting state with selection tether
+      // 1. Capture + visible detachable excerpt chip & footer stack pills
       let w_draft : @core.World = {
         ..base,
         config: cfg0,
         stacks: [
-          [{ quote: "N1", body: "B1" }, { quote: "N2", body: "B2" }],
+          [
+            { quote: "if next_w.mode != Idle", body: "Check edge case in world.mbt" },
+            { quote: "Selection.paste", body: "Restore prior clipboard after Cmd+V" },
+          ],
           [],
-          [],
+          [{ quote: "", body: "Benchmark Qwen3-ASR-0.6B warmup" }],
           [],
         ],
+        prompts: ["Review context: Please address each note.", "", "", ""],
         active: 0,
         mode: @core.Drafting(
           @core.Draft::new(
-            quote="Four words selected here",
+            quote="let final_w = if next_w.mode != Idle",
             body="Check edge case in world.mbt",
           ),
         ),
@@ -329,7 +302,7 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       let cs = panels.card_surface()
       let root_fr = cs.frame_by_testid("card-root").unwrap()
       let ed_fr = cs.frame_by_testid("note-editor").unwrap()
-      if !(root_fr.w >= 400.0 && root_fr.h >= 100.0) {
+      if !(root_fr.w >= 400.0 && root_fr.h >= 120.0) {
         sp_eprintln("UI smoke failed: card-root frame invalid")
         sp_exit(1)
       }
@@ -337,10 +310,10 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_eprintln("UI smoke failed: note-editor frame invalid")
         sp_exit(1)
       }
-      if cs.text_by_testid("stack-name") != Some("Inbox") ||
-        cs.text_by_testid("stack-count") != Some("2") ||
-        cs.text_by_testid("quote-tether") != Some("4 words selected") {
-        sp_eprintln("UI smoke failed: drafting footer labels mismatch")
+      if cs.text_by_testid("stack-pill-name-1") != Some("1 Inbox") ||
+        cs.text_by_testid("stack-pill-count-1") != Some("2") ||
+        cs.text_by_testid("excerpt-text") != Some("> let final_w = if next_w.mode != Idle") {
+        sp_eprintln("UI smoke failed: drafting excerpt or footer pills mismatch")
         sp_exit(1)
       }
       if !cs.capture_window_png(shot_dir + "/card-drafting.png") {
@@ -348,9 +321,89 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_exit(1)
       }
 
-      // 2. Transcribing state with voice-status label
+      // 2. Inline stack drawer unfolded above editor
+      let w_drawer : @core.World = { ..w_draft, panel_view: @core.StackDrawer }
+      panels.render(w_drawer)
+      panels.flush()
+      let drawer_root_fr = cs.frame_by_testid("card-root").unwrap()
+      if !(drawer_root_fr.h > root_fr.h + 80.0) {
+        sp_eprintln("UI smoke failed: drawer did not expand panel upward")
+        sp_exit(1)
+      }
+      if cs.node_by_testid("stack-drawer") is None ||
+        cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
+        sp_eprintln("UI smoke failed: inline stack drawer nodes missing")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-drawer.png") {
+        sp_eprintln("UI smoke failed: capture card-drawer.png")
+        sp_exit(1)
+      }
+
+      // 3. Hybrid Voice 1.2s Inline Preview
+      let w_preview : @core.World = {
+        ..w_draft,
+        panel_view: @core.Capture,
+        mode: @core.VoicePreview(
+          @core.Draft::new(
+            quote="",
+            body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
+          ),
+          preview_id=1,
+        ),
+      }
+      panels.render(w_preview)
+      panels.flush()
+      if cs.node_by_testid("voice-preview-banner") is None {
+        sp_eprintln("UI smoke failed: voice-preview-banner missing")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-voice-preview.png") {
+        sp_eprintln("UI smoke failed: capture card-voice-preview.png")
+        sp_exit(1)
+      }
+
+      // 4. Safe Paste + ⌘Z Undo Toast
+      let w_paste : @core.World = {
+        ..w_draft,
+        panel_view: @core.Capture,
+        mode: @core.PasteToast(
+          { stack: 0, notes: w_draft.stacks[0] },
+          toast_id=1,
+        ),
+      }
+      panels.render(w_paste)
+      panels.flush()
+      if cs.node_by_testid("paste-toast-banner") is None {
+        sp_eprintln("UI smoke failed: paste-toast-banner missing")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-paste-toast.png") {
+        sp_eprintln("UI smoke failed: capture card-paste-toast.png")
+        sp_exit(1)
+      }
+
+      // 5. 4-Control Native Settings
+      let w_settings : @core.World = {
+        ..w_draft,
+        panel_view: @core.Settings,
+      }
+      panels.render(w_settings)
+      panels.flush()
+      if cs.node_by_testid("settings-panel") is None ||
+        cs.text_by_testid("shortcut-rec-note-label") != Some("⌃⌘N") {
+        sp_eprintln("UI smoke failed: settings-panel missing or shortcut label mismatch")
+        sp_exit(1)
+      }
+      if !cs.capture_window_png(shot_dir + "/card-settings.png") {
+        sp_eprintln("UI smoke failed: capture card-settings.png")
+        sp_exit(1)
+      }
+
+      // 6. Transcribing state
       let w_trans : @core.World = {
         ..w_draft,
+        panel_view: @core.Capture,
         mode: @core.Transcribing(
           @core.Draft::new(quote="Four words selected here", body=""),
           save=true,
@@ -367,49 +420,11 @@ pub fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         sp_exit(1)
       }
 
-      // 3. Readout state
-      let w_readout : @core.World = {
-        ..base,
-        config: cfg0,
-        stacks: [
-          [],
-          [
-            { quote: "Q1", body: "B1" },
-            { quote: "Q2", body: "B2" },
-            { quote: "Q3", body: "B3" },
-          ],
-          [],
-          [],
-        ],
-        active: 1,
-        mode: @core.Idle,
-        readout: Some(1),
-      }
-      panels.render(w_readout)
-      panels.flush()
-
-      let rs = panels.readout_surface()
-      let rf = rs.frame_by_testid("readout-root").unwrap()
-      if !(rf.w > 150.0 && rf.h >= 48.0) {
-        sp_eprintln("UI smoke failed: readout-root frame invalid")
-        sp_exit(1)
-      }
-      if rs.text_by_testid("readout-number") != Some("2") ||
-        rs.text_by_testid("readout-name") != Some("Next") ||
-        rs.text_by_testid("readout-count") != Some("3 notes") {
-        sp_eprintln("UI smoke failed: readout labels mismatch")
-        sp_exit(1)
-      }
-      if !rs.capture_window_png(shot_dir + "/readout.png") {
-        sp_eprintln("UI smoke failed: capture readout.png")
-        sp_exit(1)
-      }
-
       if temporary_dir {
         sp_rm_rf(shot_dir)
       }
       panels.close()
-      println("UI smoke: passed")
+      println("UI smoke: passed (all 6 unified panel states)")
       sp_exit(0)
     },
   )
