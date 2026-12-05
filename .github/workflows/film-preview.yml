@@ -10,6 +10,15 @@ permissions:
   contents: write
   pull-requests: write
 
+# Recording settings read by the smoke recorder (Options::from_env). Defaults shown.
+env:
+  FILM_FPS: "30"          # video frame rate (1..240)
+  FILM_SCALE: "2"         # pixels per point; also the default sharpness bar
+  FILM_SVG_BURST: "8"     # most frames of one tick burst kept in the SVG
+  FILM_FORMATS: "svg,mp4" # files to write: svg,mp4 | svg | mp4
+  FILM_MP4_BG: "black"    # MP4 padding colour behind smaller frames
+  FILM_MP4_CRF: "20"      # x264 quality, 0..51 (lower = sharper, bigger)
+
 concurrency:
   group: film-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -21,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: saiashirwad/mbt-film/.github/actions/setup@7c58f3987ef942a2853b933d6de079a8590e32a5
+      - uses: saiashirwad/mbt-film/.github/actions/setup@9b3e52f22527ad0af6b7333223fee1b11b134ce6
 
       - name: Cache vendor
         uses: actions/cache@v6
@@ -35,7 +44,7 @@ jobs:
       - name: Record film
         run: moon run dev.mbtx film
 
-      - uses: saiashirwad/mbt-film/.github/actions/preview@7c58f3987ef942a2853b933d6de079a8590e32a5
+      - uses: saiashirwad/mbt-film/.github/actions/preview@9b3e52f22527ad0af6b7333223fee1b11b134ce6
         with:
           svg: docs/demo.svg
           mp4: docs/demo.mp4

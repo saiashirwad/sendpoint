@@ -197,7 +197,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
     ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
-    ("mbt-film", "54efdbf0eac2964c68b2018bdecb96aa45d9899a"),
+    ("mbt-film", "9b3e52f22527ad0af6b7333223fee1b11b134ce6"),
   ]
   let objc2_gen_sha = "3d87f9cae70a6e270ad80371773f2ca43db6a490"
 
@@ -650,9 +650,23 @@ async fn cmd_shots() -> Unit {
 async fn cmd_film() -> Unit {
   @fs.mkdir("docs", recursive=true, allow_existing=true)
   let smoke_bin = build_smoke_bin()
-  // Writes docs/demo.svg and docs/demo.mp4 (the MP4 needs ffmpeg).
-  run_cmd(smoke_bin, ["--film", "docs/demo"])
-  run_cmd("ls", ["-lh", "docs/demo.svg", "docs/demo.mp4"])
+  // Writes docs/demo.svg and/or docs/demo.mp4 as FILM_FORMATS says (default
+  // both; the MP4 needs ffmpeg). Other FILM_* settings: see the mbt-film README.
+  for ext in ["svg", "mp4"] {
+    @fs.remove("docs/demo.\{ext}", allow_missing=true)
+  }
+  // A failed recording (bad FILM_* value, no ffmpeg, ...) must fail the task.
+  let res = @process.run(
+    smoke_bin,
+    ["--film", "docs/demo"],
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=fn(_) { true },
+  )
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+  run_cmd("sh", ["-c", "ls -lh docs/demo.*"])
 }
 
 ///|

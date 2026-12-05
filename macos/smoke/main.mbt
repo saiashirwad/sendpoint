@@ -628,10 +628,19 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
         voice: @core.Ready,
       }
     }
+    // Defaults, overlaid with FILM_FPS, FILM_SCALE, FILM_SVG_BURST,
+    // FILM_FORMATS, FILM_MP4_BG, FILM_MP4_CRF (see the mbt-film README).
+    let options = @FilmAppKit.Options::from_env() catch {
+      err => {
+        @sys.sp_eprintln("Film failed: \{err}")
+        @sys.sp_exit(2)
+        @FilmAppKit.Options::default()
+      }
+    }
     let cam = @FilmAppKit.Camera::new(
       panels.card_surface(),
       title="Sendpoint: note, dictate, paste",
-      scale=2.0, // pixels per point, whatever the display (CI runners are 1x)
+      options~,
     )
     // Render `w` and take one frame. The cursor stays where it was last pointed.
     let shoot = fn(name : String, w : @core.World, hold : Double) {
@@ -672,18 +681,23 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
         down_ms=0L,
       ),
     }
-    // One tick per meter step: the waveform scrolls in real time (132 ticks
-    // at 30 fps is 4.4s); the SVG keeps 8 samples of it, the MP4 all of them.
-    for i in 0..<132 {
-      let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
-      w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
-      panels.render(w_rec)
-      panels.flush()
-      cam.tick() catch {
-        err => {
-          @sys.sp_eprintln("Film failed: \{err}")
-          @sys.sp_exit(1)
-        }
+    // 4.4 s of simulated time. The app's meter steps at 30 Hz whatever the
+    // video fps; the SVG keeps a few samples of it, the MP4 every frame.
+    cam.burst(
+      4.4,
+      30.0,
+      i => {
+        let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
+        w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
+      },
+      () => {
+        panels.render(w_rec)
+        panels.flush()
+      },
+    ) catch {
+      err => {
+        @sys.sp_eprintln("Film failed: \{err}")
+        @sys.sp_exit(1)
       }
     }
     shoot(
@@ -720,23 +734,16 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       1.8,
     )
 
-    let svg_path = "\{out_base}.svg"
-    let mp4_path = "\{out_base}.mp4"
-    @host.write_text_atomic(svg_path, cam.to_svg()) catch {
+    let written = cam.write(out_base) catch {
       err => {
-        @sys.sp_eprintln("Film failed: write \{svg_path}: \{err}")
+        @sys.sp_eprintln("Film failed: \{err}")
         @sys.sp_exit(1)
-      }
-    }
-    cam.to_mp4(mp4_path) catch {
-      err => {
-        @sys.sp_eprintln("Film failed: \{mp4_path}: \{err}")
-        @sys.sp_exit(1)
+        []
       }
     }
     panels.close()
     println(
-      "Film: wrote \{svg_path} and \{mp4_path} (\{cam.reel().frames.length()} frames)",
+      "Film: wrote \{written.join(", ")} (\{cam.reel().frames.length()} frames, \{options.fps} fps, \{options.scale}x)",
     )
     @sys.sp_exit(0)
   })
@@ -769,7 +776,7 @@ fn main {
       let i = args.search("--film").unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
-          "--film needs an output base path (writes BASE.svg and BASE.mp4)",
+          "--film needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
         )
         @sys.sp_exit(2)
         return
