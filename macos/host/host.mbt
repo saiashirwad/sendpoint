@@ -98,7 +98,7 @@ pub impl Host for LiveHost with fn bind_keys(_self, keys) {
 
 ///|
 pub impl Host for LiveHost with fn schedule_preview_expiry(self, _id, on_expire) {
-  self.timers.after(1.2, on_expire)
+  self.timers.after(0.95, on_expire)
 }
 
 ///|

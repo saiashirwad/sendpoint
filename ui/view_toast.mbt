@@ -1,5 +1,5 @@
 ///|
-/// Transient banner views: Notice, PasteToast, and VoicePreview.
+/// Transient banner views: Notice and PasteToast.
 
 ///|
 fn notice_view(text : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -34,39 +34,5 @@ fn paste_toast_view(
       ),
       action_pill("Undo", Some(UndoPaste), "undo-paste-btn"),
     ]),
-  ])
-}
-
-///|
-fn voice_preview_view(
-  world : @core.World,
-  draft : @core.Draft,
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let active_name = world.active_stack().name
-  card_root(true, [
-    @UiNative.hstack(
-      spacing=16.0,
-      align=Center,
-      testid="voice-preview-banner",
-      [
-        @UiNative.vstack(spacing=3.0, grow=true, flex_shrink=1.0, [
-          ink_text(
-            "Saved to \{active_name}",
-            15.0,
-            ink_primary,
-            weight=Medium,
-            testid="voice-preview-status",
-          ),
-          ink_text(
-            single_line_excerpt(draft.body, 240),
-            13.0,
-            ink_tertiary,
-            flex_shrink=1.0,
-            testid="voice-preview-transcript",
-          ),
-        ]),
-        action_pill("Edit", Some(EditVoicePreview), "edit-voice-preview-btn"),
-      ],
-    ),
   ])
 }

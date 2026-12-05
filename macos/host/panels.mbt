@@ -308,7 +308,6 @@ fn card_height_for_world(
   match world.mode {
     Notice(_, ..) => return 36.0
     PasteToast(_, ..) => return 50.0
-    VoicePreview(_, ..) => return 71.0
     _ => ()
   }
   let pad = 16.0 + 13.0
@@ -330,7 +329,10 @@ fn card_height_for_world(
     return pad + drawer_h + gap + footer
   }
   let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
+    VoiceSetup(d, ..)
+    | Recording(d, ..)
+    | Transcribing(d, ..)
+    | VoicePreview(d, ..) =>
       (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
     Drafting(d, ..) => {
       let row = if !d.quote.is_empty() {

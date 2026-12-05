@@ -8,7 +8,6 @@ pub fn card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   match m.world.mode {
     Notice(text, ..) => notice_view(text)
     PasteToast(archive, ..) => paste_toast_view(m.world, archive)
-    VoicePreview(draft, ..) => voice_preview_view(m.world, draft)
     Drafting(_, view=Settings) => settings_view(m)
     Drafting(_, view=StackDrawer) => drawer_view(m)
     _ => capture_view(m)

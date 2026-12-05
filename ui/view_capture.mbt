@@ -109,7 +109,10 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let (draft, editable) : (@core.Draft, Bool) = match m.world.mode {
     Drafting(d, ..) => (d, true)
-    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) => (d, false)
+    VoiceSetup(d, ..)
+    | Recording(d, ..)
+    | Transcribing(d, ..)
+    | VoicePreview(d, ..) => (d, false)
     _ => (@core.Draft::new(quote="", body=""), false)
   }
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
@@ -190,16 +193,55 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           testid="voice-status",
         ),
       ])
+    VoicePreview(_, ..) =>
+      @UiNative.hstack(spacing=7.0, align=Center, [
+        dot("bg-[#30D158]"),
+        ink_text(
+          "Saved",
+          12.0,
+          ink_primary,
+          weight=Medium,
+          testid="voice-status",
+        ),
+      ])
     _ => hint("↩", "Save", Some(RequestCommit), "save-hint")
   }
   match m.world.mode {
     VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
     Recording(_, ..) => kids.push(waveform(m.world.meter, false))
     Transcribing(_, ..) => kids.push(waveform(m.world.meter, true))
+    VoicePreview(d, ..) => {
+      let wrapped = wrap_excerpt_lines(d.body, 52, 3)
+      let line_nodes : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
+      for i in 0..<wrapped.length() {
+        if i == 0 {
+          line_nodes.push(
+            ink_text(
+              wrapped[i],
+              14.5,
+              ink_primary,
+              testid="voice-preview-transcript",
+            ),
+          )
+        } else {
+          line_nodes.push(ink_text(wrapped[i], 14.5, ink_primary))
+        }
+      }
+      kids.push(
+        @UiNative.vstack(
+          min_height=64.0,
+          grow=true,
+          spacing=2.0,
+          justify=Start,
+          testid="voice-preview-banner",
+          line_nodes,
+        ),
+      )
+    }
     _ => kids.push(note_editor(m, draft.body, "Add a note…", editable, 64.0))
   }
   let interactive_queue = match m.world.mode {
-    Recording(_, ..) | Transcribing(_, ..) => false
+    Recording(_, ..) | Transcribing(_, ..) | VoicePreview(_, ..) => false
     _ => true
   }
   kids.push(card_footer(m.world, true, status, interactive_queue~))
