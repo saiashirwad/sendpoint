@@ -92,7 +92,7 @@ pub fn Config::default() -> Config {
     names: FixedArray::from_array([
       "Reading notes", "Ideas", "Questions", "Scratch",
     ]),
-    voice_model: "Qwen/Qwen3-ASR-1.7B",
+    voice_model: "parakeet-unified-en-0.6b-int8",
     lines: 3,
     font_size: 15.0,
     opacity: 1.0,

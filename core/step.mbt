@@ -87,10 +87,24 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
       )
     SpeakDown(selection~, now_ms~) =>
       if w.voice != Ready {
+        let needs_load = match w.voice {
+          NotLoaded | Unavailable(_) => true
+          _ => false
+        }
+        let next_voice : Voice = if needs_load { Preparing } else { w.voice }
+        let effs : Array[Effect] = if needs_load {
+          [ReloadVoiceModel(w.config.voice_model)]
+        } else {
+          []
+        }
         Some(
           (
-            { ..w, mode: Drafting(Draft::new(quote=selection), view=Capture), },
-            [],
+            {
+              ..w,
+              voice: next_voice,
+              mode: VoiceSetup(Draft::new(quote=selection), save=true),
+            },
+            effs,
           ),
         )
       } else {
@@ -181,7 +195,22 @@ fn step_drafting(
   match event {
     SpeakDown(now_ms~, ..) =>
       if w.voice != Ready {
-        Some((w, []))
+        let needs_load = match w.voice {
+          NotLoaded | Unavailable(_) => true
+          _ => false
+        }
+        let next_voice : Voice = if needs_load { Preparing } else { w.voice }
+        let effs : Array[Effect] = if needs_load {
+          [ReloadVoiceModel(w.config.voice_model)]
+        } else {
+          []
+        }
+        Some(
+          (
+            { ..w, voice: next_voice, mode: VoiceSetup(draft, save=false), },
+            effs,
+          ),
+        )
       } else {
         let next_take = w.take + 1
         Some(
@@ -277,6 +306,52 @@ fn step_drafting(
       Some(({ ..w, mode: Drafting(draft, view=next_view), }, []))
     }
     CloseOverlay => Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+    _ => None
+  }
+}
+
+///|
+fn step_voice_setup(
+  w : World,
+  draft : Draft,
+  save : Bool,
+  event : Event,
+) -> (World, Array[Effect])? {
+  match event {
+    VoiceChanged(Ready) => {
+      let next_take = w.take + 1
+      Some(
+        (
+          {
+            ..w,
+            voice: Ready,
+            take: next_take,
+            mode: Recording(draft, save~, latched=true, down_ms=0L),
+            meter: Meter::empty(),
+          },
+          [MicStart(take=next_take)],
+        ),
+      )
+    }
+    VoiceChanged(v) => Some(({ ..w, voice: v, }, []))
+    RetryVoice =>
+      Some(
+        ({ ..w, voice: Preparing, }, [ReloadVoiceModel(w.config.voice_model)]),
+      )
+    EditVoiceSetup | Capture(_) =>
+      Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+    Quoted(text) =>
+      match fill_quote_if_empty(draft, text) {
+        Some(next_draft) =>
+          Some(({ ..w, mode: VoiceSetup(next_draft, save~), }, []))
+        None => Some((w, []))
+      }
+    Cancel =>
+      if save {
+        Some(({ ..w, mode: Idle, }, []))
+      } else {
+        Some(({ ..w, mode: Drafting(draft, view=Capture), }, []))
+      }
     _ => None
   }
 }
@@ -440,7 +515,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       if keys_changed {
         effs.push(BindKeys)
       }
-      if model_changed {
+      if model_changed && w.voice != NotLoaded {
         effs.push(ReloadVoiceModel(cfg.voice_model))
       }
       let stacks = FixedArray::makei(stack_count, fn(i) {
@@ -469,7 +544,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       let m = trimmed(model)
       guard !m.is_empty() && m != w.config.voice_model else { return (w, []) }
       (
-        { ..w, config: { ..w.config, voice_model: m, }, },
+        { ..w, voice: Preparing, config: { ..w.config, voice_model: m, }, },
         [ReloadVoiceModel(m), SaveConfig],
       )
     }
@@ -487,6 +562,7 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
   } else {
     match w.mode {
       Drafting(draft, view~) => step_drafting(w, draft, view, event)
+      VoiceSetup(draft, save~) => step_voice_setup(w, draft, save, event)
       Recording(draft, save~, latched~, down_ms~) =>
         step_recording(w, draft, save, latched, down_ms, event)
       Transcribing(draft, save~) => step_transcribing(w, draft, save, event)
