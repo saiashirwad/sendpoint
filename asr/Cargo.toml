@@ -1,0 +1,12 @@
+[package]
+name = "sendpoint_asr"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+candle-core = { version = "0.9", features = ["metal", "accelerate"] }
+qwen3_asr = { git = "https://github.com/lumosimmo/qwen3-asr-rs.git", features = ["metal", "accelerate"] }

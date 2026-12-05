@@ -1,0 +1,167 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/core"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compose(Array[Note]) -> String
+
+pub let default_config_text : String
+
+pub fn export_markdown(String, Array[Note]) -> String
+
+pub let key_codes : Array[Int32]
+
+pub let key_names : Array[String]
+
+pub let mod_cmd : Int32
+
+pub let mod_ctrl : Int32
+
+pub let mod_opt : Int32
+
+pub let mod_shift : Int32
+
+pub fn parse_config(String) -> Config
+
+pub fn parse_shortcut(String) -> Shortcut?
+
+pub fn parse_stack_document(String) -> Array[Note]
+
+pub fn shortcut_label(Shortcut) -> String
+
+pub let stack_count : Int32
+
+pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String
+
+pub fn step(World, Event) -> (World, Array[Effect])
+
+pub fn trimmed(String) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Action {
+  Note
+  Speak
+  Paste
+  Open
+  Clear
+  Stack1
+  Stack2
+  Stack3
+  Stack4
+}
+pub fn Action::all() -> Array[Self]
+pub fn Action::index(Self) -> Int32
+pub fn Action::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Config {
+  keys : Array[Shortcut?]
+  names : Array[String]
+  mut voice : VoiceMode
+  mut voice_model : String
+  mut preamble : String
+  mut lines : Int32
+  mut font_size : Double
+  mut opacity : Double
+  mut width : Double
+  problems : Array[String]
+}
+pub fn Config::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Draft {
+  quote : String
+  body : String
+}
+pub fn Draft::new(quote~ : String, body? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Effect {
+  MicStart(take~ : Int32)
+  MicStop(take~ : Int32, quote~ : String)
+  MicCancel
+  ReloadVoiceModel(String)
+  PasteText(String)
+  Save
+  OpenStack(Int32)
+  BindKeys
+  ExpireReadout(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  Capture(selection~ : String)
+  SpeakDown(selection~ : String)
+  Quoted(String)
+  SpeakUp
+  Final(take~ : Int32, String)
+  Edit(String)
+  Commit
+  Cancel
+  Select(Int32)
+  Paste
+  Open
+  Clear
+  Configure(Config)
+  VoiceChanged(Voice)
+  ReadoutElapsed(Int32)
+  Edited(stack~ : Int32, Array[Note])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mode {
+  Idle
+  Drafting(Draft)
+  Recording(Draft, save~ : Bool)
+  Transcribing(Draft, save~ : Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Note {
+  quote : String
+  body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Shortcut {
+  code : Int32
+  mods : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Voice {
+  Preparing
+  Downloading(Int32)
+  Ready
+  Unavailable(String)
+}
+pub fn Voice::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VoiceMode {
+  Hold
+  Tap
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct World {
+  stacks : Array[Array[Note]]
+  active : Int32
+  mode : Mode
+  take : Int32
+  config : Config
+  voice : Voice
+  readout : Int32?
+  readouts : Int32
+}
+pub fn World::new(stacks? : Array[Array[Note]], active? : Int32, mode? : Mode, take? : Int32, config? : Config, voice? : Voice, readout? : Int32?, readouts? : Int32) -> Self
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,154 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/macos"
+
+import {
+  "opraying/objc2/AppKit",
+  "opraying/objc2/Foundation",
+  "opraying/objc2/Objc2Runtime",
+  "opraying/ui-native/UiAppKit",
+  "texoport/sendpoint/core",
+}
+
+// Values
+pub fn load_world_from_disk(String) -> (@core.World, Array[String])
+
+pub fn run_integration_smoke(Array[String]) -> Unit
+
+pub fn run_ui_smoke(@AppKit.NSApplication, Array[String]) -> Unit
+
+pub fn sp_attach_note_editor(@AppKit.NSView) -> Int32
+
+pub fn sp_ax_trusted(Bool) -> Bool
+
+pub fn sp_bridge_check() -> Bool
+
+pub fn sp_create_card_panel(Double, Double, Double) -> @AppKit.NSWindow
+
+pub fn sp_create_readout_panel() -> @AppKit.NSWindow
+
+pub fn sp_default_config_path() -> String
+
+pub fn sp_default_data_dir() -> String
+
+pub fn sp_drain_events() -> Array[BridgeEvent]
+
+pub fn sp_editor_destroy(Int32) -> Unit
+
+pub fn sp_editor_focus(Int32) -> Unit
+
+pub fn sp_editor_set_editable(Int32, Bool) -> Unit
+
+pub fn sp_editor_set_font_size(Int32, Double) -> Unit
+
+pub fn sp_editor_set_placeholder(Int32, String) -> Unit
+
+pub fn sp_editor_set_value(Int32, String) -> Unit
+
+pub fn sp_eprintln(String) -> Unit
+
+pub fn sp_exit(Int32) -> Unit
+
+pub fn sp_file_mtime_ms(String) -> Int64
+
+pub fn sp_hide_panel(@AppKit.NSWindow) -> Unit
+
+pub fn sp_keys_bind(Array[@core.Shortcut?]) -> Unit
+
+pub fn sp_keys_install() -> Unit
+
+pub fn sp_layout_card_panel(@AppKit.NSWindow, Double, Double, Double) -> Unit
+
+pub fn sp_mkdir_p(String) -> Bool
+
+pub fn sp_mkdtemp(String) -> String?
+
+pub fn sp_open_accessibility_settings() -> Unit
+
+pub fn sp_open_in_editor(String) -> Unit
+
+pub fn sp_present_panel_bottom_centre(@AppKit.NSWindow, Double, Double, Bool) -> Unit
+
+pub fn sp_read_text_file(String) -> String?
+
+pub fn sp_rm_rf(String) -> Unit
+
+pub fn sp_selection_copy_fallback(Double) -> Unit
+
+pub fn sp_selection_paste(String) -> Unit
+
+pub fn sp_selection_read() -> String?
+
+pub fn sp_speech_cancel() -> Unit
+
+pub fn sp_speech_init() -> Unit
+
+pub fn sp_speech_level() -> Double
+
+pub fn sp_speech_load_model(String) -> Unit
+
+pub fn sp_speech_start(Int32) -> Unit
+
+pub fn sp_speech_stop(Int32, String) -> Unit
+
+pub fn sp_write_text_atomic(String, String) -> Bool
+
+pub fn stack_path(String, Int32) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct AppController {
+  mut world : @core.World
+  data_dir : String
+  config_path : String
+  stack_files : Array[String]
+  mut config_mtime : Int64
+  key_problems : Array[String]
+  mut panels : Panels?
+  mut status_menu : StatusMenu?
+  timers : Array[@Foundation.NSTimer]
+  subs : Array[@Objc2Runtime.Subscription]
+  mut custom_effect_handler : ((AppController, @core.Effect) -> Bool)?
+  mut custom_render_handler : ((AppController) -> Unit)?
+}
+pub fn AppController::on_key(Self, Int32, Bool, () -> String?, () -> Unit) -> Unit
+pub fn AppController::perform_effect(Self, @core.Effect) -> Unit
+pub fn AppController::poll_config(Self) -> Unit
+pub fn AppController::poll_stacks(Self) -> Unit
+pub fn AppController::render(Self) -> Unit
+pub fn AppController::save_stacks(Self) -> Unit
+pub fn AppController::send(Self, @core.Event) -> Unit
+pub fn AppController::stack_path_in(Self, Int32) -> String
+
+pub(all) enum BridgeEvent {
+  Hotkey(action~ : Int32, down~ : Bool)
+  KeyProblem(String)
+  FallbackQuote(String)
+  VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
+  SpeechFinal(take~ : Int32, text~ : String)
+  EditorInput(String)
+  EditorCommit
+  EditorCancel
+}
+
+pub struct Panels {
+  // private fields
+}
+pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
+pub fn Panels::card_window(Self) -> @AppKit.NSWindow
+pub fn Panels::close(Self) -> Unit
+pub fn Panels::flush(Self) -> Unit
+pub fn Panels::new(@AppKit.NSApplication, on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit) -> Self
+pub fn Panels::readout_surface(Self) -> @UiAppKit.AppKitSurface
+pub fn Panels::readout_window(Self) -> @AppKit.NSWindow
+pub fn Panels::render(Self, @core.World) -> Unit
+
+pub struct StatusMenu {
+  // private fields
+}
+pub fn StatusMenu::new(on_select~ : (Int32) -> Unit, on_open~ : () -> Unit, on_paste~ : () -> Unit, on_edit_config~ : () -> Unit, on_quit~ : () -> Unit) -> Self
+pub fn StatusMenu::render(Self, @core.World, Array[String]) -> Unit
+
+// Type aliases
+
+// Traits

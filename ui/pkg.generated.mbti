@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/ui"
+
+import {
+  "moonbitlang/core/debug",
+  "opraying/ui-native/UiNative",
+  "opraying/ui/Ui",
+  "texoport/sendpoint/core",
+}
+
+// Values
+pub fn card_app(on_edit~ : (String) -> Unit, on_commit~ : () -> Unit, on_cancel~ : () -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
+
+pub fn readout_app() -> @Ui.UiComp[Unit, ReadoutModel, ReadoutMsg, @Ui.NoEnv]
+
+// Errors
+
+// Types and methods
+pub(all) struct CardModel {
+  world : @core.World
+  focus_seq : Int32
+  pulse_phase : Double
+  loudness : @UiNative.AnimValue
+  pulse : @UiNative.AnimValue
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CardMsg {
+  SyncWorld(@core.World)
+  SetLoudness(Double)
+  PulseTick(Double)
+  EditorInput(String)
+  RequestCommit
+  RequestCancel
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReadoutModel {
+  world : @core.World
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReadoutMsg {
+  SyncWorld(@core.World)
+}
+
+// Type aliases
+
+// Traits

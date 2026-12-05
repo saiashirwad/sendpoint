@@ -1,0 +1,15 @@
+members = [
+  ".",
+  "./vendor/mbt-ui-native",
+  "./vendor/mbt-ui",
+  "./vendor/mbt-reactive",
+  "./vendor/mbt-reconciler",
+  "./vendor/mbt-taffy",
+  "./vendor/mbt-tailwind",
+  "./vendor/mbt-fabric",
+  "./vendor/mbt-objc2",
+  "./vendor/mbt-linux",
+  "./vendor/mbt-jni",
+  "./vendor/mbt-win32",
+  "./vendor/mbt-js",
+]

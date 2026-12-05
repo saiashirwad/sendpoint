@@ -1,0 +1,9 @@
+_build/
+.mooncakes/
+vendor/
+asr/target/
+bridge/.build/
+bridge/.swiftpm/
+.build/
+dist/
+.DS_Store
