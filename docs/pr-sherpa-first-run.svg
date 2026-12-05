@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" width="720" height="180" role="img" aria-label="Lazy first-run and voice setup state flow">
+  <rect width="720" height="180" rx="12" fill="#161618"/>
+  <text x="24" y="30" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600">First-Run &amp; Lazy Voice Flow</text>
+
+  <!-- Step 1 -->
+  <rect x="24" y="50" width="144" height="54" rx="8" fill="#242426" stroke="#FFFFFF1F"/>
+  <text x="96" y="72" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">First Launch</text>
+  <text x="96" y="90" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">Card opens · 0 popups</text>
+
+  <line x1="168" y1="77" x2="196" y2="77" stroke="#8E8E93" stroke-width="1.5"/>
+  <polygon points="196,73 204,77 196,81" fill="#8E8E93"/>
+
+  <!-- Step 2 -->
+  <rect x="206" y="50" width="148" height="54" rx="8" fill="#242426" stroke="#FFFFFF1F"/>
+  <text x="280" y="72" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">First ⌘E (Speak)</text>
+  <text x="280" y="90" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">Mic prompt + download</text>
+
+  <line x1="354" y1="77" x2="382" y2="77" stroke="#8E8E93" stroke-width="1.5"/>
+  <polygon points="382,73 390,77 382,81" fill="#8E8E93"/>
+
+  <!-- Step 3 -->
+  <rect x="392" y="50" width="144" height="54" rx="8" fill="#242426" stroke="#FFFFFF33"/>
+  <text x="464" y="72" text-anchor="middle" fill="#F2F2F0" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">VoiceSetup Card</text>
+  <text x="464" y="90" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">Live 0–100% progress</text>
+
+  <line x1="536" y1="77" x2="564" y2="77" stroke="#30D158" stroke-width="1.5"/>
+  <polygon points="564,73 572,77 564,81" fill="#30D158"/>
+
+  <!-- Step 4 -->
+  <rect x="574" y="50" width="122" height="54" rx="8" fill="#1E3326" stroke="#30D15866"/>
+  <text x="635" y="72" text-anchor="middle" fill="#98F5B1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600">Recording</text>
+  <text x="635" y="90" text-anchor="middle" fill="#98F5B1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10">Auto-starts on Ready</text>
+
+  <!-- Recovery branch -->
+  <line x1="464" y1="104" x2="464" y2="124" stroke="#636366" stroke-width="1.5" stroke-dasharray="3,3"/>
+  <rect x="274" y="126" width="380" height="32" rx="6" fill="#2C2C2E" stroke="#FFFFFF1A"/>
+  <text x="464" y="146" text-anchor="middle" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5">Inline recovery: Retry · Open Mic Settings · ↩ Type instead</text>
+</svg>
