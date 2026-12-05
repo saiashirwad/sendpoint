@@ -119,8 +119,15 @@ fn env_with(pairs : Array[(String, String)]) -> Map[String, String] {
 }
 
 ///|
+let sherpa_onnx_version : String = "v2.0.3"
+
+///|
+let sherpa_onnx_archive : String = "sherpa-onnx-v2.0.3-osx-arm64-shared-no-tts.tar.bz2"
+
+///|
 async fn ensure_vendor() -> Unit {
-  if !@fs.exists("vendor/mbt-ui-native/.git") {
+  if !@fs.exists("vendor/mbt-ui-native/.git") ||
+    !@fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") {
     cmd_fetch_vendor()
   }
 }
@@ -295,6 +302,20 @@ async fn cmd_fetch_vendor() -> Unit {
       @fs.write_text(mod_path, filtered, create_mode=CreateOrTruncate)
     }
   }
+
+  if !@fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") ||
+    !@fs.exists("vendor/sherpa-onnx/include/sherpa-onnx/c-api/c-api.h") {
+    println("Fetching sherpa-onnx \{sherpa_onnx_version} (macOS arm64)...")
+    @fs.remove("vendor/sherpa-onnx", recursive=true, allow_missing=true)
+    @fs.mkdir("vendor/sherpa-onnx", recursive=true, allow_existing=true)
+    let url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/\{sherpa_onnx_version}/\{sherpa_onnx_archive}"
+    run_cmd("sh", [
+      "-c",
+      "curl -fSL \"$1\" | tar -xjf - --strip-components=1 -C vendor/sherpa-onnx",
+      "_",
+      url,
+    ])
+  }
 }
 
 ///|
@@ -384,10 +405,6 @@ async fn cmd_check() -> Unit {
       ])
       run_cmd(".build/asan_test", [])
     })
-
-    group.spawn_bg(async fn() {
-      run_cmd("cargo", ["check", "--manifest-path", "asr/Cargo.toml"])
-    })
   })
 }
 
@@ -431,13 +448,19 @@ async fn cmd_check_app(app : String) -> Unit {
     fail("App verification failed: not a Mach-O executable: \{bin}")
   }
 
-  let asr_lib = "\{app}/Contents/Frameworks/libsendpoint_asr.dylib"
-  if !@fs.exists(asr_lib) {
-    fail("App verification failed: missing asr dylib: \{asr_lib}")
-  }
-  let asr_file = capture("file", [asr_lib])
-  if !asr_file.contains("Mach-O") || !asr_file.contains("dynamically linked shared library") {
-    fail("App verification failed: not a Mach-O dylib: \{asr_lib}")
+  let sherpa_libs : ReadOnlyArray[String] = [
+    "libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib",
+  ]
+  for lib_name in sherpa_libs {
+    let lib_path = "\{app}/Contents/Frameworks/\{lib_name}"
+    if !@fs.exists(lib_path) {
+      fail("App verification failed: missing dylib: \{lib_path}")
+    }
+    let lib_file = capture("file", [lib_path])
+    if !lib_file.contains("Mach-O") ||
+      !lib_file.contains("dynamically linked shared library") {
+      fail("App verification failed: not a Mach-O dylib: \{lib_path}")
+    }
   }
 
   let otool = capture("otool", ["-L", bin])
@@ -487,36 +510,20 @@ async fn cmd_build(config : String) -> Unit {
   let mac_env = env_with([("OBJC2_SDKROOT", sdkroot), ("MBT_TARGET", "macos")])
   let is_release = config == "release"
   let app = "dist/\{app_name}.app"
-  let asr_lib = if is_release {
-    "asr/target/release/libsendpoint_asr.dylib"
-  } else {
-    "asr/target/debug/libsendpoint_asr.dylib"
-  }
+  let sherpa_c_src = "vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib"
+  let onnx_src = "vendor/sherpa-onnx/lib/libonnxruntime.dylib"
   let macos_exe = if is_release {
     "_build/native/release/build/texoport/sendpoint/macos/app/app.exe"
   } else {
     "_build/native/debug/build/texoport/sendpoint/macos/app/app.exe"
   }
 
-  @async.with_task_group(fn(group) {
-    group.spawn_bg(async fn() {
-      let args : Array[String] = [
-        "build", "--manifest-path", "asr/Cargo.toml",
-      ]
-      if is_release {
-        args.push("--release")
-      }
-      run_cmd("cargo", args)
-    })
-    group.spawn_bg(async fn() {
-      let args : Array[String] = ["build", "--target", "native"]
-      if is_release {
-        args.push("--release")
-      }
-      args.push("macos/app")
-      run_cmd("moon", args, extra_env=mac_env)
-    })
-  })
+  let moon_args : Array[String] = ["build", "--target", "native"]
+  if is_release {
+    moon_args.push("--release")
+  }
+  moon_args.push("macos/app")
+  run_cmd("moon", moon_args, extra_env=mac_env)
 
   @fs.remove(app, recursive=true, allow_missing=true)
   @fs.mkdir("\{app}/Contents/MacOS", recursive=true, allow_existing=true)
@@ -524,11 +531,15 @@ async fn cmd_build(config : String) -> Unit {
   @fs.mkdir("\{app}/Contents/Frameworks", recursive=true, allow_existing=true)
 
   let dest_bin = "\{app}/Contents/MacOS/\{app_name}"
-  let dest_asr = "\{app}/Contents/Frameworks/libsendpoint_asr.dylib"
+  let dest_sherpa = "\{app}/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
+  let dest_onnx = "\{app}/Contents/Frameworks/libonnxruntime.dylib"
   let dest_plist = "\{app}/Contents/Info.plist"
   copy_file(macos_exe, dest_bin)
   @fs.chmod(dest_bin, 0o755)
-  copy_file(asr_lib, dest_asr)
+  copy_file(sherpa_c_src, dest_sherpa)
+  @fs.chmod(dest_sherpa, 0o755)
+  copy_file(onnx_src, dest_onnx)
+  @fs.chmod(dest_onnx, 0o755)
   copy_file("Resources/Info.plist", dest_plist)
   copy_file("Resources/AppIcon.icns", "\{app}/Contents/Resources/AppIcon.icns")
   for entry in @fs.readdir("Resources/Fonts", sort=true) {
@@ -551,6 +562,11 @@ async fn cmd_build(config : String) -> Unit {
       "-add_rpath", "@executable_path/../Frameworks", dest_bin,
     ]),
   )
+  ignore(
+    run_status("install_name_tool", [
+      "-add_rpath", "@loader_path", dest_sherpa,
+    ]),
+  )
 
   let sign_id = find_signing_identity()
   let ts_flag = if sign_id.has_prefix("Developer ID Application") {
@@ -558,19 +574,23 @@ async fn cmd_build(config : String) -> Unit {
   } else {
     "--timestamp=none"
   }
-  let dylib_args : Array[String] = ["--force"]
   let app_args : Array[String] = ["--force"]
+  for dylib in [dest_onnx, dest_sherpa] {
+    let dylib_args : Array[String] = ["--force"]
+    if sign_id != "-" {
+      dylib_args.push("--options")
+      dylib_args.push("runtime")
+    }
+    dylib_args.push("--sign")
+    dylib_args.push(sign_id)
+    dylib_args.push(dylib)
+    run_cmd("codesign", dylib_args)
+  }
+
   if sign_id != "-" {
-    dylib_args.push("--options")
-    dylib_args.push("runtime")
     app_args.push("--options")
     app_args.push("runtime")
   }
-  dylib_args.push("--sign")
-  dylib_args.push(sign_id)
-  dylib_args.push(dest_asr)
-  run_cmd("codesign", dylib_args)
-
   app_args.push(ts_flag)
   app_args.push("--entitlements")
   app_args.push("Resources/Sendpoint.entitlements")
