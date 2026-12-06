@@ -117,7 +117,10 @@ pub impl Host for LiveHost with fn is_editable_focused(_self) -> Bool {
 }
 
 ///|
-pub impl Host for LiveHost with fn open_file(_self, path) {
+pub impl Host for LiveHost with fn open_file(self, path) {
+  if self.panels is Some(p) && p.preview_attachment(path) {
+    return
+  }
   open_in_editor(path)
 }
 
