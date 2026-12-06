@@ -89,14 +89,14 @@ async fn git_pin(dir : String, url : String, sha : String) -> Unit {
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
   let repos : ReadOnlyArray[(String, String)] = [
-    ("mbt-ui-native", "f2e171435326da67bd05c9115174267d6dfd8770"),
-    ("mbt-ui", "4cb90988a54bf97435f3ad777e0238ca2201699e"),
+    ("mbt-ui-native", "8e69173d117951d36e26f769fb24790da32c2ed3"),
+    ("mbt-ui", "979493ceef2c901b118319afd85c16faf0befd3b"),
     ("mbt-reactive", "3ad250c1b55d257f25c9a27b3ce9a4872e52bdb5"),
     ("mbt-reconciler", "8c075f0d0e9e479814d6b9055d6f7273730e7b3d"),
     ("mbt-taffy", "d086ef345be9d960618c321b6eda14eb5769e492"),
-    ("mbt-tailwind", "25b72569de9c107311c939a9307ee63663ee9b02"),
-    ("mbt-fabric", "5fcd9092296ba21350016468c2a6f62ac50c530a"),
-    ("mbt-objc2", "3fd4e36f32fb817c7a134a130c9ea0dc97969dc7"),
+    ("mbt-tailwind", "3fad103b11d83d0c1c4c8ba9f3ad3555bdcf2e3f"),
+    ("mbt-fabric", "b8c5dcc4336a0a5f5043d08b896dcaf51e81e07b"),
+    ("mbt-objc2", "6be2636aec288b673418cc314494244b8616c1c1"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
     ("mbt-film", "9cb651a29a698e87e12f1b9c4b8019cba5c3cff3"),
   ]
