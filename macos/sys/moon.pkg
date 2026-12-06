@@ -1,19 +1,25 @@
 import {
+  "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+  "opraying/objc2/AppKit",
+  "opraying/objc2/ApplicationServices",
+  "opraying/objc2/CoreFoundation",
+  "opraying/objc2/CoreGraphics",
+  "opraying/objc2/CoreText",
+  "opraying/objc2/Dispatch",
+  "opraying/objc2/Foundation",
+  "opraying/objc2/ImageIO",
+  "opraying/objc2/Objc2Runtime",
+  "opraying/objc2/QuartzCore",
+  "opraying/objc2/ScreenCaptureKit",
   "texoport/sendpoint/core",
 }
 
 supported_targets = "native"
 
 options(
-  "native-stub": [
-    "stub_events.m",
-    "stub_fonts.m",
-    "stub_ax.m",
-    "stub_hotkeys.m",
-    "stub_speech.m",
-    "stub_annotate.m",
-  ],
+  "native-stub": [ "stub_speech.m" ],
   link: {
     "native": { "stub-cc-flags": "-O2 -DNDEBUG -Ivendor/sherpa-onnx/include" },
   },
