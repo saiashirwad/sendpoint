@@ -82,7 +82,7 @@ fn ensure_attachments_root() -> String? {
   if home.is_empty() {
     return None
   }
-  let out = "\{home}/Library/Caches/Sendpoint/attachments"
+  let out = "\{home}/Library/Application Support/Sendpoint/attachments"
   let fm = @Foundation.NSFileManager::default()
   try {
     fm.create_directory_at_path_with_intermediate_directories(out, true)
