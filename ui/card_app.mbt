@@ -39,8 +39,18 @@ pub fn card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
+let max_row_stagger_steps : Int32 = 6
+
+///|
+fn deck_duration_ms(rows : Int32) -> Double {
+  (rows - 1).max(0).min(max_row_stagger_steps).to_double() * row_stagger_ms +
+  row_rise_ms
+}
+
+///|
 /// Restart a millisecond reveal clock from 0 so staggered items settle by
-/// `total_ms`; reduce motion uses one short shared fade instead.
+/// `total_ms` and then rest at `anim_done_ms` (so rows appended while the
+/// drawer stays open are never left behind a short clock target).
 fn restart_clock(
   clock : @UiNative.AnimValue,
   total_ms : Double,
@@ -48,7 +58,9 @@ fn restart_clock(
 ) -> Unit {
   let to = if reduce { reduced_fade_ms } else { total_ms }
   clock.set(0.0)
-  clock.timing(to, duration_ms=to, easing=Linear)
+  clock.timing(to, duration_ms=to, easing=Linear, on_complete=fn() {
+    clock.set(anim_done_ms)
+  })
 }
 
 ///|
@@ -68,13 +80,21 @@ fn start_transitions(m : CardModel, w : @core.World) -> Unit {
       easing=EaseOut,
     )
   }
-  if !m.world.mode.is_queue_open() && w.mode.is_queue_open() {
+  if w.mode.is_queue_open() {
     let rows = w.active_stack().notes.length().max(1)
-    restart_clock(
-      m.deck,
-      (rows - 1).to_double() * row_stagger_ms + row_rise_ms,
-      reduce,
-    )
+    let total = deck_duration_ms(rows)
+    if !m.world.mode.is_queue_open() || m.world.active != w.active {
+      restart_clock(m.deck, total, reduce)
+    } else if !reduce && m.deck.get() < total {
+      if m.deck.is_running() {
+        let rem = (total - m.deck.get()).max(1.0)
+        m.deck.timing(total, duration_ms=rem, easing=Linear, on_complete=fn() {
+          m.deck.set(anim_done_ms)
+        })
+      } else {
+        m.deck.set(anim_done_ms)
+      }
+    }
   }
 }
 

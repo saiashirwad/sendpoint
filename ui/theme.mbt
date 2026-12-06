@@ -216,13 +216,15 @@ fn wrap_excerpt_lines(
 
 ///|
 fn short_stack_name(name : String) -> String {
-  for part in name.split(" ") {
-    let t = part.trim().to_owned()
-    if !t.is_empty() {
-      return t
-    }
+  let t = name.trim().to_owned()
+  if t.is_empty() {
+    return name
   }
-  name
+  if t.length() <= 12 {
+    return t
+  }
+  let clipped = t[:].clamped_view(start=0, end=11).trim().to_owned()
+  "\{clipped}…"
 }
 
 ///|

@@ -26,9 +26,9 @@ pub fn drawer_notes_height(notes : Array[@core.Note]) -> Double {
     }
     let nf = n.frames.length()
     if nf == 1 {
-      h += 116.0
+      h += 128.0
     } else if nf > 1 {
-      h += 96.0
+      h += 108.0
     }
   }
   h.min(340.0)
@@ -95,15 +95,16 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let total = note.frames.length()
     if total > 0 {
       let tiles : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-      let shown = if total > 4 { 4 } else { total }
-      let tile_w = if total == 1 { 144.0 } else { 100.0 }
+      let tile_w = if total == 1 { 156.0 } else { 110.0 }
       let tile_h = if total == 1 { 88.0 } else { 62.0 }
-      for j in 0..<shown {
+      for j in 0..<total {
         let frame = note.frames[j]
         tiles.push(
           @UiNative.vstack(spacing=3.0, align=Start, [
             @UiNative.pressable(
               on_press=OpenAttachment(frame.path),
+              width=tile_w,
+              height=tile_h,
               testid="stack-note-frame-open-\{idx}-\{j}",
               [
                 @UiNative.custom_view(
@@ -124,6 +125,7 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
                 },
                 10.5,
                 ink_tertiary,
+                testid="stack-note-frame-label-\{idx}-\{j}",
               ),
               @UiNative.spacer(grow=true),
               @UiNative.pressable(
@@ -139,27 +141,27 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           ]),
         )
       }
-      if total > 4 {
-        tiles.push(
-          @UiNative.hstack(
-            width=36.0,
-            height=tile_h,
-            align=Center,
-            justify=Center,
-            class=control_pill_class,
-            [ink_text("+\{total - 4}", 12.0, ink_tertiary, weight=Medium)],
-          ),
+      let strip_node = if total == 1 {
+        @UiNative.hstack(spacing=8.0, align=Start, tiles)
+      } else {
+        @UiNative.scroll(
+          horizontal=true,
+          spacing=8.0,
+          align=Start,
+          height=82.0,
+          testid="stack-note-strip-\{idx}",
+          tiles,
         )
       }
       let frame_word = if total == 1 { "frame" } else { "frames" }
       text_col.push(
         @UiNative.vstack(
           spacing=4.0,
-          align=Start,
+          align=Stretch,
           padding=@UiNative.Insets::make(top=6.0),
           testid="stack-note-attachment-\{idx}",
           [
-            @UiNative.hstack(spacing=6.0, align=Start, tiles),
+            strip_node,
             ink_text(
               "\{total} \{frame_word}",
               11.0,
@@ -175,11 +177,17 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       @UiNative.hstack(
         spacing=12.0,
         align=Start,
-        padding=@UiNative.Insets::make(top=10.0, bottom=10.0),
+        padding=@UiNative.Insets::make(top=10.0, bottom=10.0, right=12.0),
         testid="stack-note-\{idx}",
         [
           mono_text("\{idx + 1}", 12.0, Secondary, weight=Medium),
-          @UiNative.vstack(spacing=3.0, grow=true, flex_shrink=1.0, text_col),
+          @UiNative.vstack(
+            spacing=3.0,
+            grow=true,
+            flex_shrink=1.0,
+            min_width=0.0,
+            text_col,
+          ),
           @UiNative.pressable(
             on_press=DeleteNote(idx),
             width=16.0,
@@ -193,11 +201,14 @@ fn queue_section(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ),
     ])
     // Rows fan up from the bottom: the bottom-most row moves first.
+    let stagger_idx = (active_notes.length() - 1 - idx).min(
+      max_row_stagger_steps,
+    )
     note_nodes.push(
       bind_rise(
         row,
         m.deck,
-        active_notes.length() - 1 - idx,
+        stagger_idx,
         step_ms=row_stagger_ms,
         dur_ms=row_rise_ms,
         rise_px=row_rise_px,
