@@ -21,6 +21,11 @@ fn cstr_bytes(s : String) -> Bytes {
 let active_hotkeys : Array[@AppKit.GlobalHotKey] = []
 
 ///|
+let active_event_queue : Ref[@Objc2Runtime.MainThreadEventQueue?] = {
+  val: None,
+}
+
+///|
 let always_editable_bundle_ids : Array[String] = [
   "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "org.alacritty",
   "net.kovidgoyal.kitty", "com.github.wez.wezterm", "dev.warp.Warp-Stable", "com.microsoft.VSCode",
@@ -37,44 +42,25 @@ fn init {
 }
 
 ///|
-#borrow(text)
-extern "C" fn cc_sp_evt_push(
-  kind : Int32,
-  arg1 : Int32,
-  arg2 : Int32,
-  text : Bytes,
-) -> Unit = "sp_evt_push"
+fn frontmost_pid() -> Int32 {
+  match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
+    Some(app) => app.process_identifier()
+    None => 0
+  }
+}
+
+///|
+extern "C" fn cc_sp_set_event_queue(raw_q : @Objc2Runtime.Ptr) -> Unit = "mbt_sp_set_event_queue"
+
+///|
+extern "C" fn cc_exit(code : Int32) -> Unit = "exit"
+
+///|
+#borrow(buf)
+extern "C" fn cc_write(fd : Int32, buf : Bytes, len : UInt64) -> Int64 = "write"
 
 ///|
 extern "C" fn cc_sp_asr_check() -> Int32 = "mbt_sp_asr_check"
-
-///|
-extern "C" fn cc_sp_pop_event() -> Int32 = "mbt_sp_pop_event"
-
-///|
-extern "C" fn cc_sp_event_arg1() -> Int32 = "mbt_sp_event_arg1"
-
-///|
-extern "C" fn cc_sp_event_arg2() -> Int32 = "mbt_sp_event_arg2"
-
-///|
-extern "C" fn cc_sp_event_text() -> Bytes = "mbt_sp_event_text"
-
-///|
-extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
-
-///|
-#borrow(out)
-extern "C" fn cc_sp_selection_line_rects(
-  out : FixedArray[Double],
-  max : Int32,
-) -> Int32 = "mbt_sp_selection_line_rects"
-
-///|
-extern "C" fn cc_sp_held_modifiers() -> Int32 = "mbt_sp_held_modifiers"
-
-///|
-extern "C" fn cc_sp_post_command_key(keycode : Int32) -> Unit = "mbt_sp_post_command_key"
 
 ///|
 #borrow(repo)
@@ -110,52 +96,50 @@ extern "C" fn cc_sp_annotate_key(down : Int32) -> Unit = "mbt_sp_annotate_key"
 extern "C" fn cc_sp_annotate_end() -> Unit = "mbt_sp_annotate_end"
 
 ///|
-extern "C" fn cc_sp_exit(code : Int32) -> Unit = "mbt_sp_exit"
-
-///|
-#borrow(msg)
-extern "C" fn cc_sp_eprintln(msg : Bytes) -> Unit = "mbt_sp_eprintln"
-
-///|
 pub fn sp_bridge_check() -> Bool {
   cc_sp_asr_check() != 0
 }
 
 ///|
-pub fn sp_drain_events() -> Array[NativeEvent] {
-  let events : Array[NativeEvent] = []
-  while true {
-    let kind = cc_sp_pop_event()
-    guard kind != 0 else { break }
-    let arg1 = cc_sp_event_arg1()
-    let arg2 = cc_sp_event_arg2()
-    match kind {
-      1 => events.push(Hotkey(action=arg1, down=arg2 != 0))
-      2 => {
-        let msg = @utf8.decode_lossy(cc_sp_event_text()[:])
-        events.push(KeyProblem(msg))
-      }
-      3 => {
-        let msg = @utf8.decode_lossy(cc_sp_event_text()[:])
-        events.push(VoiceState(state=arg1, pct=arg2, msg~))
-      }
-      4 => {
-        let text = @utf8.decode_lossy(cc_sp_event_text()[:])
-        events.push(SpeechFinal(take=arg1, text~))
-      }
-      5 => {
-        let path = @utf8.decode_lossy(cc_sp_event_text()[:])
-        events.push(AnnotateDone(path))
-      }
-      6 => events.push(AnnotateCancel)
-      7 => {
-        let msg = @utf8.decode_lossy(cc_sp_event_text()[:])
-        events.push(AnnotateError(msg))
-      }
-      _ => ()
-    }
+fn decode_native_event(
+  kind : Int32,
+  arg1 : Int32,
+  arg2 : Int32,
+  text : String,
+) -> NativeEvent? {
+  match kind {
+    1 => Some(Hotkey(action=arg1, down=arg2 != 0))
+    2 => Some(KeyProblem(text))
+    3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
+    4 => Some(SpeechFinal(take=arg1, text~))
+    5 => Some(AnnotateDone(text))
+    6 => Some(AnnotateCancel)
+    7 => Some(AnnotateError(text))
+    _ => None
   }
-  events
+}
+
+///|
+/// Register the main-thread handler receiving native bridge events via
+/// `Objc2Runtime::MainThreadEventQueue`.
+pub fn sp_on_native_event(handler : (NativeEvent) -> Unit) -> Unit {
+  match active_event_queue.val {
+    Some(prev) => prev.close()
+    None => ()
+  }
+  let q = @Objc2Runtime.MainThreadEventQueue::new(fn(kind, arg1, arg2, text) {
+    match decode_native_event(kind, arg1, arg2, text) {
+      Some(ev) => handler(ev)
+      None => ()
+    }
+  })
+  cc_sp_set_event_queue(q.raw_handle())
+  active_event_queue.val = Some(q)
+}
+
+///|
+pub fn sp_drain_events() -> Array[NativeEvent] {
+  []
 }
 
 ///|
@@ -169,7 +153,7 @@ pub fn sp_ax_is_editable_focused() -> Bool {
     return true
   }
   match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
-    Some(front) =>
+    Some(front) => {
       match front.bundle_identifier() {
         Some(bid) =>
           for prefix in always_editable_bundle_ids {
@@ -179,19 +163,21 @@ pub fn sp_ax_is_editable_focused() -> Bool {
           }
         None => ()
       }
-    None => ()
+      @ApplicationServices.ax_focused_element_is_editable(
+        pid=front.process_identifier(),
+        timeout_sec=0.1,
+      )
+    }
+    None => @ApplicationServices.ax_focused_element_is_editable(timeout_sec=0.1)
   }
-  @ApplicationServices.ax_focused_element_is_editable(timeout_sec=0.1)
 }
 
 ///|
 pub fn sp_selection_read() -> String? {
-  let b = cc_sp_selection_read_tagged()
-  if b.length() > 0 && b[0] == b'1' {
-    Some(@utf8.decode_lossy(b[1:]))
-  } else {
-    None
-  }
+  @ApplicationServices.ax_focused_selection_or_empty(
+    pid=frontmost_pid(),
+    timeout_sec=0.1,
+  )
 }
 
 ///|
@@ -202,28 +188,48 @@ pub fn sp_selection_read() -> String? {
 pub fn sp_selection_line_rects(
   max~ : Int32 = 400,
 ) -> Array[(Double, Double, Double, Double)] {
-  let buf = FixedArray::make(max * 4, 0.0)
-  let n = cc_sp_selection_line_rects(buf, max).max(0).min(max)
-  let out : Array[(Double, Double, Double, Double)] = []
-  for i in 0..<n {
-    out.push((buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3]))
-  }
-  out
+  let rects = @ApplicationServices.ax_focused_selection_line_rects(
+    pid=frontmost_pid(),
+    max_rects=max,
+    timeout_sec=0.1,
+  )
+  rects.map(fn(r) { (r.origin.x, r.origin.y, r.size.width, r.size.height) })
 }
 
 ///|
 pub fn sp_held_modifiers() -> Bool {
-  cc_sp_held_modifiers() != 0
+  let flags = @CoreGraphics.cg_held_modifiers()
+  flags.contains(@CoreGraphics.CGEventFlags::mask_control()) ||
+  flags.contains(@CoreGraphics.CGEventFlags::mask_alternate()) ||
+  flags.contains(@CoreGraphics.CGEventFlags::mask_shift())
 }
 
 ///|
 pub fn sp_post_command_key(keycode : Int32) -> Unit {
-  cc_sp_post_command_key(keycode)
+  ignore(
+    @CoreGraphics.cg_post_key_combo(
+      keycode.to_uint16(),
+      @CoreGraphics.CGEventFlags::mask_command(),
+    ),
+  )
 }
 
 ///|
 pub fn sp_keys_install() -> Unit {
   ()
+}
+
+///|
+fn push_native_event(
+  kind : Int32,
+  arg1 : Int32,
+  arg2 : Int32,
+  text : String,
+) -> Unit {
+  match active_event_queue.val {
+    Some(q) => ignore(q.push(kind, arg1~, arg2~, text~))
+    None => ()
+  }
 }
 
 ///|
@@ -242,18 +248,18 @@ pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
             @AppKit.GlobalHotKey::register(
               sc.code.reinterpret_as_uint(),
               sc.mods.bits().reinterpret_as_uint(),
-              fn() { cc_sp_evt_push(1, action_idx, 1, b"\x00") },
-              on_release=fn() { cc_sp_evt_push(1, action_idx, 0, b"\x00") },
+              fn() { push_native_event(1, action_idx, 1, "") },
+              on_release=fn() { push_native_event(1, action_idx, 0, "") },
             ) {
             Some(hk) => active_hotkeys.push(hk)
             None => {
               let nm = actions[i].name()
               let label = if nm.length() > 0 { nm } else { "shortcut" }
-              cc_sp_evt_push(
+              push_native_event(
                 2,
                 0,
                 0,
-                cstr_bytes("\{label} shortcut is taken by another app"),
+                "\{label} shortcut is taken by another app",
               )
             }
           }
@@ -316,10 +322,11 @@ pub fn sp_annotate_end() -> Unit {
 
 ///|
 pub fn sp_exit(code : Int32) -> Unit {
-  cc_sp_exit(code)
+  cc_exit(code)
 }
 
 ///|
 pub fn sp_eprintln(msg : String) -> Unit {
-  cc_sp_eprintln(cstr_bytes(msg))
+  let bytes = @utf8.encode("\{msg}\n")
+  ignore(cc_write(2, bytes, bytes.length().to_uint64()))
 }

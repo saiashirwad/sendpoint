@@ -31,43 +31,34 @@ fn main {
   })
   live.set_status_menu(status_menu)
 
-  let subs : Array[@Objc2Runtime.Subscription] = []
-  subs.push(
-    @Foundation.NSNotificationCenter::default_center().on_notification(
-      "SendpointBridgeEventsReady",
-      fn(_note) {
-        for ev in @sys.sp_drain_events() {
-          match ev {
-            Hotkey(action~, down~) =>
-              ctrl.on_key(action, down, fn() { @sys.sp_selection_read() }, fn() {
-                @host.copy_selection_fallback(
-                  0.3,
-                  fn(q) { ctrl.send(@core.Quoted(q)) },
-                  timers,
-                )
-              })
-            KeyProblem(_) => ()
-            VoiceState(state~, pct~, msg~) => {
-              let v : @core.Voice = match state {
-                0 => Preparing
-                1 => Downloading(pct)
-                2 => Ready
-                _ => Unavailable(msg)
-              }
-              let label = if v == Ready { "ready" } else { v.label() }
-              @sys.sp_eprintln("voice: \{label}")
-              ctrl.send(@core.VoiceChanged(v))
-            }
-            SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))
-            AnnotateDone(path) =>
-              ctrl.send(@core.AnnotateFinish(image_path=path))
-            AnnotateCancel => ctrl.send(@core.Cancel)
-            AnnotateError(msg) => ctrl.send(@core.AnnotateError(msg))
-          }
+  @sys.sp_on_native_event(fn(ev) {
+    match ev {
+      Hotkey(action~, down~) =>
+        ctrl.on_key(action, down, fn() { @sys.sp_selection_read() }, fn() {
+          @host.copy_selection_fallback(
+            0.3,
+            fn(q) { ctrl.send(@core.Quoted(q)) },
+            timers,
+          )
+        })
+      KeyProblem(_) => ()
+      VoiceState(state~, pct~, msg~) => {
+        let v : @core.Voice = match state {
+          0 => Preparing
+          1 => Downloading(pct)
+          2 => Ready
+          _ => Unavailable(msg)
         }
-      },
-    ),
-  )
+        let label = if v == Ready { "ready" } else { v.label() }
+        @sys.sp_eprintln("voice: \{label}")
+        ctrl.send(@core.VoiceChanged(v))
+      }
+      SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))
+      AnnotateDone(path) => ctrl.send(@core.AnnotateFinish(image_path=path))
+      AnnotateCancel => ctrl.send(@core.Cancel)
+      AnnotateError(msg) => ctrl.send(@core.AnnotateError(msg))
+    }
+  })
 
   @sys.sp_keys_install()
   let is_first_run = ctrl.load_config_once(
@@ -91,5 +82,4 @@ fn main {
     ctrl.render()
   }
   app.run()
-  ignore(subs)
 }

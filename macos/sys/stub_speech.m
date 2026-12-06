@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,22 @@
 
 static void *s_onnx_handle = NULL;
 static void *s_sherpa_handle = NULL;
+static _Atomic(void *) s_sp_mtq = NULL;
+
+void mbt_sp_set_event_queue(void *raw_q) {
+  void *retained = raw_q != NULL ? objc2_mtq_retain(raw_q) : NULL;
+  void *prev = atomic_exchange_explicit(&s_sp_mtq, retained, memory_order_acq_rel);
+  if (prev != NULL) {
+    objc2_mtq_release(prev);
+  }
+}
+
+void sp_evt_push(int32_t kind, int32_t arg1, int32_t arg2, const char *text) {
+  void *q = atomic_load_explicit(&s_sp_mtq, memory_order_acquire);
+  if (q != NULL) {
+    (void)objc2_mtq_push(q, kind, arg1, arg2, text);
+  }
+}
 
 static const SherpaOnnxOfflineRecognizer *(*fn_create_recognizer)(
     const SherpaOnnxOfflineRecognizerConfig *) = NULL;
