@@ -233,25 +233,43 @@ fn draw_click_marker(
 }
 
 ///|
-/// Fast 64x36 Rec. 709 luma thumbnail for scene-change detection.
-fn compute_luma_thumb(img : @CoreGraphics.CGImage) -> FixedArray[Double]? {
-  match
-    img.to_rgba_bytes_sized(thumb_w, thumb_h, premultiplied=true, srgb=false) {
-    None => None
-    Some(rgba) => {
-      if rgba.length() < thumb_pixels * 4 {
-        return None
-      }
-      let out = FixedArray::make(thumb_pixels, 0.0)
-      for i in 0..<thumb_pixels {
-        let base = i * 4
-        let r = rgba[base].to_int().to_double()
-        let g = rgba[base + 1].to_int().to_double()
-        let b = rgba[base + 2].to_int().to_double()
-        out[i] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
-      }
-      Some(out)
+/// Zero-allocation 64x36 Rec. 709 luma thumbnail sampled directly from a
+/// locked 32-bpp `'BGRA'` or `'RGBA'` `IOSurface` (no `CGImage`, no
+/// `CGBitmapContext`, no full-frame downscale).
+fn compute_luma_thumb_iosurface(
+  surf : @IOSurface.IOSurface,
+) -> FixedArray[Double]? {
+  let is_rgba = surf.pixel_format() == @IOSurface.IO_SURFACE_PIXEL_FORMAT_RGBA
+  let sampled : FixedArray[Double]?? = surf.with_locked_bytes(read_only=true, fn(
+    ptr,
+    w,
+    h,
+    bpr,
+  ) {
+    if @Objc2Runtime.ptr_is_null(ptr) || w <= 0 || h <= 0 || bpr < w * 4 {
+      return None
     }
+    let out = FixedArray::make(thumb_pixels, 0.0)
+    let bpr64 = bpr.to_int64()
+    for y in 0..<thumb_h {
+      let sy = (y * h + h / 2) / thumb_h
+      let row_off = sy.to_int64() * bpr64
+      let dst_row = y * thumb_w
+      for x in 0..<thumb_w {
+        let sx = (x * w + w / 2) / thumb_w
+        let px = ptr.read_u32(offset=row_off + (sx * 4).to_int64())
+        let c0 = (px & 0xFFU).reinterpret_as_int().to_double()
+        let c1 = ((px >> 8) & 0xFFU).reinterpret_as_int().to_double()
+        let c2 = ((px >> 16) & 0xFFU).reinterpret_as_int().to_double()
+        let (r, g, b) = if is_rgba { (c0, c1, c2) } else { (c2, c1, c0) }
+        out[dst_row + x] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+      }
+    }
+    Some(out)
+  })
+  match sampled {
+    Some(inner) => inner
+    None => None
   }
 }
 

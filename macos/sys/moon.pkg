@@ -9,6 +9,7 @@ import {
   "opraying/objc2/CoreText",
   "opraying/objc2/Dispatch",
   "opraying/objc2/Foundation",
+  "opraying/objc2/IOSurface",
   "opraying/objc2/ImageIO",
   "opraying/objc2/Objc2Runtime",
   "opraying/objc2/QuartzCore",

@@ -29,14 +29,13 @@ test "card_app unified panel headless tests" {
       measure_leaf=fn(_node, _aw, _ah) { (150.0, 50.0) },
     ),
   )
-  let thumb_node = host.alloc_custom_node("attachment-thumb")
   host.define_view(
     "attachment-thumb",
     @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { thumb_node },
+      create=fn() { host.alloc_custom_node("attachment-thumb") },
       set_prop=fn(_node, _prop) { () },
       measure_leaf=fn(_node, aw, ah) {
-        (aw.unwrap_or(100.0), ah.unwrap_or(62.0))
+        (aw.unwrap_or(110.0), ah.unwrap_or(62.0))
       },
     ),
   )
@@ -133,6 +132,46 @@ test "card_app unified panel headless tests" {
   assert_true(host.node_by_testid("stack-note-delete-0") is Some(_))
   assert_true(host.node_by_testid("stack-note-thumb-0-0") is Some(_))
   assert_true(host.node_by_testid("stack-note-frame-delete-0-0") is Some(_))
+
+  // 3b. Multi-stack pills keep distinct labels ("Queue", "Queue 2", ...)
+  //     and multi-frame notes render all frames in a horizontal scroll strip.
+  let world_multi = world_drawer
+    .with_stack(sid(0), fn(s) {
+      {
+        ..s,
+        notes: [
+          @core.Note::new(quote="q1", body="b1", frames=[
+            @core.Frame::new(path="/tmp/f1.png", elapsed="0:00"),
+            @core.Frame::new(path="/tmp/f2.png", elapsed="0:01"),
+            @core.Frame::new(path="/tmp/f3.png", elapsed="0:02"),
+            @core.Frame::new(path="/tmp/f4.png", elapsed="0:03"),
+            @core.Frame::new(path="/tmp/f5.png", elapsed="0:04"),
+            @core.Frame::new(path="/tmp/f6.png", elapsed="0:05"),
+          ]),
+        ],
+      }
+    })
+    .with_stack(sid(1), fn(s) { { ..s, notes: [@core.Note::new(body="s2")], } })
+  root.send(@ui.CardMsg::SyncWorld(world_multi))
+  root.flush()
+  assert_true(host.node_by_testid("stack-note-strip-0") is Some(_))
+  assert_true(host.node_by_testid("stack-note-thumb-0-5") is Some(_))
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-1").unwrap()),
+    "Queue",
+  )
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-2").unwrap()),
+    "Queue 2",
+  )
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-3").unwrap()),
+    "Queue 3",
+  )
+  assert_eq(
+    host.text_of(host.node_by_testid("stack-pill-name-4").unwrap()),
+    "Queue 4",
+  )
 
   // 4. Recording, Transcribing, actionable VoicePreview, PasteToast, and Settings
   let mut world_rec : @core.World = {
@@ -408,4 +447,62 @@ test "capsule label names the quote" {
   assert_eq(@ui.capsule_label("  pub fn paste(self)  "), "\u{201C} 3 words")
   assert_eq(@ui.capsule_label("a b\nc"), "\u{201C} 2 lines")
   assert_eq(@ui.capsule_label("one\n\ntwo\nthree\n"), "\u{201C} 3 lines")
+}
+
+///|
+test "rapidly adding notes while queue drawer is open keeps all rows opaque" {
+  let app = @ui.card_app(emit=fn(_) { () })
+  let host = @UiNativeTesting.MockNativeHost::new()
+  let editor_node = host.alloc_custom_node("note-editor")
+  host.define_view(
+    "note-editor",
+    @UiNativeReconciler.CustomViewSpec::make(
+      create=fn() { editor_node },
+      set_prop=fn(_n, _p) { () },
+      measure_leaf=fn(_n, _aw, _ah) { (150.0, 50.0) },
+    ),
+  )
+  let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
+  let draft = @core.Draft::new(quote="", body="")
+  let mut w = @core.World::default().with_stack(sid(0), fn(s) {
+    { ..s, notes: [@core.Note::new(body="n1"), @core.Note::new(body="n2")], }
+  })
+  // Start closed, then open with 2 notes and settle the fan-up clock.
+  root.send(
+    @ui.CardMsg::SyncWorld({
+      ..w,
+      mode: Drafting(draft, queue_open=false, view=Capture),
+    }),
+  )
+  root.flush()
+  w = { ..w, mode: Drafting(draft, queue_open=true, view=Capture), }
+  root.send(@ui.CardMsg::SyncWorld(w))
+  root.flush()
+  for _ in 0..<40 {
+    ignore(root.advance_frame_ms(16.0))
+  }
+  root.flush()
+
+  // Rapidly append 7 more notes (9 total) while the drawer remains open.
+  for k in 3..<=9 {
+    w = w.with_stack(sid(0), fn(s) {
+      s.push_note(@core.Note::new(body="n\{k}"))
+    })
+    root.send(@ui.CardMsg::SyncWorld(w))
+    root.flush()
+  }
+  for _ in 0..<60 {
+    if !root.has_active_animations() {
+      break
+    }
+    ignore(root.advance_frame_ms(16.0))
+  }
+  root.flush()
+
+  // Every row (including top rows 0..2) must remain mounted and visible.
+  for i in 0..<9 {
+    assert_true(host.node_by_testid("stack-note-\{i}") is Some(_))
+  }
+  assert_true(!root.has_active_animations())
+  root.dispose()
 }

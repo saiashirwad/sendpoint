@@ -12,6 +12,7 @@ import {
   "opraying/objc2/QuartzCore",
   "opraying/objc2/CoreGraphics",
   "opraying/objc2/AppKit",
+  "opraying/objc2/QuickLookUI",
 }
 
 supported_targets = "native"

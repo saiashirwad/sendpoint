@@ -510,6 +510,16 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
               elapsed="0:04",
               label="marked",
             ),
+            @core.Frame::new(
+              path="\{shot_dir}/card-drafting.png",
+              elapsed="0:06",
+              label="clicked",
+            ),
+            @core.Frame::new(
+              path="\{shot_dir}/card-drafting.png",
+              elapsed="0:09",
+              label="marked",
+            ),
           ],
           contact_sheet="\{shot_dir}/card-drafting.png",
         ),
@@ -536,9 +546,19 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     if cs.node_by_testid("stack-drawer") is None ||
       cs.node_by_testid("drawer-paste-btn") is None ||
       cs.node_by_testid("note-editor") is None ||
+      cs.node_by_testid("stack-note-strip-2") is None ||
+      cs.node_by_testid("stack-note-thumb-2-4") is None ||
       cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
       @sys.sp_eprintln("UI smoke failed: unified queue drawer nodes missing")
       @sys.sp_exit(1)
+    }
+    if cs.frame_by_testid("stack-note-thumb-2-0") is Some(tfr) {
+      if tfr.h > 64.0 || tfr.w > 112.0 {
+        @sys.sp_eprintln(
+          "UI smoke failed: thumb frame overflowed (\{tfr.w}x\{tfr.h})",
+        )
+        @sys.sp_exit(1)
+      }
     }
     if !cs.capture_window_png("\{shot_dir}/card-drawer.png") {
       @sys.sp_eprintln("UI smoke failed: capture card-drawer.png")

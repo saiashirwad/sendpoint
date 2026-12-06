@@ -55,16 +55,8 @@ fn hex_cg_color(hex : String) -> @CoreGraphics.CGColor {
 }
 
 ///|
-fn cf_nsobject(value : @Objc2Runtime.CFType) -> @Foundation.NSObject? {
-  @Objc2Runtime.bridge_from_cf(value)
-}
-
-///|
 fn without_actions(f : () -> Unit) -> Unit {
-  @QuartzCore.CATransaction::begin()
-  @QuartzCore.CATransaction::set_disable_actions(true)
-  f()
-  @QuartzCore.CATransaction::commit()
+  @QuartzCore.CATransaction::without_actions(f)
 }
 
 ///|
@@ -86,21 +78,6 @@ fn ns_nums(xs : Array[Double]) -> @Foundation.NSArrayOf[@Foundation.NSNumber] {
 }
 
 ///|
-/// CGColors (as an NSArray) for a list of `#RRGGBB` with one alpha.
-fn cg_colors(hexes : Array[String], alpha : Double) -> @Foundation.NSArray {
-  let objs : Array[@Foundation.NSObject] = []
-  for hex in hexes {
-    let (r, g, b) = hex_rgb(hex)
-    let c = @AppKit.NSColor::color_with_srgb_red(r, green=g, blue=b, alpha~).cg_color()
-    if cf_nsobject(c.as_cftype()) is Some(o) {
-      objs.push(o)
-    }
-  }
-  @Foundation.NSArray::from_objects(objs[:])
-}
-
-///|
-/// Loop a gradient's `locations` so its colours travel along it forever.
 fn add_flow(
   g : @QuartzCore.CAGradientLayer,
   from : Array[Double],
@@ -137,8 +114,12 @@ fn aurora_gradient(
   vertical~ : Bool,
   flowing~ : Bool,
 ) -> @QuartzCore.CAGradientLayer {
-  let g = @QuartzCore.CAGradientLayer::new()
-  g.set_colors(Some(cg_colors(aurora_hexes, 1.0)))
+  let g = @QuartzCore.CAGradientLayer::layer()
+  let stops = aurora_hexes.map(fn(hex) {
+    let (r, g, b) = hex_rgb(hex)
+    (r, g, b, 1.0)
+  })
+  g.set_colors_rgba(stops[:])
   if vertical {
     g.set_start_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
     g.set_end_point(@CoreFoundation.CGPoint::new(0.5, 1.0))

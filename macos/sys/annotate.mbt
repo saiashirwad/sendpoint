@@ -1,7 +1,9 @@
 ///|
-/// Live click-through screen annotation, keyframe capture, and contact-sheet
-/// export implemented in pure MoonBit on top of `opraying/objc2`
-/// (`ScreenCaptureKit`, `AppKit`, `CoreGraphics`, `QuartzCore`, `ImageIO`).
+/// Live click-through screen annotation, zero-copy `IOSurface` streaming,
+/// VSync-locked `CADisplayLink` display scheduling, keyframe capture, and
+/// contact-sheet export implemented in pure MoonBit on top of `opraying/objc2`
+/// (`ScreenCaptureKit`, `IOSurface`, `AppKit`, `CoreGraphics`, `QuartzCore`,
+/// `ImageIO`).
 
 ///|
 priv struct AnnotateSession {
@@ -9,9 +11,11 @@ priv struct AnnotateSession {
   display_id : UInt32
   screen_frame : @CoreFoundation.CGRect
   scale : Double
+  screen_max_fps : Double
   start_time : Double
   mut last_keyframe_time : Double
   mut overlay_panel : @AppKit.NSPanel?
+  mut frozen_layer : @QuartzCore.CALayer?
   mut canvas_view : @AppKit.NSView?
   mut hud_panel : @AppKit.NSPanel?
   mut hud_view : @AppKit.NSView?
@@ -19,10 +23,16 @@ priv struct AnnotateSession {
   mut hud_glow_mask : @QuartzCore.CAShapeLayer?
   mut hud_voice : Double
   monitors : Array[@Objc2Runtime.Subscription]
-  mut tick_timer : @Foundation.NSTimer?
-  mut scene_timer : @Foundation.NSTimer?
+  mut stream : @ScreenCaptureKit.SCDisplayStream?
+  mut last_seen_serial : UInt64
+  mut display_link : @QuartzCore.CADisplayLink?
+  mut fallback_timer : @Foundation.NSTimer?
+  mut last_tick_s : Double
+  mut last_scene_check_s : Double
+  mut last_hud_second : Int32
+  mut high_refresh : Bool
   // Canvas state
-  mut frozen : @Objc2Runtime.CFRetained[@CoreGraphics.CGImage]?
+  mut frozen_surface : @Objc2Runtime.CFRetained[@IOSurface.IOSurface]?
   strokes : Array[Stroke]
   mut active_stroke : Stroke?
   mut drawing : Bool
@@ -72,7 +82,7 @@ fn ensure_attachments_root() -> String? {
   if home.is_empty() {
     return None
   }
-  let out = "\{home}/Library/Caches/Sendpoint/attachments"
+  let out = "\{home}/Library/Application Support/Sendpoint/attachments"
   let fm = @Foundation.NSFileManager::default()
   try {
     fm.create_directory_at_path_with_intermediate_directories(out, true)
@@ -109,17 +119,24 @@ fn format_timestamp_now() -> String {
 
 ///|
 fn AnnotateSession::teardown(self : AnnotateSession) -> Unit {
-  match self.tick_timer {
-    Some(t) => {
-      t.invalidate()
-      self.tick_timer = None
+  match self.display_link {
+    Some(link) => {
+      link.invalidate()
+      self.display_link = None
     }
     None => ()
   }
-  match self.scene_timer {
+  match self.fallback_timer {
     Some(t) => {
       t.invalidate()
-      self.scene_timer = None
+      self.fallback_timer = None
+    }
+    None => ()
+  }
+  match self.stream {
+    Some(st) => {
+      st.stop()
+      self.stream = None
     }
     None => ()
   }
@@ -127,6 +144,16 @@ fn AnnotateSession::teardown(self : AnnotateSession) -> Unit {
     sub.cancel()
   }
   self.monitors.clear()
+  match self.frozen_layer {
+    Some(layer) => {
+      @QuartzCore.CATransaction::without_actions(fn() {
+        layer.set_contents_iosurface(None)
+        layer.set_hidden(true)
+      })
+      self.frozen_layer = None
+    }
+    None => ()
+  }
   match self.hud_glow {
     Some(gl) => {
       gl.as_calayer().remove_all_animations()
@@ -157,10 +184,10 @@ fn AnnotateSession::teardown(self : AnnotateSession) -> Unit {
   }
   self.canvas_view = None
   self.hud_view = None
-  match self.frozen {
-    Some(img) => {
-      img.release()
-      self.frozen = None
+  match self.frozen_surface {
+    Some(surf) => {
+      surf.release()
+      self.frozen_surface = None
     }
     None => ()
   }
@@ -193,11 +220,32 @@ fn AnnotateSession::invalidate_hud(self : AnnotateSession) -> Unit {
 }
 
 ///|
-fn AnnotateSession::set_frozen_image(
+fn AnnotateSession::set_frozen_surface(
   self : AnnotateSession,
-  img : @Objc2Runtime.CFRetained[@CoreGraphics.CGImage]?,
+  surf : @Objc2Runtime.CFRetained[@IOSurface.IOSurface]?,
 ) -> Unit {
-  self.frozen = img
+  let prev = self.frozen_surface
+  match self.frozen_layer {
+    Some(layer) =>
+      @QuartzCore.CATransaction::without_actions(fn() {
+        match surf {
+          Some(s) => {
+            s.with_raw(fn(raw) { layer.set_contents_iosurface(Some(raw)) })
+            layer.set_hidden(false)
+          }
+          None => {
+            layer.set_contents_iosurface(None)
+            layer.set_hidden(true)
+          }
+        }
+      })
+    None => ()
+  }
+  self.frozen_surface = surf
+  match prev {
+    Some(old) => old.release()
+    None => ()
+  }
   self.invalidate_canvas()
 }
 
@@ -257,7 +305,7 @@ fn AnnotateSession::finish_active_stroke(self : AnnotateSession) -> Unit {
 
 ///|
 fn AnnotateSession::sync_interactive_state(self : AnnotateSession) -> Unit {
-  let interactive = self.option_held || self.frozen is Some(_)
+  let interactive = self.option_held || self.frozen_surface is Some(_)
   match self.overlay_panel {
     Some(panel) => {
       let win = panel.as_nswindow()
@@ -275,7 +323,7 @@ fn AnnotateSession::sync_interactive_state(self : AnnotateSession) -> Unit {
     None => ()
   }
   self.hud_draw_active = interactive
-  self.hud_freeze_on = self.frozen is Some(_)
+  self.hud_freeze_on = self.frozen_surface is Some(_)
   self.hud_has_strokes = self.strokes.length() > 0
   self.invalidate_hud()
   self.invalidate_canvas()
@@ -296,46 +344,89 @@ fn AnnotateSession::on_stroke_end(self : AnnotateSession) -> Unit {
 }
 
 ///|
-fn AnnotateSession::grab_display_frame(
+/// Grab the latest display frame as a zero-copy `CFRetained[IOSurface]`.
+/// Uses the persistent zero-GIL `SCDisplayStream` atomic slot for instant
+/// 0ms grabs; falls back to single-frame `sc_capture_display_iosurface` only
+/// before the stream delivers its very first frame or if the stream stopped.
+fn AnnotateSession::grab_display_surface(
   self : AnnotateSession,
-  completion : (@Objc2Runtime.CFRetained[@CoreGraphics.CGImage]?) -> Unit,
+  completion : (@Objc2Runtime.CFRetained[@IOSurface.IOSurface]?) -> Unit,
 ) -> Unit {
+  match self.stream {
+    Some(st) =>
+      match st.take_latest() {
+        Some((ser, surf)) => {
+          if ser > self.last_seen_serial {
+            self.last_seen_serial = ser
+          }
+          completion(Some(surf))
+          return
+        }
+        None => ()
+      }
+    None => ()
+  }
   let seq = self.seq
   let px_w = (self.screen_frame.size.width * self.scale).round().to_int()
   let px_h = (self.screen_frame.size.height * self.scale).round().to_int()
-  @ScreenCaptureKit.sc_capture_display_image(
+  @ScreenCaptureKit.sc_capture_display_iosurface(
     display_id=self.display_id,
     width=px_w,
     height=px_h,
     exclude_current_process=true,
     shows_cursor=true,
-    fn(img_opt, err_opt) {
+    fn(surf_opt, err_opt) {
       if err_opt is Some(_) || seq != annotate_session_seq.val {
+        match surf_opt {
+          Some(s) => s.release()
+          None => ()
+        }
         completion(None)
       } else {
-        completion(img_opt)
+        completion(surf_opt)
       }
     },
   )
 }
 
 ///|
-fn AnnotateSession::composite_frame(
+fn AnnotateSession::has_visible_ink(
+  self : AnnotateSession,
+  has_click : Bool,
+) -> Bool {
+  if has_click {
+    return true
+  }
+  let is_frozen = self.frozen_surface is Some(_)
+  if is_frozen {
+    return self.strokes.length() > 0
+  }
+  let now = @CoreFoundation.cf_absolute_time_get_current()
+  for stroke in self.strokes {
+    if stroke_alpha(now - stroke.ended_at) > 0.01 {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn AnnotateSession::composite_frame_opt(
   self : AnnotateSession,
   raw : @Objc2Runtime.CFRetained[@CoreGraphics.CGImage],
   has_click : Bool,
   click_pt : @CoreFoundation.CGPoint,
-) -> @Objc2Runtime.CFRetained[@CoreGraphics.CGImage] {
+) -> @Objc2Runtime.CFRetained[@CoreGraphics.CGImage]? {
   let px_w = (self.screen_frame.size.width * self.scale).round().to_int()
   let px_h = (self.screen_frame.size.height * self.scale).round().to_int()
   if px_w <= 0 || px_h <= 0 {
-    return raw
+    return None
   }
   let ctx = match @CoreGraphics.cg_bitmap_context_rgba8(px_w, px_h) {
     Some(c) => c
-    None => return raw
+    None => return None
   }
-  let out = ctx.with_raw(fn(c) {
+  ctx.with_raw(fn(c) {
     @CoreGraphics.cg_context_scale_ctm(Some(c), self.scale, self.scale)
     @CoreGraphics.cg_context_set_interpolation_quality(
       Some(c),
@@ -354,7 +445,7 @@ fn AnnotateSession::composite_frame(
       draw_click_marker(c, click_pt, 0.35, 0.90)
     }
     let now = @CoreFoundation.cf_absolute_time_get_current()
-    let is_frozen = self.frozen is Some(_)
+    let is_frozen = self.frozen_surface is Some(_)
     for stroke in self.strokes {
       let alpha = if is_frozen {
         1.0
@@ -367,9 +458,34 @@ fn AnnotateSession::composite_frame(
     }
     @CoreGraphics.cg_bitmap_to_image(c)
   })
-  match out {
+}
+
+///|
+/// Lazily materialize a `CGImage` from `surf` only when recording a keyframe.
+/// Short-circuits without allocating a full-screen `CGBitmapContext` when no
+/// click marker or visible strokes need to be composited on top.
+fn AnnotateSession::composite_surface(
+  self : AnnotateSession,
+  surf : @Objc2Runtime.CFRetained[@IOSurface.IOSurface],
+  has_click : Bool,
+  click_pt : @CoreFoundation.CGPoint,
+) -> @Objc2Runtime.CFRetained[@CoreGraphics.CGImage]? {
+  let raw_img = match
+    surf.with_raw(fn(raw) {
+      @CoreGraphics.CGImage::from_iosurface(raw, premultiplied=true, srgb=true)
+    }) {
     Some(img) => img
-    None => raw
+    None => return None
+  }
+  if !self.has_visible_ink(has_click) {
+    return Some(raw_img)
+  }
+  match self.composite_frame_opt(raw_img, has_click, click_pt) {
+    Some(comp) => {
+      raw_img.release()
+      Some(comp)
+    }
+    None => Some(raw_img)
   }
 }
 
@@ -381,6 +497,7 @@ fn AnnotateSession::record_keyframe(
   now : Double,
 ) -> Unit {
   if self.frames.length() >= max_keyframes {
+    comp.release()
     return
   }
   self.frames.push({ image: comp, elapsed_sec: now - self.start_time, label, })
@@ -424,11 +541,13 @@ fn AnnotateSession::capture_keyframe(
     return
   }
 
-  // If currently frozen, reuse the frozen frame immediately.
-  match self.frozen {
-    Some(frozen_img) => {
-      let comp = self.composite_frame(frozen_img, has_click, click_pt)
-      self.record_keyframe(comp, label, now)
+  // If currently frozen, reuse the zero-copy frozen IOSurface immediately.
+  match self.frozen_surface {
+    Some(frozen_surf) => {
+      match self.composite_surface(frozen_surf, has_click, click_pt) {
+        Some(comp) => self.record_keyframe(comp, label, now)
+        None => ()
+      }
       finish_cb()
       return
     }
@@ -436,15 +555,19 @@ fn AnnotateSession::capture_keyframe(
   }
 
   self.in_flight_captures += 1
-  self.grab_display_frame(fn(raw_opt) {
+  self.grab_display_surface(fn(raw_opt) {
     self.in_flight_captures -= 1
     if self.seq != annotate_session_seq.val {
+      match raw_opt {
+        Some(s) => s.release()
+        None => ()
+      }
       return
     }
     if !self.finishing || force {
       match raw_opt {
         Some(raw) if self.frames.length() < max_keyframes => {
-          let thumb_opt = raw.with_raw(fn(r) { compute_luma_thumb(r) })
+          let thumb_opt = raw.with_raw(fn(r) { compute_luma_thumb_iosurface(r) })
           let accept = match (only_if_scene_chg, self.last_thumb, thumb_opt) {
             (true, Some(prev), Some(curr)) =>
               scene_diff(prev, curr) >= scene_diff_threshold
@@ -455,16 +578,89 @@ fn AnnotateSession::capture_keyframe(
               Some(curr) => self.last_thumb = Some(curr)
               None => ()
             }
-            let comp = self.composite_frame(raw, has_click, click_pt)
-            let captured_at = @CoreFoundation.cf_absolute_time_get_current()
-            self.record_keyframe(comp, label, captured_at)
+            match self.composite_surface(raw, has_click, click_pt) {
+              Some(comp) => {
+                let captured_at = @CoreFoundation.cf_absolute_time_get_current()
+                self.record_keyframe(comp, label, captured_at)
+              }
+              None => ()
+            }
           }
+          raw.release()
         }
-        _ => ()
+        Some(raw) => raw.release()
+        None => ()
+      }
+    } else {
+      match raw_opt {
+        Some(raw) => raw.release()
+        None => ()
       }
     }
     finish_cb()
   })
+}
+
+///|
+/// Periodic scene-change check driven off the unified VSync display clock.
+/// When `SCDisplayStream` is active, skips idle screens with a lock-free
+/// serial check (~2 ns) and otherwise samples luma directly from the locked
+/// `IOSurface` (zero `CGImage` / `CGBitmapContext` allocations).
+fn AnnotateSession::check_scene_change(
+  self : AnnotateSession,
+  now_s : Double,
+) -> Unit {
+  self.last_scene_check_s = now_s
+  if self.finishing ||
+    self.frozen_surface is Some(_) ||
+    self.frames.length() >= max_keyframes ||
+    self.in_flight_captures > 0 {
+    return
+  }
+  let wall_now = @CoreFoundation.cf_absolute_time_get_current()
+  if wall_now - self.last_keyframe_time < min_keyframe_gap_sec {
+    return
+  }
+  match self.stream {
+    Some(st) if !st.is_stopped() =>
+      match st.take_if_newer(self.last_seen_serial) {
+        Some((ser, surf)) => {
+          self.last_seen_serial = ser
+          let thumb_opt = surf.with_raw(fn(r) {
+            compute_luma_thumb_iosurface(r)
+          })
+          let accept = match (self.last_thumb, thumb_opt) {
+            (Some(prev), Some(curr)) =>
+              scene_diff(prev, curr) >= scene_diff_threshold
+            _ => true
+          }
+          if accept {
+            match thumb_opt {
+              Some(curr) => self.last_thumb = Some(curr)
+              None => ()
+            }
+            match self.composite_surface(surf, false, zero_point()) {
+              Some(comp) => {
+                let captured_at = @CoreFoundation.cf_absolute_time_get_current()
+                self.record_keyframe(comp, "scene change", captured_at)
+              }
+              None => ()
+            }
+          }
+          surf.release()
+        }
+        None => ()
+      }
+    _ =>
+      self.capture_keyframe(
+        "scene change",
+        has_click=false,
+        click_pt=zero_point(),
+        only_if_scene_chg=true,
+        force=false,
+        completion=None,
+      )
+  }
 }
 
 ///|
@@ -653,16 +849,12 @@ fn AnnotateSession::draw_canvas(
     return
   }
   let bounds = view.bounds()
-  match self.frozen {
-    Some(frozen_img) =>
-      frozen_img.with_raw(fn(img) {
-        @CoreGraphics.cg_context_draw_image(Some(ctx), bounds, Some(img))
-      })
-    None => @CoreGraphics.cg_context_clear_rect(Some(ctx), bounds)
-  }
+  // Frozen background lives in `self.frozen_layer` (direct `IOSurface` via
+  // WindowServer), so the ink layer only clears and draws vector overlays.
+  @CoreGraphics.cg_context_clear_rect(Some(ctx), bounds)
 
   // Subtle coral frame border indicating live recording (brighter when drawing).
-  let highlighted = self.option_held || self.frozen is Some(_)
+  let highlighted = self.option_held || self.frozen_surface is Some(_)
   ctx.with_gstate(fn() {
     @CoreGraphics.cg_context_set_rgb_stroke_color(
       Some(ctx),
@@ -704,7 +896,7 @@ fn AnnotateSession::draw_canvas(
     ignore(self.ripples.pop())
   }
 
-  if self.frozen is Some(_) {
+  if self.frozen_surface is Some(_) {
     // While explicitly frozen, keep strokes persistent until unfreeze/Clear.
     for stroke in self.strokes {
       draw_stroke(ctx, stroke, 1.0)
@@ -1002,10 +1194,10 @@ fn build_canvas_view(
         @AppKit.NSEventModifierFlags::device_independent_flags_mask()
       if code == key_escape {
         // Esc exits Freeze back to live click-through, or cancels
-        if sess.frozen is Some(_) {
+        if sess.frozen_surface is Some(_) {
           sess.freeze_gen += 1UL
           sess.freeze_pending = false
-          sess.set_frozen_image(None)
+          sess.set_frozen_surface(None)
           sess.sync_interactive_state()
         } else {
           sess.cancel_session()
@@ -1062,15 +1254,19 @@ fn build_hud_view(
         sess.cancel_session()
       } else if rect_contains(sess.btn_freeze, pt) {
         sess.freeze_gen += 1UL
-        if sess.frozen is Some(_) {
+        if sess.frozen_surface is Some(_) {
           sess.freeze_pending = false
-          sess.set_frozen_image(None)
+          sess.set_frozen_surface(None)
           sess.sync_interactive_state()
         } else if !sess.freeze_pending {
           let gen = sess.freeze_gen
           sess.freeze_pending = true
-          sess.grab_display_frame(fn(raw_opt) {
+          sess.grab_display_surface(fn(raw_opt) {
             if sess.seq != annotate_session_seq.val {
+              match raw_opt {
+                Some(s) => s.release()
+                None => ()
+              }
               return
             }
             if sess.freeze_gen == gen {
@@ -1080,10 +1276,11 @@ fn build_hud_view(
               Some(raw) if !sess.finishing &&
                 sess.freeze_gen == gen &&
                 sess.canvas_view is Some(_) => {
-                sess.set_frozen_image(Some(raw))
+                sess.set_frozen_surface(Some(raw))
                 sess.sync_interactive_state()
               }
-              _ => ()
+              Some(raw) => raw.release()
+              None => ()
             }
           })
         }
@@ -1099,6 +1296,127 @@ fn build_hud_view(
     }) {
     Some(obj) => @AppKit.NSView::from_object(obj)
     None => @AppKit.NSView::with_frame(frame)
+  }
+}
+
+///|
+/// Unified VSync-locked frame step driven by `CADisplayLink` (with adaptive
+/// ProMotion frame-rate pacing, dirty-checked HUD redraws, real-`dt` aurora
+/// glow smoothing, and lock-free 0.85s `SCDisplayStream` scene detection).
+fn AnnotateSession::step_display_frame(
+  self : AnnotateSession,
+  now_s : Double,
+) -> Unit {
+  if self.seq != annotate_session_seq.val || self.hud_view is None {
+    return
+  }
+  let dt_ms = ((now_s - self.last_tick_s) * 1000.0).max(0.0).min(50.0)
+  self.last_tick_s = now_s
+  self.hud_elapsed = @CoreFoundation.cf_absolute_time_get_current() -
+    self.start_time
+
+  let fading_ink = self.strokes.length() > 0 && self.frozen_surface is None
+  let has_ripples = self.ripples.length() > 0
+  let want_high = fading_ink || has_ripples || self.drawing
+  if want_high != self.high_refresh {
+    self.high_refresh = want_high
+    match self.display_link {
+      Some(link) =>
+        if want_high {
+          let max_f = self.screen_max_fps
+          link.set_preferred_frame_rate_range((60.0, max_f, max_f))
+        } else {
+          link.set_preferred_frame_rate_range((24.0, 60.0, 60.0))
+        }
+      None => ()
+    }
+  }
+  if fading_ink || has_ripples {
+    self.invalidate_canvas()
+  }
+
+  // Dirty-check HUD text & Clear button visibility (~1 Hz instead of 40 Hz).
+  let cur_sec = self.hud_elapsed.floor().to_int()
+  let has_strokes = self.strokes.length() > 0
+  if cur_sec != self.last_hud_second || has_strokes != self.hud_has_strokes {
+    self.last_hud_second = cur_sec
+    self.hud_has_strokes = has_strokes
+    self.invalidate_hud()
+  }
+
+  match (self.hud_glow, self.hud_glow_mask) {
+    (Some(gl), Some(mask)) if dt_ms > 0.0 => {
+      let target = hud_voice_amp(sp_speech_level())
+      let tau = if target > self.hud_voice { 60.0 } else { 180.0 }
+      let prev_voice = self.hud_voice
+      let next_voice = prev_voice +
+        (target - prev_voice) * (1.0 - @math.exp(-dt_ms / tau))
+      self.hud_voice = next_voice
+      if (next_voice - prev_voice).abs() > 0.0015 {
+        @QuartzCore.CATransaction::without_actions(fn() {
+          gl.as_calayer().set_opacity(0.18 + (0.55 - 0.18) * next_voice)
+          mask.as_calayer().set_shadow_radius(12.0 + (26.0 - 12.0) * next_voice)
+        })
+      }
+    }
+    _ => ()
+  }
+
+  if now_s - self.last_scene_check_s >= 0.85 {
+    self.check_scene_change(now_s)
+  }
+}
+
+///|
+fn AnnotateSession::arm_display_link(
+  self : AnnotateSession,
+  view : @AppKit.NSView,
+) -> Unit {
+  let seq = self.seq
+  let target = @Objc2Runtime.ClassDecl::anonymous()
+    .action("spAnnotateFrame:", fn(_me, sender) {
+      if seq != annotate_session_seq.val {
+        return
+      }
+      let ts = match sender {
+        Some(obj) => {
+          let t = @QuartzCore.CADisplayLink::from_object(obj).target_timestamp()
+          if t > 0.0 {
+            t
+          } else {
+            @QuartzCore.ca_current_media_time()
+          }
+        }
+        None => @QuartzCore.ca_current_media_time()
+      }
+      self.step_display_frame(ts)
+    })
+    .instance()
+  match target {
+    Some(obj) => {
+      let link = view.display_link_with_target(
+        @Foundation.NSObject::from_object(obj),
+        selector=@Objc2Runtime.sel_register(b"spAnnotateFrame:"),
+      )
+      link.set_preferred_frame_rate_range((24.0, 60.0, 60.0))
+      link.add_to_run_loop(
+        @Foundation.NSRunLoop::main_run_loop(),
+        for_mode=@Foundation.NSRunLoop::common_modes().unwrap_or(
+          @Foundation.NSString::of("kCFRunLoopCommonModes"),
+        ),
+      )
+      self.display_link = Some(link)
+    }
+    None =>
+      self.fallback_timer = Some(
+        @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
+          1.0 / 60.0,
+          true,
+          block=fn(_t) {
+            self.step_display_frame(@QuartzCore.ca_current_media_time())
+          },
+        ),
+      )
   }
 }
 
@@ -1132,17 +1450,22 @@ fn annotate_begin_impl() -> Unit {
     let screen_frame = screen.frame()
     let raw_scale = screen.backing_scale_factor()
     let scale = if raw_scale > 0.0 { raw_scale } else { 2.0 }
+    let raw_fps = screen.maximum_frames_per_second()
+    let screen_max_fps = if raw_fps > 60L { raw_fps.to_double() } else { 60.0 }
     let display_id = screen.display_id().unwrap_or(0U)
     let start_time = @CoreFoundation.cf_absolute_time_get_current()
+    let now_media = @QuartzCore.ca_current_media_time()
 
     let sess : AnnotateSession = {
       seq,
       display_id,
       screen_frame,
       scale,
+      screen_max_fps,
       start_time,
       last_keyframe_time: 0.0,
       overlay_panel: None,
+      frozen_layer: None,
       canvas_view: None,
       hud_panel: None,
       hud_view: None,
@@ -1150,9 +1473,15 @@ fn annotate_begin_impl() -> Unit {
       hud_glow_mask: None,
       hud_voice: 0.0,
       monitors: [],
-      tick_timer: None,
-      scene_timer: None,
-      frozen: None,
+      stream: None,
+      last_seen_serial: 0UL,
+      display_link: None,
+      fallback_timer: None,
+      last_tick_s: now_media,
+      last_scene_check_s: now_media,
+      last_hud_second: -1,
+      high_refresh: false,
+      frozen_surface: None,
       strokes: [],
       active_stroke: None,
       drawing: false,
@@ -1178,7 +1507,8 @@ fn annotate_begin_impl() -> Unit {
       frames: [],
     }
 
-    // 1. Fullscreen transparent click-through overlay
+    // 1. Fullscreen transparent click-through overlay with separated
+    //    `frozen_layer` (direct IOSurface -> WindowServer) and ink `canvas_view`.
     let overlay = @AppKit.NSPanel::create_overlay(
       screen_frame,
       level=@AppKit.NS_WINDOW_LEVEL_SCREEN_SAVER,
@@ -1194,10 +1524,27 @@ fn annotate_begin_impl() -> Unit {
       screen_frame.size.width,
       screen_frame.size.height,
     )
+    let overlay_host = @AppKit.NSView::with_frame(local_bounds)
+    overlay_host.set_wants_layer(true)
+    let frozen_layer = @QuartzCore.CALayer::layer()
+    frozen_layer.set_frame(local_bounds)
+    frozen_layer.set_contents_scale(scale)
+    frozen_layer.set_contents_gravity(
+      @QuartzCore.k_ca_gravity_resize().unwrap_or("resize"),
+    )
+    frozen_layer.set_z_position(-1.0)
+    frozen_layer.set_hidden(true)
+    match overlay_host.layer() {
+      Some(host_layer) => host_layer.add_sublayer(frozen_layer)
+      None => ()
+    }
     let canvas = build_canvas_view(sess, local_bounds)
+    canvas.set_wants_layer(true)
+    overlay_host.add_subview(canvas)
     let overlay_win = overlay.as_nswindow()
-    overlay_win.set_content_view(Some(canvas))
+    overlay_win.set_content_view(Some(overlay_host))
     sess.overlay_panel = Some(overlay)
+    sess.frozen_layer = Some(frozen_layer)
     sess.canvas_view = Some(canvas)
     overlay_win.set_frame_display_animate(screen_frame, true, false)
     overlay_win.order_front_regardless()
@@ -1247,7 +1594,23 @@ fn annotate_begin_impl() -> Unit {
     hud_win.set_frame_display_animate(hud_frame, true, false)
     hud_win.order_front_regardless()
 
-    // 3. Global & local NSEvent monitors (RAII Subscriptions)
+    // 3. Persistent zero-GIL ScreenCaptureKit IOSurface stream (8 fps max,
+    //    damage-driven idle 0-overhead, 0ms instant Freeze/keyframe grabs).
+    let px_w = (screen_frame.size.width * scale).round().to_int()
+    let px_h = (screen_frame.size.height * scale).round().to_int()
+    sess.stream = Some(
+      @ScreenCaptureKit.SCDisplayStream::start(
+        display_id~,
+        width=px_w,
+        height=px_h,
+        fps=8.0,
+        queue_depth=3,
+        exclude_current_process=true,
+        shows_cursor=true,
+      ),
+    )
+
+    // 4. Global & local NSEvent monitors (RAII Subscriptions)
     sess.monitors.push(
       @AppKit.NSEvent::on_global_events(
         @AppKit.NSEventMask::left_mouse_down(),
@@ -1331,10 +1694,10 @@ fn annotate_begin_impl() -> Unit {
         if seq == annotate_session_seq.val &&
           ev.key_code().to_int() == key_escape {
           if !sess.finishing {
-            if sess.frozen is Some(_) {
+            if sess.frozen_surface is Some(_) {
               sess.freeze_gen += 1UL
               sess.freeze_pending = false
-              sess.set_frozen_image(None)
+              sess.set_frozen_surface(None)
               sess.sync_interactive_state()
             } else {
               sess.cancel_session()
@@ -1346,61 +1709,9 @@ fn annotate_begin_impl() -> Unit {
       }),
     )
 
-    // 4. 40 Hz UI tick (ink fade + ripple fade + HUD timer + aurora glow)
-    sess.tick_timer = Some(
-      @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
-        0.025,
-        true,
-        block=fn(_t) {
-          if seq != annotate_session_seq.val || sess.hud_view is None {
-            return
-          }
-          sess.hud_elapsed = @CoreFoundation.cf_absolute_time_get_current() -
-            sess.start_time
-          let fading_ink = sess.strokes.length() > 0 && sess.frozen is None
-          if fading_ink || sess.ripples.length() > 0 {
-            sess.invalidate_canvas()
-          }
-          sess.hud_has_strokes = sess.strokes.length() > 0
-          sess.invalidate_hud()
-          match (sess.hud_glow, sess.hud_glow_mask) {
-            (Some(gl), Some(mask)) => {
-              let target = hud_voice_amp(sp_speech_level())
-              let tau = if target > sess.hud_voice { 60.0 } else { 180.0 }
-              sess.hud_voice += (target - sess.hud_voice) *
-                (1.0 - @math.exp(-25.0 / tau))
-              let l = sess.hud_voice
-              @QuartzCore.CATransaction::without_actions(fn() {
-                gl.as_calayer().set_opacity(0.18 + (0.55 - 0.18) * l)
-                mask.as_calayer().set_shadow_radius(12.0 + (26.0 - 12.0) * l)
-              })
-            }
-            _ => ()
-          }
-        },
-      ),
-    )
-
-    // 0.85s scene-change poll
-    sess.scene_timer = Some(
-      @Foundation.NSTimer::scheduled_timer_with_time_interval_repeats(
-        0.85,
-        true,
-        block=fn(_t) {
-          if seq != annotate_session_seq.val || sess.finishing {
-            return
-          }
-          sess.capture_keyframe(
-            "scene change",
-            has_click=false,
-            click_pt=zero_point(),
-            only_if_scene_chg=true,
-            force=false,
-            completion=None,
-          )
-        },
-      ),
-    )
+    // 5. Unified VSync-locked CADisplayLink driving ink/ripple fade, HUD
+    //    timer, aurora voice glow, and 0.85s zero-alloc scene detection.
+    sess.arm_display_link(hud)
 
     active_annotate_session.val = Some(sess)
 

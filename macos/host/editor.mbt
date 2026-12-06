@@ -286,8 +286,18 @@ pub fn NoteEditor::set_editable(self : NoteEditor, editable : Bool) -> Unit {
 }
 
 ///|
+fn NoteEditor::is_in_window(self : NoteEditor, win : @AppKit.NSWindow) -> Bool {
+  match self.text_view.as_nsview().window() {
+    Some(w) => w.as_object() == win.as_object()
+    None => false
+  }
+}
+
+///|
 pub fn NoteEditor::focus(self : NoteEditor, win : @AppKit.NSWindow) -> Unit {
-  ignore(win.make_first_responder(Some(self.text_view.as_nsresponder())))
+  if self.is_in_window(win) {
+    ignore(win.make_first_responder(Some(self.text_view.as_nsresponder())))
+  }
 }
 
 ///|

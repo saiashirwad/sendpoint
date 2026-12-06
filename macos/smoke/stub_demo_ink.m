@@ -445,8 +445,9 @@ static bool sp_sheet_write_png(CGImageRef img, const char *path) {
 }
 
 static void sp_render_annotate_hud_shot(const char *out_path) {
-  /* Render the unified Graphite Annotate HUD pill at 2x Retina (860x76 px). */
-  size_t w = 860, h = 76;
+  /* Render the redesigned Graphite Annotate HUD pill at 2x Retina (872x80 px),
+   * matching `macos/sys/annotate.mbt:AnnotateSession::draw_hud`. */
+  size_t w = 872, h = 80;
   CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
   CGContextRef ctx = CGBitmapContextCreate(
       NULL, w, h, 8, w * 4, cs,
@@ -459,32 +460,29 @@ static void sp_render_annotate_hud_shot(const char *out_path) {
   [NSGraphicsContext saveGraphicsState];
   [NSGraphicsContext setCurrentContext:nsCtx];
 
-  CGRect b = CGRectMake(0, 0, 430.0, 38.0);
+  CGRect b = CGRectMake(0, 0, 436.0, 40.0);
+  CGFloat radius = (b.size.height - 1.0) * 0.5;
   NSBezierPath *bg =
       [NSBezierPath bezierPathWithRoundedRect:CGRectInset(b, 0.5, 0.5)
-                                      xRadius:12.0
-                                      yRadius:12.0];
+                                      xRadius:radius
+                                      yRadius:radius];
   [[NSColor colorWithSRGBRed:28.0 / 255.0 green:28.0 / 255.0 blue:30.0 / 255.0 alpha:0.96] setFill];
   [bg fill];
   [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.10] setStroke];
   [bg setLineWidth:1.0];
   [bg stroke];
 
-  CGRect dot = CGRectMake(14.0, (b.size.height - 7.0) * 0.5, 7.0, 7.0);
-  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
-  [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
-
   NSDictionary *statusAttrs = @{
     NSFontAttributeName : [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
         [NSColor colorWithSRGBRed:242.0 / 255.0 green:242.0 / 255.0 blue:240.0 / 255.0 alpha:0.95],
   };
-  NSString *status = @"0:04 · 3";
+  NSString *status = @"0:04 · 3 frames";
   NSSize ssz = [status sizeWithAttributes:statusAttrs];
-  [status drawAtPoint:NSMakePoint(27.0, (b.size.height - ssz.height) * 0.5)
+  [status drawAtPoint:NSMakePoint(20.0, (b.size.height - ssz.height) * 0.5)
        withAttributes:statusAttrs];
 
-  CGFloat bh = 22.0, by = (b.size.height - bh) * 0.5, x = b.size.width - 12.0;
+  CGFloat bh = 22.0, by = (b.size.height - bh) * 0.5, x = b.size.width - 14.0;
   x -= 18.0;
   NSDictionary *xAttrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:14.0 weight:NSFontWeightRegular],
@@ -495,18 +493,13 @@ static void sp_render_annotate_hud_shot(const char *out_path) {
   [@"×" drawAtPoint:NSMakePoint(x + (18.0 - xsz.width) * 0.5, by + (bh - xsz.height) * 0.5)
       withAttributes:xAttrs];
 
+  /* Quiet shortcut hint + Done label (⇧⌘S Done) */
   x -= 8.0 + 74.0;
   CGRect cap = CGRectMake(x, by + 1.0, 36.0, 20.0);
-  NSBezierPath *cp = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.0 yRadius:5.0];
-  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
-  [cp fill];
-  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
-  [cp setLineWidth:1.0];
-  [cp stroke];
   NSDictionary *capAttrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
-        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+        [NSColor colorWithSRGBRed:142.0 / 255.0 green:142.0 / 255.0 blue:138.0 / 255.0 alpha:1.0],
   };
   NSSize csz = [@"⇧⌘S" sizeWithAttributes:capAttrs];
   [@"⇧⌘S" drawAtPoint:NSMakePoint(cap.origin.x + (cap.size.width - csz.width) * 0.5,
@@ -521,35 +514,21 @@ static void sp_render_annotate_hud_shot(const char *out_path) {
   [@"Done" drawAtPoint:NSMakePoint(cap.origin.x + cap.size.width + 6.0, by + (bh - dsz.height) * 0.5)
         withAttributes:doneAttrs];
 
-  /* Freeze (inactive) & Pen (active with coral dot) */
-  x -= 10.0 + 58.0;
-  NSBezierPath *fp = [NSBezierPath bezierPathWithRoundedRect:CGRectMake(x, by, 58.0, bh) xRadius:6.0 yRadius:6.0];
-  [[NSColor colorWithSRGBRed:44.0 / 255.0 green:44.0 / 255.0 blue:46.0 / 255.0 alpha:1.0] setFill];
-  [fp fill];
-  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.08] setStroke];
-  [fp stroke];
+  /* Flat Freeze + ⌥ Draw pill controls matching `draw_hud_pill_button` */
   NSDictionary *btnAttrs = @{
     NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName :
-        [NSColor colorWithSRGBRed:209.0 / 255.0 green:209.0 / 255.0 blue:214.0 / 255.0 alpha:0.92],
+        [NSColor colorWithSRGBRed:190.0 / 255.0 green:190.0 / 255.0 blue:186.0 / 255.0 alpha:1.0],
   };
+  x -= 14.0 + 60.0;
   NSSize fsz = [@"Freeze" sizeWithAttributes:btnAttrs];
-  [@"Freeze" drawAtPoint:NSMakePoint(x + (58.0 - fsz.width) * 0.5, by + (bh - fsz.height) * 0.5)
+  [@"Freeze" drawAtPoint:NSMakePoint(x + (60.0 - fsz.width) * 0.5, by + (bh - fsz.height) * 0.5)
           withAttributes:btnAttrs];
 
-  x -= 6.0 + 48.0;
-  NSBezierPath *pp = [NSBezierPath bezierPathWithRoundedRect:CGRectMake(x, by, 48.0, bh) xRadius:6.0 yRadius:6.0];
-  [[NSColor colorWithSRGBRed:58.0 / 255.0 green:58.0 / 255.0 blue:60.0 / 255.0 alpha:1.0] setFill];
-  [pp fill];
-  [[NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:0.14] setStroke];
-  [pp stroke];
-  NSSize psz = [@"Pen" sizeWithAttributes:doneAttrs];
-  CGFloat pw = 6.0 + 5.0 + psz.width;
-  CGFloat px = x + (48.0 - pw) * 0.5;
-  [[NSColor colorWithSRGBRed:1.0 green:90.0 / 255.0 blue:78.0 / 255.0 alpha:1.0] setFill];
-  [[NSBezierPath bezierPathWithOvalInRect:CGRectMake(px, by + (bh - 6.0) * 0.5, 6.0, 6.0)] fill];
-  [@"Pen" drawAtPoint:NSMakePoint(px + 11.0, by + (bh - psz.height) * 0.5)
-       withAttributes:doneAttrs];
+  x -= 2.0 + 64.0;
+  NSSize drsz = [@"⌥ Draw" sizeWithAttributes:btnAttrs];
+  [@"⌥ Draw" drawAtPoint:NSMakePoint(x + (64.0 - drsz.width) * 0.5, by + (bh - drsz.height) * 0.5)
+          withAttributes:btnAttrs];
 
   [NSGraphicsContext restoreGraphicsState];
   CGImageRef img = CGBitmapContextCreateImage(ctx);

@@ -48,19 +48,12 @@ test "annotate scene_diff distinguishes identical, tiny cursor, and real UI chan
 }
 
 ///|
-test "annotate compute_luma_thumb and render_contact_sheet produce valid CGImages" {
+test "annotate render_contact_sheet produces valid CGImage from keyframes" {
   let px = Bytes::make(64 * 36 * 4, b'\x80')
   let img = match @CoreGraphics.CGImage::create_rgba8(64, 36, px) {
     Some(i) => i
     None => abort("create_rgba8")
   }
-  let thumb = match img.with_raw(fn(raw) { compute_luma_thumb(raw) }) {
-    Some(t) => t
-    None => abort("compute_luma_thumb")
-  }
-  assert_eq(thumb.length(), thumb_pixels)
-  assert_true(thumb[0] > 0.45 && thumb[0] < 0.55)
-
   let frames : Array[Keyframe] = [
     { image: img, elapsed_sec: 0.0, label: "start", },
     { image: img, elapsed_sec: 1.5, label: "marked", },
@@ -74,17 +67,69 @@ test "annotate compute_luma_thumb and render_contact_sheet produce valid CGImage
 }
 
 ///|
-test "annotate overlay panels, canvas/HUD views, aurora glow, and offscreen draw lifecycle" {
+test "annotate compute_luma_thumb_iosurface handles BGRA and RGBA channel order zero-copy" {
+  // Pure red pixel: Rec. 709 luma = 0.2126
+  let bgra_surf = match @IOSurface.IOSurface::create_bgra8(64, 36) {
+    Some(s) => s
+    None => abort("create_bgra8")
+  }
+  // BGRA pure red = (B=0x00, G=0x00, R=0xFF, A=0xFF)
+  let bgra_buf = FixedArray::make(64 * 36 * 4, b'\x00')
+  for i in 0..<(64 * 36) {
+    bgra_buf[i * 4 + 2] = b'\xFF'
+    bgra_buf[i * 4 + 3] = b'\xFF'
+  }
+  let bgra_ok = bgra_surf.with_raw(fn(raw) {
+    raw.upload_pixels(64, 36, Bytes::from_array(bgra_buf))
+  })
+  assert_true(bgra_ok)
+  let bgra_thumb = match
+    bgra_surf.with_raw(fn(raw) { compute_luma_thumb_iosurface(raw) }) {
+    Some(t) => t
+    None => abort("compute_luma_thumb_iosurface BGRA")
+  }
+  assert_eq(bgra_thumb.length(), thumb_pixels)
+  assert_true((bgra_thumb[0] - 0.2126).abs() < 0.01)
+  bgra_surf.release()
+
+  // RGBA pure green = (R=0x00, G=0xFF, B=0x00, A=0xFF) -> luma = 0.7152
+  let rgba_surf = match @IOSurface.IOSurface::create_rgba8(64, 36) {
+    Some(s) => s
+    None => abort("create_rgba8")
+  }
+  let rgba_buf = FixedArray::make(64 * 36 * 4, b'\x00')
+  for i in 0..<(64 * 36) {
+    rgba_buf[i * 4 + 1] = b'\xFF'
+    rgba_buf[i * 4 + 3] = b'\xFF'
+  }
+  let rgba_ok = rgba_surf.with_raw(fn(raw) {
+    raw.upload_pixels(64, 36, Bytes::from_array(rgba_buf))
+  })
+  assert_true(rgba_ok)
+  let rgba_thumb = match
+    rgba_surf.with_raw(fn(raw) { compute_luma_thumb_iosurface(raw) }) {
+    Some(t) => t
+    None => abort("compute_luma_thumb_iosurface RGBA")
+  }
+  assert_true((rgba_thumb[0] - 0.7152).abs() < 0.01)
+  rgba_surf.release()
+}
+
+///|
+test "annotate overlay panels, IOSurface frozen layer, canvas/HUD views, and display tick lifecycle" {
   ignore(@AppKit.ns_app())
   let screen_frame = @CoreFoundation.CGRect::new(0.0, 0.0, 640.0, 400.0)
+  let now_media = @QuartzCore.ca_current_media_time()
   let sess : AnnotateSession = {
     seq: 999UL,
     display_id: 0U,
     screen_frame,
     scale: 2.0,
+    screen_max_fps: 120.0,
     start_time: @CoreFoundation.cf_absolute_time_get_current(),
     last_keyframe_time: 0.0,
     overlay_panel: None,
+    frozen_layer: None,
     canvas_view: None,
     hud_panel: None,
     hud_view: None,
@@ -92,9 +137,15 @@ test "annotate overlay panels, canvas/HUD views, aurora glow, and offscreen draw
     hud_glow_mask: None,
     hud_voice: 0.0,
     monitors: [],
-    tick_timer: None,
-    scene_timer: None,
-    frozen: None,
+    stream: None,
+    last_seen_serial: 0UL,
+    display_link: None,
+    fallback_timer: None,
+    last_tick_s: now_media,
+    last_scene_check_s: now_media,
+    last_hud_second: -1,
+    high_refresh: false,
+    frozen_surface: None,
     strokes: [
       {
         kind: Pen,
@@ -144,11 +195,34 @@ test "annotate overlay panels, canvas/HUD views, aurora glow, and offscreen draw
     key_behavior=@AppKit.OverlayKeyBehavior::KeyWhenInteractive,
     ignores_mouse_events=true,
   )
+  let overlay_host = @AppKit.NSView::with_frame(screen_frame)
+  overlay_host.set_wants_layer(true)
+  let frozen_layer = @QuartzCore.CALayer::layer()
+  frozen_layer.set_frame(screen_frame)
+  frozen_layer.set_contents_scale(2.0)
+  frozen_layer.set_z_position(-1.0)
+  frozen_layer.set_hidden(true)
+  match overlay_host.layer() {
+    Some(l) => l.add_sublayer(frozen_layer)
+    None => ()
+  }
   let canvas = build_canvas_view(sess, screen_frame)
-  overlay.as_nswindow().set_content_view(Some(canvas))
+  canvas.set_wants_layer(true)
+  overlay_host.add_subview(canvas)
+  overlay.as_nswindow().set_content_view(Some(overlay_host))
   sess.overlay_panel = Some(overlay)
+  sess.frozen_layer = Some(frozen_layer)
   sess.canvas_view = Some(canvas)
   sess.add_ripple_at(@CoreFoundation.CGPoint::new(120.0, 120.0))
+
+  // Zero-copy Freeze surface binds directly to frozen_layer.contents.
+  let freeze_surf = match @IOSurface.IOSurface::create_bgra8(64, 40) {
+    Some(s) => s
+    None => abort("freeze_surf")
+  }
+  sess.set_frozen_surface(Some(freeze_surf))
+  assert_true(frozen_layer.contents() is Some(_))
+  assert_false(frozen_layer.is_hidden())
 
   // Draw canvas offscreen into a CGBitmapContext via NSGraphicsContext::with_cg_context
   let canvas_bm = match @CoreGraphics.cg_bitmap_context_rgba8(640, 400) {
@@ -208,26 +282,53 @@ test "annotate overlay panels, canvas/HUD views, aurora glow, and offscreen draw
   assert_false(rect_is_empty(sess.btn_freeze))
   assert_false(rect_is_empty(sess.btn_clear))
 
-  // Composite frame with strokes + click marker
-  let px = Bytes::make(64 * 40 * 4, b'\x40')
-  let raw_frame = match @CoreGraphics.CGImage::create_rgba8(64, 40, px) {
-    Some(i) => i
-    None => abort("raw frame")
+  // Composite IOSurface with strokes + click marker -> full Retina CGImage.
+  let comp_surf = match @IOSurface.IOSurface::create_bgra8(64, 40) {
+    Some(s) => s
+    None => abort("comp_surf")
   }
-  let comp = sess.composite_frame(
-    raw_frame,
-    true,
-    @CoreFoundation.CGPoint::new(50.0, 50.0),
-  )
+  let comp = match
+    sess.composite_surface(
+      comp_surf,
+      true,
+      @CoreFoundation.CGPoint::new(50.0, 50.0),
+    ) {
+    Some(c) => c
+    None => abort("composite_surface")
+  }
   let (cw, ch) = comp.with_raw(fn(i) { i.size() })
   assert_eq(cw, 1280)
   assert_eq(ch, 800)
+  comp.release()
 
+  // Clear strokes -> composite_surface short-circuits directly to IOSurface size.
   sess.undo_stroke()
   assert_eq(sess.strokes.length(), 1)
   sess.clear_strokes()
   assert_eq(sess.strokes.length(), 0)
+  let fast_comp = match sess.composite_surface(comp_surf, false, zero_point()) {
+    Some(c) => c
+    None => abort("composite_surface fast")
+  }
+  let (fw, fh) = fast_comp.with_raw(fn(i) { i.size() })
+  assert_eq(fw, 64)
+  assert_eq(fh, 40)
+  fast_comp.release()
+  comp_surf.release()
+
+  // Unfreeze clears CALayer.contents and hides frozen_layer.
+  sess.set_frozen_surface(None)
+  assert_true(frozen_layer.contents() is None)
+  assert_true(frozen_layer.is_hidden())
+
+  // Step display frame advances VSync clock & updates dirty HUD second.
+  annotate_session_seq.val = 999UL
+  sess.step_display_frame(now_media + 0.016)
+  assert_true(sess.last_hud_second >= 0)
+
   sess.teardown()
   assert_true(sess.overlay_panel is None)
+  assert_true(sess.frozen_layer is None)
   assert_true(sess.hud_panel is None)
+  assert_true(sess.frozen_surface is None)
 }

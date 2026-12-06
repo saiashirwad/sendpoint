@@ -89,14 +89,14 @@ async fn git_pin(dir : String, url : String, sha : String) -> Unit {
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
   let repos : ReadOnlyArray[(String, String)] = [
-    ("mbt-ui-native", "83fe4c76c1a698b64ee4238fbccfb6ff6c6aa817"),
-    ("mbt-ui", "979493ceef2c901b118319afd85c16faf0befd3b"),
+    ("mbt-ui-native", "0bbfa635e6beec2ede57562dac88d198e17e610d"),
+    ("mbt-ui", "3132fce2006ab156deef8cef561a5bc47975db95"),
     ("mbt-reactive", "3ad250c1b55d257f25c9a27b3ce9a4872e52bdb5"),
     ("mbt-reconciler", "8c075f0d0e9e479814d6b9055d6f7273730e7b3d"),
-    ("mbt-taffy", "d086ef345be9d960618c321b6eda14eb5769e492"),
-    ("mbt-tailwind", "3fad103b11d83d0c1c4c8ba9f3ad3555bdcf2e3f"),
-    ("mbt-fabric", "e3a4fcb853fc5ec4cb8c94fa12b5a298ca68ad88"),
-    ("mbt-objc2", "2d38312216f425712660b1dc1e6e857a38754201"),
+    ("mbt-taffy", "1b3609216310f5626b2fca73e6aeacc45a34af66"),
+    ("mbt-tailwind", "4667bdc8d2990afa64ed315bf328b0eecc260567"),
+    ("mbt-fabric", "7627ed46504c42a376cff1e62f22691e467409ae"),
+    ("mbt-objc2", "bd20bf0d0cfd48d1bc0398c701d1e1a7299fc57a"),
     ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
     ("mbt-film", "9cb651a29a698e87e12f1b9c4b8019cba5c3cff3"),
   ]
@@ -115,7 +115,7 @@ async fn cmd_fetch_vendor() -> Unit {
           git_pin(
             "\{dir}/generated",
             out("git", ["-C", "\{dir}/generated", "remote", "get-url", "origin"]),
-            "3d87f9cae70a6e270ad80371773f2ca43db6a490",
+            "05f12345e12c935b3893fd748be2203752886d9a",
           )
         }
       })
