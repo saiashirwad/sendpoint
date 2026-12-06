@@ -61,10 +61,7 @@ fn cf_nsobject(value : @Objc2Runtime.CFType) -> @Foundation.NSObject? {
 
 ///|
 fn without_actions(f : () -> Unit) -> Unit {
-  @QuartzCore.CATransaction::begin()
-  @QuartzCore.CATransaction::set_disable_actions(true)
-  f()
-  @QuartzCore.CATransaction::commit()
+  @QuartzCore.CATransaction::without_actions(f)
 }
 
 ///|

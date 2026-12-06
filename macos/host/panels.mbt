@@ -822,37 +822,36 @@ fn Panels::apply_card(
     self.presented_alpha = alpha
     self.card_win.set_alpha_value(alpha)
   }
-  @QuartzCore.CATransaction::begin()
-  @QuartzCore.CATransaction::set_disable_actions(true)
-  let r = rect_of(f)
-  let radius = panel_corner_radius(f.h)
-  self.backdrop.set_frame(r)
-  self.clip.set_frame(r)
-  if self.backdrop.layer() is Some(layer) {
-    layer.set_corner_radius(radius)
-    if !self.offscreen {
-      let shape_rect = @CoreFoundation.CGRect::new(0.0, 0.0, f.w, f.h)
-      match
-        @CoreGraphics.cg_path_create_with_rounded_rect(
-          shape_rect,
-          radius,
-          radius,
-          None,
-        ) {
-        Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))
-        None => ()
+  @QuartzCore.CATransaction::without_actions(fn() {
+    let r = rect_of(f)
+    let radius = panel_corner_radius(f.h)
+    self.backdrop.set_frame(r)
+    self.clip.set_frame(r)
+    if self.backdrop.layer() is Some(layer) {
+      layer.set_corner_radius(radius)
+      if !self.offscreen {
+        let shape_rect = @CoreFoundation.CGRect::new(0.0, 0.0, f.w, f.h)
+        match
+          @CoreGraphics.cg_path_create_with_rounded_rect(
+            shape_rect,
+            radius,
+            radius,
+            None,
+          ) {
+          Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))
+          None => ()
+        }
       }
     }
-  }
-  if self.clip.layer() is Some(layer) {
-    layer.set_corner_radius(radius)
-  }
-  self.place_glow(f, radius)
-  if self.root_view is Some(root) {
-    let (w, h) = self.layout_size.val
-    root.set_frame(@CoreFoundation.CGRect::new((f.w - w) * 0.5, 0.0, w, h))
-  }
-  @QuartzCore.CATransaction::commit()
+    if self.clip.layer() is Some(layer) {
+      layer.set_corner_radius(radius)
+    }
+    self.place_glow(f, radius)
+    if self.root_view is Some(root) {
+      let (w, h) = self.layout_size.val
+      root.set_frame(@CoreFoundation.CGRect::new((f.w - w) * 0.5, 0.0, w, h))
+    }
+  })
 }
 
 ///|
@@ -1021,7 +1020,22 @@ fn Panels::make_display_link(self : Panels) -> @QuartzCore.CADisplayLink? {
     @Foundation.NSObject::from_object(obj),
     selector=@Objc2Runtime.sel_register(b"sendpointFrame:"),
   )
-  link.set_preferred_frame_rate_range((60.0, 120.0, 120.0))
+  let max_fps = match self.card_win.screen() {
+    Some(sc) => {
+      let m = sc.maximum_frames_per_second()
+      if m > 60L {
+        m.to_double()
+      } else {
+        60.0
+      }
+    }
+    None => 120.0
+  }
+  if max_fps > 60.0 {
+    link.set_preferred_frame_rate_range((60.0, max_fps, max_fps))
+  } else {
+    link.set_preferred_frame_rate_range((30.0, max_fps, max_fps))
+  }
   link.add_to_run_loop(
     @Foundation.NSRunLoop::main_run_loop(),
     for_mode=@Foundation.NSRunLoop::common_modes().unwrap_or(

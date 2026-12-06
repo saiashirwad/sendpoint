@@ -26,7 +26,7 @@ options(
   "native-stub": [ "stub_demo_ink.m" ],
   link: {
     "native": {
-      "cc-link-flags": "-framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework ScreenCaptureKit -framework ImageIO",
+      "cc-link-flags": "-framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework CoreVideo -framework IOSurface -framework ScreenCaptureKit -framework ImageIO",
     },
   },
 )
