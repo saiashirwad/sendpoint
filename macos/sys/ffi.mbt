@@ -18,6 +18,34 @@ fn cstr_bytes(s : String) -> Bytes {
 }
 
 ///|
+let active_hotkeys : Array[@AppKit.GlobalHotKey] = []
+
+///|
+let always_editable_bundle_ids : Array[String] = [
+  "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "org.alacritty",
+  "net.kovidgoyal.kitty", "com.github.wez.wezterm", "dev.warp.Warp-Stable", "com.microsoft.VSCode",
+  "com.todesktop.230313mzl4w4u92", "dev.zed.Zed",
+]
+
+///|
+fn init {
+  match @Foundation.NSBundle::main_bundle().resource_path() {
+    Some(res) => ignore(@CoreText.ct_register_fonts_in_dir("\{res}/Fonts"))
+    None => ()
+  }
+  ignore(@CoreText.ct_register_fonts_in_dir("./Resources/Fonts"))
+}
+
+///|
+#borrow(text)
+extern "C" fn cc_sp_evt_push(
+  kind : Int32,
+  arg1 : Int32,
+  arg2 : Int32,
+  text : Bytes,
+) -> Unit = "sp_evt_push"
+
+///|
 extern "C" fn cc_sp_asr_check() -> Int32 = "mbt_sp_asr_check"
 
 ///|
@@ -31,12 +59,6 @@ extern "C" fn cc_sp_event_arg2() -> Int32 = "mbt_sp_event_arg2"
 
 ///|
 extern "C" fn cc_sp_event_text() -> Bytes = "mbt_sp_event_text"
-
-///|
-extern "C" fn cc_sp_ax_trusted(prompt : Int32) -> Int32 = "mbt_sp_ax_trusted"
-
-///|
-extern "C" fn cc_sp_ax_is_editable_focused() -> Int32 = "mbt_sp_ax_is_editable_focused"
 
 ///|
 extern "C" fn cc_sp_selection_read_tagged() -> Bytes = "mbt_sp_selection_read_tagged"
@@ -53,24 +75,6 @@ extern "C" fn cc_sp_held_modifiers() -> Int32 = "mbt_sp_held_modifiers"
 
 ///|
 extern "C" fn cc_sp_post_command_key(keycode : Int32) -> Unit = "mbt_sp_post_command_key"
-
-///|
-extern "C" fn cc_sp_keys_install() -> Unit = "mbt_sp_keys_install"
-
-///|
-extern "C" fn cc_sp_keys_bind_begin() -> Unit = "mbt_sp_keys_bind_begin"
-
-///|
-#borrow(name)
-extern "C" fn cc_sp_keys_bind_set(
-  idx : Int32,
-  code : Int32,
-  mods : Int32,
-  name : Bytes,
-) -> Unit = "mbt_sp_keys_bind_set"
-
-///|
-extern "C" fn cc_sp_keys_bind_commit(count : Int32) -> Unit = "mbt_sp_keys_bind_commit"
 
 ///|
 #borrow(repo)
@@ -156,12 +160,28 @@ pub fn sp_drain_events() -> Array[NativeEvent] {
 
 ///|
 pub fn sp_ax_trusted(prompt : Bool) -> Bool {
-  cc_sp_ax_trusted(if prompt { 1 } else { 0 }) != 0
+  @ApplicationServices.ax_check_process_trusted(prompt~)
 }
 
 ///|
 pub fn sp_ax_is_editable_focused() -> Bool {
-  cc_sp_ax_is_editable_focused() != 0
+  if !@ApplicationServices.ax_check_process_trusted() {
+    return true
+  }
+  match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
+    Some(front) =>
+      match front.bundle_identifier() {
+        Some(bid) =>
+          for prefix in always_editable_bundle_ids {
+            if bid == prefix || bid.has_prefix(prefix) {
+              return true
+            }
+          }
+        None => ()
+      }
+    None => ()
+  }
+  @ApplicationServices.ax_focused_element_is_editable(timeout_sec=0.1)
 }
 
 ///|
@@ -203,25 +223,45 @@ pub fn sp_post_command_key(keycode : Int32) -> Unit {
 
 ///|
 pub fn sp_keys_install() -> Unit {
-  cc_sp_keys_install()
+  ()
 }
 
 ///|
 pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
-  cc_sp_keys_bind_begin()
+  for hk in active_hotkeys {
+    hk.unregister()
+  }
+  active_hotkeys.clear()
   let actions = @core.Action::all()
   for i in 0..<actions.length() {
-    let name_bytes = cstr_bytes(actions[i].name())
     if i < keys.length() {
       match keys[i] {
-        Some(sc) => cc_sp_keys_bind_set(i, sc.code, sc.mods.bits(), name_bytes)
-        None => cc_sp_keys_bind_set(i, -1, 0, name_bytes)
+        Some(sc) => {
+          let action_idx = i
+          match
+            @AppKit.GlobalHotKey::register(
+              sc.code.reinterpret_as_uint(),
+              sc.mods.bits().reinterpret_as_uint(),
+              fn() { cc_sp_evt_push(1, action_idx, 1, b"\x00") },
+              on_release=fn() { cc_sp_evt_push(1, action_idx, 0, b"\x00") },
+            ) {
+            Some(hk) => active_hotkeys.push(hk)
+            None => {
+              let nm = actions[i].name()
+              let label = if nm.length() > 0 { nm } else { "shortcut" }
+              cc_sp_evt_push(
+                2,
+                0,
+                0,
+                cstr_bytes("\{label} shortcut is taken by another app"),
+              )
+            }
+          }
+        }
+        None => ()
       }
-    } else {
-      cc_sp_keys_bind_set(i, -1, 0, name_bytes)
     }
   }
-  cc_sp_keys_bind_commit(actions.length())
 }
 
 ///|

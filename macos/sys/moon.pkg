@@ -1,5 +1,9 @@
 import {
   "moonbitlang/core/encoding/utf8",
+  "opraying/objc2/AppKit",
+  "opraying/objc2/ApplicationServices",
+  "opraying/objc2/CoreText",
+  "opraying/objc2/Foundation",
   "texoport/sendpoint/core",
 }
 
@@ -8,9 +12,7 @@ supported_targets = "native"
 options(
   "native-stub": [
     "stub_events.m",
-    "stub_fonts.m",
     "stub_ax.m",
-    "stub_hotkeys.m",
     "stub_speech.m",
     "stub_annotate.m",
   ],
