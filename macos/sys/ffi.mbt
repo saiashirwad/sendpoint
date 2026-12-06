@@ -87,15 +87,6 @@ extern "C" fn cc_sp_speech_cancel() -> Unit = "mbt_sp_speech_cancel"
 extern "C" fn cc_sp_speech_level() -> Double = "mbt_sp_speech_level"
 
 ///|
-extern "C" fn cc_sp_annotate_begin() -> Unit = "mbt_sp_annotate_begin"
-
-///|
-extern "C" fn cc_sp_annotate_key(down : Int32) -> Unit = "mbt_sp_annotate_key"
-
-///|
-extern "C" fn cc_sp_annotate_end() -> Unit = "mbt_sp_annotate_end"
-
-///|
 pub fn sp_bridge_check() -> Bool {
   cc_sp_asr_check() != 0
 }
@@ -307,17 +298,17 @@ pub fn sp_speech_level() -> Double {
 
 ///|
 pub fn sp_annotate_begin() -> Unit {
-  cc_sp_annotate_begin()
+  annotate_begin_impl()
 }
 
 ///|
 pub fn sp_annotate_key(down : Bool) -> Unit {
-  cc_sp_annotate_key(if down { 1 } else { 0 })
+  annotate_key_impl(down)
 }
 
 ///|
 pub fn sp_annotate_end() -> Unit {
-  cc_sp_annotate_end()
+  annotate_end_impl()
 }
 
 ///|
