@@ -49,13 +49,13 @@ let tally_undo_chip_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 let tally_undo_handlers : Map[@Objc2Runtime.Object, () -> Unit] = Map([])
 
 ///|
-fn tally_surface_cg_color() -> @CoreGraphics.CGColor {
+fn tally_surface_ns_color() -> @AppKit.NSColor {
   @AppKit.NSColor::color_with_srgb_red(
     28.0 / 255.0,
     green=28.0 / 255.0,
     blue=30.0 / 255.0,
     alpha=1.0,
-  ).cg_color()
+  )
 }
 
 ///|
@@ -84,17 +84,23 @@ fn point_in_panel(pt : @CoreFoundation.CGPoint, f : @core.PanelFrame) -> Bool {
 }
 
 ///|
-fn make_tally_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
-  let decl = match tally_panel_decl.val {
+fn make_nonactivating_panel(
+  decl_slot : Ref[@Objc2Runtime.ClassDecl?],
+  class_name : String,
+  rect : @CoreFoundation.CGRect,
+  can_become_key~ : Bool,
+  has_shadow~ : Bool,
+) -> @AppKit.NSWindow {
+  let decl = match decl_slot.val {
     Some(d) => d
     None => {
       let d = @Objc2Runtime.ClassDecl::deriving(
-          "SendpointTallyPanel_\{@Objc2Runtime.image_id()}",
+          "\{class_name}_\{@Objc2Runtime.image_id()}",
           @AppKit.NSPanel::static_class(),
         )
-        |> @AppKit.NSWindow::on_can_become_key_window(fn(_w) { false })
+        |> @AppKit.NSWindow::on_can_become_key_window(fn(_w) { can_become_key })
         |> @AppKit.NSWindow::on_can_become_main_window(fn(_w) { false })
-      tally_panel_decl.val = Some(d)
+      decl_slot.val = Some(d)
       d
     }
   }
@@ -124,19 +130,19 @@ fn make_tally_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
   }
   panel.set_becomes_key_only_if_needed(true)
   let win = panel.as_nswindow()
-  win.set_level(3L) // NSFloatingWindowLevel
-  win.set_collection_behavior(
-    @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
-    @AppKit.NSWindowCollectionBehavior::full_screen_auxiliary(),
-  )
-  win.set_opaque(false)
-  win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(false)
-  win.set_ignores_mouse_events(true)
-  win.set_hides_on_deactivate(false)
-  win.set_released_when_closed(false)
-  win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
+  configure_floating_window(win, has_shadow~)
   win
+}
+
+///|
+fn make_tally_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
+  make_nonactivating_panel(
+    tally_panel_decl,
+    "SendpointTallyPanel",
+    rect,
+    can_become_key=false,
+    has_shadow=false,
+  )
 }
 
 ///|
@@ -147,57 +153,13 @@ fn make_slips_panel(
   rect : @CoreFoundation.CGRect,
   offscreen~ : Bool,
 ) -> @AppKit.NSWindow {
-  let decl = match slips_panel_decl.val {
-    Some(d) => d
-    None => {
-      let d = @Objc2Runtime.ClassDecl::deriving(
-          "SendpointSlipsPanel_\{@Objc2Runtime.image_id()}",
-          @AppKit.NSPanel::static_class(),
-        )
-        |> @AppKit.NSWindow::on_can_become_key_window(fn(_w) { true })
-        |> @AppKit.NSWindow::on_can_become_main_window(fn(_w) { false })
-      slips_panel_decl.val = Some(d)
-      d
-    }
-  }
-  let style = @AppKit.NSWindowStyleMask::borderless() |
-    @AppKit.NSWindowStyleMask::nonactivating_panel()
-  let panel = match
-    decl.instance_with(fn(obj) {
-      Some(
-        @AppKit.NSPanel::from_object(obj)
-        .init_with_content_rect(
-          rect,
-          style_mask=style,
-          backing=@AppKit.NSBackingStoreType::buffered(),
-          defer_=false,
-        )
-        .as_object(),
-      )
-    }) {
-    Some(obj) => @AppKit.NSPanel::from_object(obj)
-    None =>
-      @AppKit.NSPanel::alloc().init_with_content_rect(
-        rect,
-        style_mask=style,
-        backing=@AppKit.NSBackingStoreType::buffered(),
-        defer_=false,
-      )
-  }
-  panel.set_becomes_key_only_if_needed(true)
-  let win = panel.as_nswindow()
-  win.set_level(3L) // NSFloatingWindowLevel
-  win.set_collection_behavior(
-    @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
-    @AppKit.NSWindowCollectionBehavior::full_screen_auxiliary(),
+  let win = make_nonactivating_panel(
+    slips_panel_decl,
+    "SendpointSlipsPanel",
+    rect,
+    can_become_key=true,
+    has_shadow=!offscreen,
   )
-  win.set_opaque(false)
-  win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(!offscreen)
-  win.set_ignores_mouse_events(true)
-  win.set_hides_on_deactivate(false)
-  win.set_released_when_closed(false)
-  win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
   win.set_autorecalculates_key_view_loop(false)
   win.set_initial_first_responder(None)
   win
@@ -379,16 +341,6 @@ fn animate_slips_out(layer : @QuartzCore.CALayer) -> Unit {
 }
 
 ///|
-fn tally_surface_ns_color() -> @AppKit.NSColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    28.0 / 255.0,
-    green=28.0 / 255.0,
-    blue=30.0 / 255.0,
-    alpha=1.0,
-  )
-}
-
-///|
 fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
   let font = @AppKit.NSFont::system_font_of_size(12.5)
   let bg = tally_surface_ns_color()
@@ -484,7 +436,6 @@ pub struct EdgeTally {
   priv mut state : @core.Tally?
   priv mut last_stack : @core.StackId?
   priv mut last_screen : @core.PanelFrame?
-  priv mut has_synced : Bool
   priv mut shown : Bool
   /// Bumped on every show/hide so a stale fade-out never orders out.
   priv mut gen : Int32
@@ -533,7 +484,6 @@ pub fn EdgeTally::new(
     state: None,
     last_stack: None,
     last_screen: None,
-    has_synced: false,
     shown: false,
     gen: 0,
   }
@@ -625,7 +575,7 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
     layer.set_masks_to_bounds(true)
   }
   let tab_bg = @QuartzCore.CALayer::new()
-  tab_bg.set_background_color(Some(tally_surface_cg_color()))
+  tab_bg.set_background_color(Some(tally_surface_ns_color().cg_color()))
   tab_bg.set_corner_radius(@core.tally_corner_radius)
   tab_bg.set_corner_curve(
     @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
@@ -653,7 +603,7 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
     emit(@ui.Core(@core.UndoPaste))
   })
   if undo_chip.layer() is Some(layer) {
-    layer.set_background_color(Some(tally_surface_cg_color()))
+    layer.set_background_color(Some(tally_surface_ns_color().cg_color()))
     layer.set_corner_radius(@core.tally_undo_radius)
     layer.set_corner_curve(
       @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
@@ -941,6 +891,7 @@ fn EdgeTally::undo_chip_size(self : EdgeTally) -> (Double, Double) {
 fn EdgeTally::layout(
   self : EdgeTally,
   tally : @core.Tally,
+  screen~ : @core.PanelFrame,
   pop_last~ : Bool,
 ) -> Unit {
   guard self.win is Some(win) &&
@@ -953,7 +904,6 @@ fn EdgeTally::layout(
   }
   let widths = tally.widths()
   let is_undo = tally.is_undo()
-  let screen = self.screen_frame()
   self.last_screen = Some(screen)
   let tab = @core.tally_frame(screen, widths.length())
   self.tab_screen_frame = tab
@@ -1240,6 +1190,7 @@ fn EdgeTally::sync_slips(
   self : EdgeTally,
   world : @core.World,
   reduce_motion~ : Bool,
+  dirty~ : Bool,
 ) -> Unit {
   let can_show = self.state is Some(Ticks(_)) &&
     !world.active_stack().notes.is_empty()
@@ -1256,7 +1207,7 @@ fn EdgeTally::sync_slips(
   if want_open {
     if !self.slips_shown {
       self.show_slips(reduce_motion~)
-    } else {
+    } else if dirty {
       self.layout_slips()
     }
   } else if self.slips_shown {
@@ -1323,13 +1274,12 @@ pub fn EdgeTally::sync(
 ) -> Unit {
   let prev = self.state
   let prev_stack = self.last_stack
-  let was_synced = self.has_synced
+  let prev_notes = self.last_world.active_stack().notes
   let next = @core.tally_for(world)
   self.state = next
   self.last_stack = Some(world.active)
   self.last_world = world
   self.last_reduce_motion = reduce_motion
-  self.has_synced = true
   match next {
     None => {
       self.last_screen = None
@@ -1339,22 +1289,24 @@ pub fn EdgeTally::sync(
       self.sync_hover_timer()
     }
     Some(tally) => {
+      let screen = self.screen_frame()
       let need_tab_layout = !self.shown ||
         prev != next ||
-        self.last_screen != Some(self.screen_frame())
+        self.last_screen != Some(screen)
       if need_tab_layout {
         self.ensure_window()
         let same_stack = prev_stack == Some(world.active)
-        let pop_last = was_synced &&
-          !self.offscreen &&
+        let pop_last = !self.offscreen &&
           !reduce_motion &&
           @core.tally_should_pop(prev~, next~, same_stack~)
-        self.layout(tally, pop_last~)
+        self.layout(tally, screen~, pop_last~)
         if !self.shown {
           self.show(reduce_motion~)
         }
       }
-      self.sync_slips(world, reduce_motion~)
+      let slips_dirty = need_tab_layout ||
+        prev_notes != world.active_stack().notes
+      self.sync_slips(world, reduce_motion~, dirty=slips_dirty)
       self.sync_hover_timer()
     }
   }
@@ -1388,7 +1340,7 @@ pub fn EdgeTally::stage_backdrop(
   self.staged_screen = Some(screen)
   self.last_screen = None
   if self.state is Some(tally) {
-    self.layout(tally, pop_last=false)
+    self.layout(tally, screen~, pop_last=false)
   }
   if self.slips_shown {
     self.layout_slips()

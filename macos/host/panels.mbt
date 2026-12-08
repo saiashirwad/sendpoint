@@ -40,14 +40,11 @@ fn set_graphite_background(cv : @AppKit.NSView, opacity : Double) -> Unit {
 }
 
 ///|
-fn style_floating_panel(
+fn configure_floating_window(
   win : @AppKit.NSWindow,
-  width : Double,
-  height : Double,
-  opacity : Double,
-  ignores_mouse~ : Bool,
-  movable~ : Bool,
-) -> (@AppKit.NSView, @AppKit.NSView) {
+  ignores_mouse~ : Bool = true,
+  has_shadow~ : Bool = false,
+) -> Unit {
   win.set_level(3L) // NSFloatingWindowLevel
   win.set_collection_behavior(
     @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
@@ -55,13 +52,23 @@ fn style_floating_panel(
   )
   win.set_opaque(false)
   win.set_background_color(@AppKit.NSColor::clear_color())
-  // The card backdrop casts its own shadow, which follows it during motion.
-  win.set_has_shadow(false)
+  win.set_has_shadow(has_shadow)
+  win.set_ignores_mouse_events(ignores_mouse)
   win.set_hides_on_deactivate(false)
   win.set_released_when_closed(false)
   win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
-  win.set_movable_by_window_background(movable)
-  win.set_ignores_mouse_events(ignores_mouse)
+}
+
+///|
+fn style_floating_panel(
+  win : @AppKit.NSWindow,
+  width : Double,
+  height : Double,
+  opacity : Double,
+) -> (@AppKit.NSView, @AppKit.NSView) {
+  // The card backdrop casts its own shadow, which follows it during motion.
+  configure_floating_window(win, ignores_mouse=false)
+  win.set_movable_by_window_background(true)
   win
   .as_nsappearancecustomization()
   .set_appearance(
@@ -142,14 +149,7 @@ fn create_card_panel(
       )
   }
   let win = panel.as_nswindow()
-  let (backdrop, clip) = style_floating_panel(
-    win,
-    width,
-    height,
-    opacity,
-    ignores_mouse=false,
-    movable=true,
-  )
+  let (backdrop, clip) = style_floating_panel(win, width, height, opacity)
   (win, backdrop, clip)
 }
 
@@ -239,9 +239,11 @@ pub struct Panels {
   ]
   priv editors : Map[Int32, NoteEditor]
   priv current_mode : Ref[@core.Mode]
+  priv emit : (@ui.Out) -> Unit
   priv on_meter_tick : (Double) -> Unit
   priv mut panel_key_monitor : @Foundation.NSObject?
   priv mut global_undo_monitor : @Foundation.NSObject?
+  priv mut global_preview_mouse_monitor : @Foundation.NSObject?
   priv mut applied_opacity : Double
   priv mut card_w : Double
   priv mut card_h : Double
@@ -550,19 +552,103 @@ pub fn Panels::new(
   card_root.set_dark_mode(true)
   on_editor_input.val = fn(s) { card_root.send(@ui.CardMsg::EditorInput(s)) }
 
-  let panel_key_monitor = @AppKit.NSEvent::add_local_monitor_for_events_matching_mask(
-    @AppKit.NSEventMask::key_down() | @AppKit.NSEventMask::left_mouse_down(),
+  let panels : Panels = {
+    card_win,
+    card_surface,
+    card_root,
+    editors,
+    current_mode,
+    emit,
+    on_meter_tick,
+    panel_key_monitor: None,
+    global_undo_monitor: None,
+    global_preview_mouse_monitor: None,
+    applied_opacity: -1.0,
+    card_w: 460.0,
+    card_h: 148.0,
+    card_visible: false,
+    offscreen,
+    timers: Timers::new(),
+    backdrop,
+    clip,
+    root_view,
+    layout_size,
+    note_count: 0,
+    margin: if offscreen {
+      0.0
+    } else {
+      canvas_margin
+    },
+    canvas_w: 460.0,
+    canvas_h: 148.0,
+    presented: { x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
+    presented_alpha: 1.0,
+    display_link: None,
+    link_running: false,
+    fallback_timer: None,
+    last_tick_s: 0.0,
+    meter_accum_ms: 0.0,
+    tweens: [],
+    tween_start_s: 0.0,
+    tween_exits: false,
+    on_screen: false,
+    hint_timer: None,
+    hints_state: -1,
+    reduce_motion,
+    reduce_motion_sent: None,
+    unsubscribe_wakeup: fn() {  },
+    terminate_sub: None,
+    rail: if offscreen {
+      None
+    } else {
+      Some(SelectionRail::new(Timers::new()))
+    },
+    note_text_h,
+    note_shape: false,
+    pin: BottomCentre,
+    passage: None,
+    passage_tie: @core.Free,
+    last_world: None,
+    follow_timer: None,
+    follow_skip: 0,
+    underline: PassageUnderline::new(Timers::new()),
+    tally: EdgeTally::new(
+      Timers::new(),
+      emit~,
+      on_end_edit=fn() {
+        if !offscreen &&
+          card_win.is_visible() &&
+          mode_needs_key(current_mode.val) {
+          card_win.make_key_and_order_front()
+        }
+      },
+      offscreen~,
+    ),
+    staged_line: None,
+  }
+  panels.panel_key_monitor = @AppKit.NSEvent::add_local_monitor_for_events_matching_mask(
+    @AppKit.NSEventMask::key_down() |
+    @AppKit.NSEventMask::left_mouse_down() |
+    @AppKit.NSEventMask::right_mouse_down(),
     handler=fn(ev) {
       let from_card = match ev.window() {
         Some(w) => w.as_object() == card_win.as_object()
         None => false
       }
-      if ev.type_() == @AppKit.NSEventType::left_mouse_down() {
-        // A click anywhere on a transcript preview edits it. The preview
-        // note's read-only text view would otherwise swallow the click.
-        if from_card && current_mode.val is VoicePreview(_, ..) {
-          emit(@ui.Core(@core.EditVoicePreview))
-          return None
+      let is_left = ev.type_() == @AppKit.NSEventType::left_mouse_down()
+      let is_right = ev.type_() == @AppKit.NSEventType::right_mouse_down()
+      if is_left || is_right {
+        // Left-clicking inside a transcript preview edits it (consuming the
+        // click so the read-only text view does not swallow it). Any click
+        // outside the preview surface (including Sendpoint's tally/slips)
+        // closes the preview while keeping the note and letting the click pass
+        // through unchanged.
+        let inside = from_card &&
+          point_in_rect(ev.location_in_window(), rect_of(panels.presented))
+        if is_left || !inside {
+          if panels.handle_preview_click(inside_preview=inside) {
+            return None
+          }
         }
         return Some(ev)
       }
@@ -634,11 +720,8 @@ pub fn Panels::new(
       Some(ev)
     },
   )
-
-  let global_undo_monitor = if offscreen {
-    None
-  } else {
-    @AppKit.NSEvent::add_global_monitor_for_events_matching_mask(
+  if !offscreen {
+    panels.global_undo_monitor = @AppKit.NSEvent::add_global_monitor_for_events_matching_mask(
       @AppKit.NSEventMask::key_down(),
       handler=fn(ev) {
         if current_mode.val is PasteToast(_, ..) {
@@ -652,79 +735,13 @@ pub fn Panels::new(
         }
       },
     )
-  }
-
-  let panels : Panels = {
-    card_win,
-    card_surface,
-    card_root,
-    editors,
-    current_mode,
-    on_meter_tick,
-    panel_key_monitor,
-    global_undo_monitor,
-    applied_opacity: -1.0,
-    card_w: 460.0,
-    card_h: 148.0,
-    card_visible: false,
-    offscreen,
-    timers: Timers::new(),
-    backdrop,
-    clip,
-    root_view,
-    layout_size,
-    note_count: 0,
-    margin: if offscreen {
-      0.0
-    } else {
-      canvas_margin
-    },
-    canvas_w: 460.0,
-    canvas_h: 148.0,
-    presented: { x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
-    presented_alpha: 1.0,
-    display_link: None,
-    link_running: false,
-    fallback_timer: None,
-    last_tick_s: 0.0,
-    meter_accum_ms: 0.0,
-    tweens: [],
-    tween_start_s: 0.0,
-    tween_exits: false,
-    on_screen: false,
-    hint_timer: None,
-    hints_state: -1,
-    reduce_motion,
-    reduce_motion_sent: None,
-    unsubscribe_wakeup: fn() {  },
-    terminate_sub: None,
-    rail: if offscreen {
-      None
-    } else {
-      Some(SelectionRail::new(Timers::new()))
-    },
-    note_text_h,
-    note_shape: false,
-    pin: BottomCentre,
-    passage: None,
-    passage_tie: @core.Free,
-    last_world: None,
-    follow_timer: None,
-    follow_skip: 0,
-    underline: PassageUnderline::new(Timers::new()),
-    tally: EdgeTally::new(
-      Timers::new(),
-      emit~,
-      on_end_edit=fn() {
-        if !offscreen &&
-          card_win.is_visible() &&
-          mode_needs_key(current_mode.val) {
-          card_win.make_key_and_order_front()
-        }
+    panels.global_preview_mouse_monitor = @AppKit.NSEvent::add_global_monitor_for_events_matching_mask(
+      @AppKit.NSEventMask::left_mouse_down() |
+      @AppKit.NSEventMask::right_mouse_down(),
+      handler=fn(_ev) {
+        ignore(panels.handle_preview_click(inside_preview=false))
       },
-      offscreen~,
-    ),
-    staged_line: None,
+    )
   }
   if !offscreen {
     backdrop
@@ -1279,6 +1296,24 @@ pub fn Panels::click_tally_undo(self : Panels) -> Unit {
 }
 
 ///|
+/// Handle a mouse-down while a voice transcript preview may be open: clicking
+/// inside edits the transcript (consuming the click), clicking outside closes
+/// the preview via `PreviewElapsed` while keeping the note (never consuming
+/// the click). Returns `true` only when the click should be consumed.
+pub fn Panels::handle_preview_click(
+  self : Panels,
+  inside_preview~ : Bool,
+) -> Bool {
+  match @core.preview_click_event(self.current_mode.val, inside_preview~) {
+    Some(ev) => {
+      (self.emit)(@ui.Core(ev))
+      inside_preview
+    }
+    None => false
+  }
+}
+
+///|
 /// Whether the edge tally's slips panel is currently unfurled.
 pub fn Panels::slips_shown(self : Panels) -> Bool {
   self.tally.slips_shown()
@@ -1523,12 +1558,6 @@ fn Panels::sync_bracket(self : Panels) -> Unit {
 }
 
 ///|
-/// Track whether the card uses the 9 pt note corner radius.
-fn Panels::set_note_shape(self : Panels, on : Bool) -> Unit {
-  self.note_shape = on
-}
-
-///|
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   let true_prev_mode = self.current_mode.val
   let was_visible = self.card_visible
@@ -1607,7 +1636,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   let beside = self.passage_tie.beside_passage()
   self.card_root.send(@ui.CardMsg::SetBesidePassage(beside))
   let note = @ui.shows_note(world, beside)
-  self.set_note_shape(note)
+  self.note_shape = note
   let passage_w = match self.passage {
     Some(p) if beside => Some(p.w)
     _ => None
@@ -1833,6 +1862,10 @@ pub fn Panels::close(self : Panels) -> Unit {
   if self.global_undo_monitor is Some(mon) {
     @AppKit.NSEvent::remove_monitor(mon)
     self.global_undo_monitor = None
+  }
+  if self.global_preview_mouse_monitor is Some(mon) {
+    @AppKit.NSEvent::remove_monitor(mon)
+    self.global_preview_mouse_monitor = None
   }
   for _, ed in self.editors {
     ed.destroy()

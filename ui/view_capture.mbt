@@ -198,7 +198,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     kids.push(
       if label.is_empty() {
         mono_text(
-          format_elapsed(m.world.meter),
+          @core.elapsed_label(m.world.meter.elapsed_seconds()),
           12.5,
           Primary,
           weight=Medium,

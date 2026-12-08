@@ -122,6 +122,76 @@ test "VoicePreview closes when PreviewElapsed matches" {
 }
 
 ///|
+test "preview_click_event closes VoicePreview on outside click and edits on inside click" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakUp(now_ms=1300L),
+    @core.Final(take=1, "keep this note"),
+  ])
+  let expected_note = @core.Note::new(quote="sel", body="keep this note")
+  assert_eq(
+    @core.preview_click_event(w.mode, inside_preview=false),
+    Some(@core.PreviewElapsed(1)),
+  )
+  let (closed, fx_close) = @core.step(
+    w,
+    @core.preview_click_event(w.mode, inside_preview=false).unwrap(),
+  )
+  assert_eq(closed.mode, @core.Idle)
+  assert_eq(closed.stack(stack_id(0)).notes, [expected_note])
+  assert_eq(fx_close, [])
+  // A later timer firing for the already-closed preview is a no-op.
+  let (after_timer, fx_timer) = @core.step(closed, @core.PreviewElapsed(1))
+  assert_eq(after_timer, closed)
+  assert_eq(fx_timer, [])
+
+  assert_eq(
+    @core.preview_click_event(w.mode, inside_preview=true),
+    Some(@core.EditVoicePreview),
+  )
+  let (editing, _) = @core.step(
+    w,
+    @core.preview_click_event(w.mode, inside_preview=true).unwrap(),
+  )
+  assert_eq(
+    editing.mode,
+    @core.Drafting(
+      @core.Draft::new(quote="sel", body="keep this note"),
+      queue_open=false,
+      view=@core.Capture,
+    ),
+  )
+
+  let other_modes : Array[@core.Mode] = [
+    @core.Idle,
+    @core.Drafting(
+      @core.Draft::new(quote="q", body="b"),
+      queue_open=false,
+      view=@core.Capture,
+    ),
+    @core.VoiceSetup(@core.Draft::new(quote="q"), save=true),
+    @core.Recording(
+      @core.Draft::new(quote="q"),
+      save=true,
+      latched=false,
+      down_ms=0L,
+    ),
+    @core.Transcribing(@core.Draft::new(quote="q"), save=true),
+    @core.Annotating(recording=false),
+    @core.AnnotateTranscribing(image_path="/tmp/a.png"),
+    @core.PasteToast(
+      { stack: stack_id(0), notes: [expected_note], cleared: false, },
+      toast_id=1,
+    ),
+    @core.Notice("Nothing recorded", notice_id=1),
+  ]
+  for m in other_modes {
+    assert_eq(@core.preview_click_event(m, inside_preview=false), None)
+    assert_eq(@core.preview_click_event(m, inside_preview=true), None)
+  }
+}
+
+///|
 test "hybrid voice: tap < 250ms latches until second tap" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L),

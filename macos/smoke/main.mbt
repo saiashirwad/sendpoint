@@ -1087,6 +1087,85 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       fail("capture card-voice-preview-note.png")
     }
 
+    // VoicePreview click-away: clicking outside closes the preview via
+    // PreviewElapsed (keeping the note, hiding card & underline), clicking
+    // inside edits it, and outside clicks in other modes change nothing.
+    let click_world : Ref[@core.World] = {
+      val: { ..@core.World::default(), voice: @core.Ready, },
+    }
+    let click_events : Array[@core.Event] = []
+    emit_hook.val = fn(out) {
+      match out {
+        @ui.Core(ev) => {
+          click_events.push(ev)
+          click_world.val = @core.step(click_world.val, ev).0
+          panels.render(click_world.val)
+        }
+        _ => ()
+      }
+    }
+    let start_voice_preview = (spoken : String) => {
+      let (w1, _) = @core.step(
+        click_world.val,
+        @core.SpeakDown(selection=rec_quote, now_ms=1000L),
+      )
+      let (w2, _) = @core.step(w1, @core.SpeakUp(now_ms=1400L))
+      let (w3, _) = @core.step(w2, @core.Final(take=w2.take, spoken))
+      click_world.val = w3
+      panels.stage_passage(Some(last_line.w), last_line~)
+      panels.render(click_world.val)
+      panels.flush()
+    }
+    start_voice_preview("Keep this spoken note.")
+    let kept_count = click_world.val.active_stack().notes.length()
+    if !panels.card_shown() || panels.underline_state() is Some(_) {
+      fail("voice preview did not show card without underline")
+    }
+    let outside_consumed = panels.handle_preview_click(inside_preview=false)
+    if outside_consumed ||
+      click_world.val.mode != @core.Idle ||
+      click_world.val.active_stack().notes.length() != kept_count ||
+      panels.card_shown() ||
+      panels.underline_state() is Some(_) {
+      fail("outside click in VoicePreview did not close preview and keep note")
+    }
+    // Inside click in VoicePreview enters Drafting to edit the transcript.
+    start_voice_preview("Edit this spoken note.")
+    let inside_consumed = panels.handle_preview_click(inside_preview=true)
+    let editing_ok = match click_world.val.mode {
+      @core.Drafting(d, ..) => d.body == "Edit this spoken note."
+      _ => false
+    }
+    if !inside_consumed || !editing_ok || !panels.card_shown() {
+      fail("inside click in VoicePreview did not open editor")
+    }
+    // Outside clicks in other modes (Drafting, Idle, Notice) change nothing.
+    let before_draft = click_world.val
+    let count_before = click_events.length()
+    if panels.handle_preview_click(inside_preview=false) ||
+      click_world.val != before_draft ||
+      click_events.length() != count_before {
+      fail("outside click in Drafting unexpectedly changed state")
+    }
+    click_world.val = { ..click_world.val, mode: @core.Idle, }
+    panels.render(click_world.val)
+    if panels.handle_preview_click(inside_preview=false) ||
+      click_world.val.mode != @core.Idle ||
+      click_events.length() != count_before {
+      fail("outside click in Idle unexpectedly changed state")
+    }
+    click_world.val = {
+      ..click_world.val,
+      mode: @core.Notice("Nothing recorded", notice_id=9),
+    }
+    panels.render(click_world.val)
+    if panels.handle_preview_click(inside_preview=false) ||
+      !(click_world.val.mode is @core.Notice(_, notice_id=9)) ||
+      click_events.length() != count_before {
+      fail("outside click in Notice unexpectedly changed state")
+    }
+    emit_hook.val = fn(_) { () }
+
     // With no card on screen the meter still runs: a passage-tied
     // recording's ticks reach the world and redraw the line.
     let live : Ref[@core.World] = {
@@ -1522,7 +1601,7 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
       let mut approx_hits : Int32 = 0
       for _ in 0..<n {
         let rt0 = uptime()
-        let (rg, rc) = t.refresh()
+        let (rg, rc, _) = t.refresh()
         let dt = uptime() - rt0
         total_s += dt
         times.push(round_ms(dt))

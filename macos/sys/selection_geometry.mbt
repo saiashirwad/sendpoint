@@ -44,31 +44,27 @@ priv enum EnhancedUiState {
 let enhanced_ui_pids : Map[Int32, EnhancedUiState] = Map([])
 
 ///|
-/// Screen rectangle in macOS Accessibility coordinates (points, top-left
-/// origin of the primary screen).
-#derive(Eq)
-pub(all) struct ScreenRect {
-  x : Double
-  y : Double
-  w : Double
-  h : Double
-}
-
-///|
 /// Bounding box and last-line rectangle of the focused text selection, in
 /// Accessibility screen coordinates (top-left origin of the primary screen).
 /// When `approximate` is true, the rectangles were derived from start/end
 /// element frames rather than exact text-box bounds.
 #derive(Eq)
 pub(all) struct SelectionGeometry {
-  bounds : ScreenRect
-  last_line : ScreenRect
+  bounds : @core.AxRect
+  last_line : @core.AxRect
   approximate : Bool
 }
 
 ///|
-fn screen_rect_of(r : @core.AxRect) -> ScreenRect {
-  { x: r.x, y: r.y, w: r.w, h: r.h, }
+fn set_ax_timeout(
+  el : @ApplicationServices.AXUIElement,
+  timeout_s : Double,
+) -> Unit {
+  ignore(
+    @ApplicationServices.axui_element_set_messaging_timeout(el, timeout_s) catch {
+      _ => @ApplicationServices.AXError::failure()
+    },
+  )
 }
 
 ///|
@@ -348,13 +344,7 @@ pub fn sp_restore_enhanced_ui() -> Unit {
         }
         if app_opt is Some(app) {
           app.with_raw(fn(raw_app) {
-            ignore(
-              @ApplicationServices.axui_element_set_messaging_timeout(
-                raw_app, ax_focus_timeout_s,
-              ) catch {
-                _ => @ApplicationServices.AXError::failure()
-              },
-            )
+            set_ax_timeout(raw_app, ax_focus_timeout_s)
             attr.with_raw(fn(raw_attr) {
               ignore(
                 @ApplicationServices.axui_element_set_attribute_value(
@@ -438,7 +428,7 @@ fn unpack_cf_range(cf : @Objc2Runtime.CFType) -> (Int64, Int64)? {
 }
 
 ///|
-fn unpack_cg_rect(cf : @Objc2Runtime.CFType) -> ScreenRect? {
+fn unpack_cg_rect(cf : @Objc2Runtime.CFType) -> @core.AxRect? {
   guard @ApplicationServices.AXValue::try_from_cftype(cf) is Some(axval) else {
     return None
   }
@@ -462,22 +452,13 @@ fn unpack_cg_rect(cf : @Objc2Runtime.CFType) -> ScreenRect? {
 }
 
 ///|
-fn rect_valid(r : ScreenRect) -> Bool {
+fn rect_valid(r : @core.AxRect) -> Bool {
   !r.x.is_nan() &&
   !r.y.is_nan() &&
   !r.w.is_nan() &&
   !r.h.is_nan() &&
   r.w > 1.0 &&
   r.h > 0.0
-}
-
-///|
-fn rect_union(a : ScreenRect, b : ScreenRect) -> ScreenRect {
-  let left = a.x.min(b.x)
-  let top = a.y.min(b.y)
-  let right = (a.x + a.w).max(b.x + b.w)
-  let bottom = (a.y + a.h).max(b.y + b.h)
-  { x: left, y: top, w: right - left, h: bottom - top, }
 }
 
 ///|
@@ -536,7 +517,7 @@ fn AxQuery::bounds_for_range(
   el : @ApplicationServices.AXUIElement,
   location : Int64,
   length : Int64,
-) -> AxCall[ScreenRect] {
+) -> AxCall[@core.AxRect] {
   if length <= 0L {
     return Unavailable
   }
@@ -566,7 +547,7 @@ fn AxQuery::line_selected_bounds(
   line : Int64,
   sel_start : Int64,
   sel_end : Int64,
-) -> AxCall[ScreenRect] {
+) -> AxCall[@core.AxRect] {
   match self.range_for_line(el, line) {
     Abort => Abort
     Unavailable => Unavailable
@@ -592,20 +573,13 @@ fn AxQuery::element_frame(
     guard @ApplicationServices.AXUIElement::try_from_cftype(raw) is Some(sub_el) else {
       return None
     }
-    ignore(
-      @ApplicationServices.axui_element_set_messaging_timeout(
-        sub_el, ax_call_timeout_s,
-      ) catch {
-        _ => @ApplicationServices.AXError::failure()
-      },
-    )
+    set_ax_timeout(sub_el, ax_call_timeout_s)
     match self.copy_attr(sub_el, "AXFrame") {
       Abort | Unavailable => None
       Ok(frame_cf) =>
         frame_cf.with_raw(fn(raw_frame) {
           match unpack_cg_rect(raw_frame) {
-            Some(r) if rect_valid(r) =>
-              Some({ x: r.x, y: r.y, w: r.w, h: r.h, })
+            Some(r) if rect_valid(r) => Some(r)
             _ => None
           }
         })
@@ -730,11 +704,7 @@ fn AxQuery::marker_geometry(
         }
         match @core.approx_selection_rects(start_rect, end_rect) {
           Some((bounds, last_line)) =>
-            Some({
-              bounds: screen_rect_of(bounds),
-              last_line: screen_rect_of(last_line),
-              approximate: true,
-            })
+            Some({ bounds, last_line, approximate: true, })
           None => None
         }
       })
@@ -783,7 +753,7 @@ fn AxQuery::range_geometry(
   // Multi-line selection: query last line's selected rect, then whole-selection
   // bounding box (falling back to union of first-line and last-line rects if
   // whole-selection bounds is unavailable or empty).
-  let last_rect : ScreenRect? = match
+  let last_rect : @core.AxRect? = match
     self.line_selected_bounds(el, last_line, loc, end) {
     Abort => return None
     Unavailable => None
@@ -803,7 +773,7 @@ fn AxQuery::range_geometry(
           match last_rect {
             Some(last_r) =>
               Some({
-                bounds: rect_union(first_r, last_r),
+                bounds: @core.AxRect::union(first_r, last_r),
                 last_line: last_r,
                 approximate: false,
               })
@@ -858,10 +828,11 @@ pub fn SelectionTarget::release(self : SelectionTarget) -> Unit {
 
 ///|
 /// Re-query selection geometry directly on the captured Accessibility element,
-/// returning `(geometry, ax_call_count, aborted)`. Enforces tight refresh
-/// limits (constant call count, 0.05 s per-call timeout, 0.15 s overall
-/// deadline, stop at the first timeout).
-pub fn SelectionTarget::refresh_checked(
+/// skipping `AXManualAccessibility` and `AXFocusedUIElement`, and returning
+/// `(geometry, ax_call_count, aborted)`. Enforces tight refresh limits
+/// (constant call count, 0.05 s per-call timeout, 0.15 s overall deadline, stop
+/// at the first timeout).
+pub fn SelectionTarget::refresh(
   self : SelectionTarget,
 ) -> (SelectionGeometry?, Int32, Bool) {
   if !@ApplicationServices.ax_check_process_trusted() {
@@ -873,16 +844,6 @@ pub fn SelectionTarget::refresh_checked(
   let q = AxQuery::new(ax_refresh_deadline_s)
   let geom = el.with_raw(fn(focused) { q.focused_geometry(focused) })
   (geom, q.calls, q.aborted)
-}
-
-///|
-/// Re-query selection geometry directly on the captured Accessibility element,
-/// skipping `AXManualAccessibility` and `AXFocusedUIElement`.
-pub fn SelectionTarget::refresh(
-  self : SelectionTarget,
-) -> (SelectionGeometry?, Int32) {
-  let (geom, calls, _) = self.refresh_checked()
-  (geom, calls)
 }
 
 ///|
@@ -909,13 +870,7 @@ fn capture_for_pid_internal(
     guard app_opt is Some(app) else { return (None, None, q.calls, false) }
     app_retained = Some(app)
     app.with_raw(fn(raw_app) {
-      ignore(
-        @ApplicationServices.axui_element_set_messaging_timeout(
-          raw_app, ax_focus_timeout_s,
-        ) catch {
-          _ => @ApplicationServices.AXError::failure()
-        },
-      )
+      set_ax_timeout(raw_app, ax_focus_timeout_s)
       let (ok, supported) = q.enable_manual_ax(raw_app, pid)
       manual_supported = supported
       if !ok {
@@ -932,13 +887,7 @@ fn capture_for_pid_internal(
     }
     guard sys_opt is Some(sys) else { return (None, None, q.calls, false) }
     sys.with_raw(fn(raw_sys) {
-      ignore(
-        @ApplicationServices.axui_element_set_messaging_timeout(
-          raw_sys, ax_focus_timeout_s,
-        ) catch {
-          _ => @ApplicationServices.AXError::failure()
-        },
-      )
+      set_ax_timeout(raw_sys, ax_focus_timeout_s)
       match q.copy_attr(raw_sys, "AXFocusedUIElement") {
         Ok(cf) => Some(cf)
         Unavailable | Abort => None
@@ -964,13 +913,7 @@ fn capture_for_pid_internal(
         target_pid.val = focused_pid.val
       }
     }
-    ignore(
-      @ApplicationServices.axui_element_set_messaging_timeout(
-        focused, ax_call_timeout_s,
-      ) catch {
-        _ => @ApplicationServices.AXError::failure()
-      },
-    )
+    set_ax_timeout(focused, ax_call_timeout_s)
     let geom = q.focused_geometry(focused)
     let retained = if q.aborted {
       None
@@ -1003,13 +946,7 @@ fn capture_for_pid_internal(
         }
         if app_opt is Some(app) {
           app.with_raw(fn(raw_app) {
-            ignore(
-              @ApplicationServices.axui_element_set_messaging_timeout(
-                raw_app, ax_focus_timeout_s,
-              ) catch {
-                _ => @ApplicationServices.AXError::failure()
-              },
-            )
+            set_ax_timeout(raw_app, ax_focus_timeout_s)
             let (ok, supported) = q.enable_manual_ax(raw_app, target_pid.val)
             if ok {
               awaiting_exact = q.maybe_enable_enhanced_ui(
@@ -1056,24 +993,6 @@ pub fn sp_selection_capture_for_pid(
 }
 
 ///|
-/// Query the selection's bounding box and last-line rectangle (top-left origin
-/// screen points) for `pid` (or the system-wide focused element when
-/// `pid <= 0`), returning `(geometry, ax_call_count)`.
-pub fn sp_selection_geometry_for_pid(
-  pid : Int32,
-  allow_enhanced_ui~ : Bool = true,
-) -> (SelectionGeometry?, Int32) {
-  let (geom, target, calls) = sp_selection_capture_for_pid(
-    pid,
-    allow_enhanced_ui~,
-  )
-  if target is Some(t) {
-    t.release()
-  }
-  (geom, calls)
-}
-
-///|
 /// Capture the frontmost app's text selection geometry along with a reusable
 /// `SelectionTarget` for cheap follow refreshes and whether
 /// `AXEnhancedUserInterface` is active for that pid (so a caller without exact
@@ -1102,5 +1021,12 @@ pub fn sp_selection_capture(
 pub fn sp_selection_geometry(
   allow_enhanced_ui~ : Bool = true,
 ) -> SelectionGeometry? {
-  sp_selection_geometry_for_pid(frontmost_pid(), allow_enhanced_ui~).0
+  let (geom, target, _) = sp_selection_capture_for_pid(
+    frontmost_pid(),
+    allow_enhanced_ui~,
+  )
+  if target is Some(t) {
+    t.release()
+  }
+  geom
 }

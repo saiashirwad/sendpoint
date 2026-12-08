@@ -128,6 +128,7 @@ pub fn Panels::click_tally_undo(Self) -> Unit
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
 pub fn Panels::flush_slips(Self) -> Unit
+pub fn Panels::handle_preview_click(Self, inside_preview~ : Bool) -> Bool
 pub fn Panels::measure_motion_cost(Self, frames? : Int32) -> (Double, Double, Double)
 pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit

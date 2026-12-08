@@ -74,6 +74,8 @@ pub fn pin_for_passage(PanelFrame, reserve_h~ : Double, screen~ : PanelFrame) ->
 
 pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, reduce_motion? : Bool) -> Array[Tween]
 
+pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
+
 pub let reduced_fade_ms : Double
 
 pub let screen_edge : Double

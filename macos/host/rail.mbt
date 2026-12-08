@@ -13,17 +13,6 @@ let rail_gap : Double = 9.0
 let rail_width : Double = 2.5
 
 ///|
-/// The one accent colour: ember `#FF6A3D`.
-fn ember_cg_color() -> @CoreGraphics.CGColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    1.0,
-    green=106.0 / 255.0,
-    blue=61.0 / 255.0,
-    alpha=1.0,
-  ).cg_color()
-}
-
-///|
 /// Clear margin around the bar inside the overlay window.
 let rail_pad : Double = 14.0
 
@@ -96,7 +85,7 @@ pub fn reset_rail_query_counts() -> Unit {
 }
 
 ///|
-fn to_appkit_frame(r : @sys.ScreenRect) -> @core.PanelFrame {
+fn to_appkit_frame(r : @core.AxRect) -> @core.PanelFrame {
   { x: r.x, y: primary_screen_height() - r.y - r.h, w: r.w, h: r.h, }
 }
 
@@ -192,7 +181,7 @@ pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
   rail_refresh_count.val += 1
   let next = match self.target {
     Some(t) => {
-      let (rg, _, aborted) = t.refresh_checked()
+      let (rg, _, aborted) = t.refresh()
       match rg {
         Some(g) => Some(g)
         None =>
@@ -280,18 +269,7 @@ fn SelectionRail::ensure_window(
   )
   panel.set_becomes_key_only_if_needed(true)
   let win = panel.as_nswindow()
-  win.set_level(3L) // NSFloatingWindowLevel
-  win.set_collection_behavior(
-    @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
-    @AppKit.NSWindowCollectionBehavior::full_screen_auxiliary(),
-  )
-  win.set_opaque(false)
-  win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(false)
-  win.set_ignores_mouse_events(true)
-  win.set_hides_on_deactivate(false)
-  win.set_released_when_closed(false)
-  win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
+  configure_floating_window(win)
   let content = @AppKit.NSView::with_frame(rect)
   content.set_wants_layer(true)
   win.set_view(view=content)
@@ -300,7 +278,7 @@ fn SelectionRail::ensure_window(
   root.set_opacity(0.0)
   host.add_sublayer(root)
   let bar = @QuartzCore.CALayer::new()
-  bar.set_background_color(Some(ember_cg_color()))
+  bar.set_background_color(Some(ember_color().cg_color()))
   bar.set_corner_radius(rail_width * 0.5)
   root.add_sublayer(bar)
   self.win = Some(win)

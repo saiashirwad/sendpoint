@@ -72,8 +72,6 @@ pub fn sp_selection_capture_for_pid(Int32, allow_enhanced_ui? : Bool) -> (Select
 
 pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
 
-pub fn sp_selection_geometry_for_pid(Int32, allow_enhanced_ui? : Bool) -> (SelectionGeometry?, Int32)
-
 pub fn sp_selection_read() -> String?
 
 pub fn sp_speech_cancel() -> Unit
@@ -102,25 +100,16 @@ pub(all) enum NativeEvent {
 }
 
 #derive(Eq)
-pub(all) struct ScreenRect {
-  x : Double
-  y : Double
-  w : Double
-  h : Double
-}
-
-#derive(Eq)
 pub(all) struct SelectionGeometry {
-  bounds : ScreenRect
-  last_line : ScreenRect
+  bounds : @core.AxRect
+  last_line : @core.AxRect
   approximate : Bool
 }
 
 pub struct SelectionTarget {
   // private fields
 }
-pub fn SelectionTarget::refresh(Self) -> (SelectionGeometry?, Int32)
-pub fn SelectionTarget::refresh_checked(Self) -> (SelectionGeometry?, Int32, Bool)
+pub fn SelectionTarget::refresh(Self) -> (SelectionGeometry?, Int32, Bool)
 pub fn SelectionTarget::release(Self) -> Unit
 
 // Type aliases

@@ -96,7 +96,7 @@ pub fn PassageUnderline::state(self : PassageUnderline) -> @core.Underline? {
 fn line_layer() -> @QuartzCore.CAShapeLayer {
   let l = @QuartzCore.CAShapeLayer::new()
   l.set_fill_color(None)
-  l.set_stroke_color(Some(ember_cg_color()))
+  l.set_stroke_color(Some(ember_color().cg_color()))
   l.set_line_width(underline_stroke)
   l.set_line_cap(@QuartzCore.k_ca_line_cap_round().unwrap_or("round"))
   l.set_line_join(@QuartzCore.k_ca_line_join_round().unwrap_or("round"))
@@ -117,18 +117,7 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
   )
   panel.set_becomes_key_only_if_needed(true)
   let win = panel.as_nswindow()
-  win.set_level(3L) // NSFloatingWindowLevel
-  win.set_collection_behavior(
-    @AppKit.NSWindowCollectionBehavior::can_join_all_spaces() |
-    @AppKit.NSWindowCollectionBehavior::full_screen_auxiliary(),
-  )
-  win.set_opaque(false)
-  win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(false)
-  win.set_ignores_mouse_events(true)
-  win.set_hides_on_deactivate(false)
-  win.set_released_when_closed(false)
-  win.set_animation_behavior(@AppKit.NSWindowAnimationBehavior::none())
+  configure_floating_window(win)
   let content = @AppKit.NSView::with_frame(rect)
   content.set_wants_layer(true)
   win.set_view(view=content)

@@ -102,10 +102,6 @@ let enter_rise_px : Double = 6.0
 let hint_fade_ms : Double = 150.0
 
 ///|
-/// Plain fade used for every transition under "Reduce motion".
-let reduced_fade_ms : Double = 120.0
-
-///|
 let hairline_class : String = "bg-[#FFFFFF14]"
 
 ///|
@@ -199,9 +195,4 @@ fn shortcut_display(sc : @core.Shortcut?) -> String {
     Some(s) => s.label()
     None => "Off"
   }
-}
-
-///|
-fn format_elapsed(meter : @core.Meter) -> String {
-  @core.elapsed_label(meter.elapsed_seconds())
 }

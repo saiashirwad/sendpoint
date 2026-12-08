@@ -48,7 +48,7 @@ fn start_transitions(m : CardModel, w : @core.World) -> Unit {
     m.enter.set(0.0)
     m.enter.timing(
       1.0,
-      duration_ms=if reduce { reduced_fade_ms } else { enter_ms },
+      duration_ms=if reduce { @core.reduced_fade_ms } else { enter_ms },
       easing=EaseOut,
     )
   }
