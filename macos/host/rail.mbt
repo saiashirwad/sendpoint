@@ -1,8 +1,10 @@
 ///|
-/// Selection margin rail: a quiet 2.5px aurora bar just left of the text a
-/// note is about, in its own transparent, click-through, non-activating
-/// overlay panel. A static snapshot of the selection's line rects taken when
-/// the note starts (it does not follow scrolling).
+/// The bracket: a plain 2.5 pt ember bar just left of the text a note is
+/// about, in its own transparent, click-through, non-activating overlay
+/// panel. While the note hangs below the passage the bar runs on down to the
+/// note's bottom edge. The selection's geometry (bounding box and last line)
+/// is read when the note starts and re-read by `refresh` so the bar follows
+/// the text as it scrolls.
 
 ///|
 let rail_gap : Double = 9.0
@@ -11,7 +13,15 @@ let rail_gap : Double = 9.0
 let rail_width : Double = 2.5
 
 ///|
-let rail_halo_width : Double = 7.0
+/// The one accent colour: ember `#FF6A3D`.
+fn ember_cg_color() -> @CoreGraphics.CGColor {
+  @AppKit.NSColor::color_with_srgb_red(
+    1.0,
+    green=106.0 / 255.0,
+    blue=61.0 / 255.0,
+    alpha=1.0,
+  ).cg_color()
+}
 
 ///|
 /// Clear margin around the bar inside the overlay window.
@@ -24,21 +34,32 @@ let rail_fade_in_s : Double = 0.2
 let rail_fade_out_s : Double = 0.16
 
 ///|
-/// Halo opacity while not recording.
-pub let rail_calm_halo : Double = 0.2
-
-///|
 pub struct SelectionRail {
   priv timers : Timers
   priv mut win : @AppKit.NSWindow?
   priv mut root : @QuartzCore.CALayer?
-  priv mut halo : @QuartzCore.CAGradientLayer?
-  /// Selection line rects (x, y, w, h; top-left origin) of the current note.
-  priv mut rects : Array[(Double, Double, Double, Double)]
+  priv mut bar : @QuartzCore.CALayer?
+  /// Selection bounding box and last-line rect (top-left origin) of the current note.
+  priv mut geometry : @sys.SelectionGeometry?
+  /// Retained Accessibility element captured with `geometry`, reused on follow refreshes.
+  priv mut target : @sys.SelectionTarget?
+  /// Whether `AXEnhancedUserInterface` opt-in is allowed by config.
+  priv mut allow_enhanced_ui : Bool
+  /// Media-time deadline while waiting for exact bounds after enabling
+  /// `AXEnhancedUserInterface` (0.0 when not waiting).
+  priv mut awaiting_exact_until : Double
   priv mut shown : Bool
+  /// How far the bar runs on below the passage (down to a note under it).
+  priv mut tail : Double
   /// Bumped on every show/hide so a stale fade-out never orders out.
   priv mut gen : Int32
 }
+
+///|
+/// Window (seconds) during which a pointer-fallback note keeps polling for
+/// exact bounds after enabling `AXEnhancedUserInterface` (~2 s Chromium
+/// debounce plus margin).
+let await_exact_window_s : Double = 5.0
 
 ///|
 pub fn SelectionRail::new(timers : Timers) -> SelectionRail {
@@ -46,29 +67,186 @@ pub fn SelectionRail::new(timers : Timers) -> SelectionRail {
     timers,
     win: None,
     root: None,
-    halo: None,
-    rects: [],
+    bar: None,
+    geometry: None,
+    target: None,
+    allow_enhanced_ui: true,
+    awaiting_exact_until: 0.0,
     shown: false,
+    tail: 0.0,
     gen: 0,
   }
 }
 
 ///|
-/// Snapshot the frontmost app's selection; call before the card takes focus.
-pub fn SelectionRail::capture(self : SelectionRail) -> Unit {
-  self.rects = @sys.sp_selection_line_rects()
+let rail_capture_count : Ref[Int32] = { val: 0, }
+
+///|
+let rail_refresh_count : Ref[Int32] = { val: 0, }
+
+///|
+pub fn rail_query_counts() -> (Int32, Int32) {
+  (rail_capture_count.val, rail_refresh_count.val)
 }
 
 ///|
-/// Forget the selection and fade the rail out.
+pub fn reset_rail_query_counts() -> Unit {
+  rail_capture_count.val = 0
+  rail_refresh_count.val = 0
+}
+
+///|
+fn to_appkit_frame(r : @sys.ScreenRect) -> @core.PanelFrame {
+  { x: r.x, y: primary_screen_height() - r.y - r.h, w: r.w, h: r.h, }
+}
+
+///|
+fn SelectionRail::drop_target(self : SelectionRail) -> Unit {
+  if self.target is Some(t) {
+    t.release()
+    self.target = None
+  }
+}
+
+///|
+/// Snapshot the frontmost app's selection and retain its AX element for cheap
+/// follow refreshes; call before the card takes focus.
+pub fn SelectionRail::capture(
+  self : SelectionRail,
+  allow_enhanced_ui~ : Bool = true,
+) -> Unit {
+  self.drop_target()
+  self.allow_enhanced_ui = allow_enhanced_ui
+  rail_capture_count.val += 1
+  let (geom, target, awaiting_exact) = @sys.sp_selection_capture(
+    allow_enhanced_ui~,
+  )
+  self.geometry = geom
+  self.target = target
+  self.awaiting_exact_until = if awaiting_exact {
+    @QuartzCore.ca_current_media_time() + await_exact_window_s
+  } else {
+    0.0
+  }
+}
+
+///|
+/// Forget the selection, release the cached AX element, and fade the rail out.
 pub fn SelectionRail::clear(self : SelectionRail) -> Unit {
-  self.rects = []
-  self.set_visible(false, false)
+  self.drop_target()
+  self.geometry = None
+  self.awaiting_exact_until = 0.0
+  self.tail = 0.0
+  self.set_visible(false)
 }
 
 ///|
-pub fn SelectionRail::has_rects(self : SelectionRail) -> Bool {
-  !self.rects.is_empty()
+pub fn SelectionRail::has_geometry(self : SelectionRail) -> Bool {
+  self.geometry is Some(_)
+}
+
+///|
+/// True when the captured geometry is approximate (derived from element frames
+/// rather than exact text-box bounds).
+pub fn SelectionRail::is_approximate(self : SelectionRail) -> Bool {
+  match self.geometry {
+    Some(g) => g.approximate
+    None => false
+  }
+}
+
+///|
+/// True while waiting for exact bounds to arrive after enabling
+/// `AXEnhancedUserInterface` on a Chromium-family browser.
+pub fn SelectionRail::awaiting_exact(self : SelectionRail) -> Bool {
+  self.awaiting_exact_until > 0.0 &&
+  @QuartzCore.ca_current_media_time() < self.awaiting_exact_until
+}
+
+///|
+/// The selected passage's bounding box in AppKit screen points (y up), or
+/// `None` when the app reported no geometry for the selection.
+pub fn SelectionRail::bounds(self : SelectionRail) -> @core.PanelFrame? {
+  self.geometry.map(fn(g) { to_appkit_frame(g.bounds) })
+}
+
+///|
+/// The passage's last (lowest) line in AppKit screen points (y up).
+pub fn SelectionRail::last_line(self : SelectionRail) -> @core.PanelFrame? {
+  self.geometry.map(fn(g) { to_appkit_frame(g.last_line) })
+}
+
+///|
+/// Re-read the selection's geometry using the retained AX element when present
+/// (dropping it and falling back to one full query if the refresh fails); true
+/// when the passage moved or changed (including upgrading from approximate to
+/// exact), in which case a visible rail has already followed it. A selection
+/// the app no longer reports keeps its last geometry, so the note stays where
+/// it is.
+pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
+  let awaiting = self.awaiting_exact()
+  if !awaiting {
+    self.awaiting_exact_until = 0.0
+  }
+  guard self.geometry is Some(_) || awaiting else { return false }
+  rail_refresh_count.val += 1
+  let next = match self.target {
+    Some(t) => {
+      let (rg, _, aborted) = t.refresh_checked()
+      match rg {
+        Some(g) => Some(g)
+        None =>
+          if !aborted && awaiting && self.geometry is None {
+            // Still waiting for Chromium's debounce on a live element; avoid
+            // repeated full captures.
+            None
+          } else {
+            self.drop_target()
+            let (g, fresh_target, _) = @sys.sp_selection_capture(
+              allow_enhanced_ui=self.allow_enhanced_ui,
+            )
+            self.target = fresh_target
+            g
+          }
+      }
+    }
+    None => {
+      let (g, fresh_target, _) = @sys.sp_selection_capture(
+        allow_enhanced_ui=self.allow_enhanced_ui,
+      )
+      self.target = fresh_target
+      g
+    }
+  }
+  match next {
+    Some(g) => {
+      if !g.approximate {
+        self.awaiting_exact_until = 0.0
+      }
+      if Some(g) != self.geometry {
+        self.geometry = Some(g)
+        if self.shown {
+          ignore(self.layout())
+        }
+        true
+      } else {
+        false
+      }
+    }
+    None => false
+  }
+}
+
+///|
+/// Run the bar `tail` points on below the passage (0: the passage only).
+pub fn SelectionRail::set_tail(self : SelectionRail, tail : Double) -> Unit {
+  if tail == self.tail {
+    return
+  }
+  self.tail = tail
+  if self.shown {
+    ignore(self.layout())
+  }
 }
 
 ///|
@@ -121,26 +299,27 @@ fn SelectionRail::ensure_window(
   let root = @QuartzCore.CALayer::new()
   root.set_opacity(0.0)
   host.add_sublayer(root)
+  let bar = @QuartzCore.CALayer::new()
+  bar.set_background_color(Some(ember_cg_color()))
+  bar.set_corner_radius(rail_width * 0.5)
+  root.add_sublayer(bar)
   self.win = Some(win)
   self.root = Some(root)
+  self.bar = Some(bar)
   Some((win, root))
 }
 
 ///|
-/// Gradient masked to a rounded vertical strip.
-fn rail_strip(
-  bounds : @CoreFoundation.CGRect,
-  strip : @CoreFoundation.CGRect,
-  flowing : Bool,
-) -> @QuartzCore.CAGradientLayer {
-  let g = aurora_gradient(vertical=true, flowing~)
-  g.as_calayer().set_frame(bounds)
-  let mask = @QuartzCore.CAShapeLayer::new()
-  mask.set_fill_color(Some(hex_cg_color("#FFFFFF")))
-  mask.as_calayer().set_frame(bounds)
-  set_rounded_path(mask, strip, strip.size.width * 0.5)
-  g.as_calayer().set_mask(Some(mask.as_calayer()))
-  g
+fn ns_str(s : String) -> @Foundation.NSString {
+  @Foundation.NSString::of(s)
+}
+
+///|
+fn timing_named(name : String?) -> @QuartzCore.CAMediaTimingFunction? {
+  match name {
+    Some(n) => Some(@QuartzCore.CAMediaTimingFunction::function_with_name(n))
+    None => None
+  }
 }
 
 ///|
@@ -150,12 +329,16 @@ fn fade(
   to : Double,
   s : Double,
 ) -> Unit {
-  without_actions(fn() { layer.set_opacity(to) })
+  @QuartzCore.CATransaction::without_actions(fn() { layer.set_opacity(to) })
   let anim = @QuartzCore.CABasicAnimation::animation_with_key_path(
     Some(ns_str("opacity")),
   )
-  anim.set_from_value(Some(ns_num(from).as_nsobject()))
-  anim.set_to_value(Some(ns_num(to).as_nsobject()))
+  anim.set_from_value(
+    Some(@Foundation.NSNumber::number_with_double(from).as_nsobject()),
+  )
+  anim.set_to_value(
+    Some(@Foundation.NSNumber::number_with_double(to).as_nsobject()),
+  )
   anim.as_camediatiming().set_duration(s)
   anim
   .as_caanimation()
@@ -166,67 +349,40 @@ fn fade(
 }
 
 ///|
-fn SelectionRail::show(self : SelectionRail, reduce_motion : Bool) -> Unit {
-  guard !self.rects.is_empty() else { return }
-  guard self.ensure_window() is Some((win, root)) else { return }
-  let mut top = self.rects[0].1
-  let mut bottom = self.rects[0].1 + self.rects[0].3
-  let mut left = self.rects[0].0
-  for r in self.rects {
-    top = top.min(r.1)
-    bottom = bottom.max(r.1 + r.3)
-    left = left.min(r.0)
-  }
-  let span = (bottom - top).max(4.0)
-  let x = left - rail_gap
+/// Put the overlay beside the current geometry, from the passage's top down to
+/// its bottom plus `tail`.
+fn SelectionRail::layout(
+  self : SelectionRail,
+) -> (@AppKit.NSWindow, @QuartzCore.CALayer)? {
+  guard self.bounds() is Some(b) else { return None }
+  guard self.ensure_window() is Some((win, root)) else { return None }
+  let span = (b.h + self.tail).max(4.0)
+  let x = b.x - rail_gap
   let w = 2.0 * rail_pad
   let h = span + 2.0 * rail_pad
   win.set_frame(
-    @CoreFoundation.CGRect::new(
-      x - rail_pad,
-      primary_screen_height() - bottom - rail_pad,
-      w,
-      h,
-    ),
+    @CoreFoundation.CGRect::new(x - rail_pad, b.y - self.tail - rail_pad, w, h),
     display=false,
   )
-  let bounds = @CoreFoundation.CGRect::new(0.0, 0.0, w, h)
-  let cx = rail_pad
-  without_actions(fn() {
-    if root.sublayers() is Some(old) {
-      for i in 0..<old.len() {
-        let l : @QuartzCore.CALayer? = old.get_as(i)
-        if l is Some(layer) {
-          layer.remove_from_superlayer()
-        }
-      }
+  @QuartzCore.CATransaction::without_actions(fn() {
+    root.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, w, h))
+    if self.bar is Some(bar) {
+      bar.set_frame(
+        @CoreFoundation.CGRect::new(
+          rail_pad - rail_width * 0.5,
+          rail_pad,
+          rail_width,
+          span,
+        ),
+      )
     }
-    root.set_frame(bounds)
-    let halo = rail_strip(
-      bounds,
-      @CoreFoundation.CGRect::new(
-        cx - rail_halo_width * 0.5,
-        rail_pad - 2.0,
-        rail_halo_width,
-        span + 4.0,
-      ),
-      !reduce_motion,
-    )
-    halo.as_calayer().set_opacity(rail_calm_halo)
-    let bar = rail_strip(
-      bounds,
-      @CoreFoundation.CGRect::new(
-        cx - rail_width * 0.5,
-        rail_pad,
-        rail_width,
-        span,
-      ),
-      !reduce_motion,
-    )
-    root.add_sublayer(halo.as_calayer())
-    root.add_sublayer(bar.as_calayer())
-    self.halo = Some(halo)
   })
+  Some((win, root))
+}
+
+///|
+fn SelectionRail::show(self : SelectionRail) -> Unit {
+  guard self.layout() is Some((win, root)) else { return }
   win.set_alpha_value(1.0)
   win.order_front_regardless()
   fade(root, 0.0, 1.0, rail_fade_in_s)
@@ -245,35 +401,24 @@ fn SelectionRail::hide(self : SelectionRail) -> Unit {
 }
 
 ///|
-/// Show or hide the rail (no-op when unchanged; never shows without rects).
-pub fn SelectionRail::set_visible(
-  self : SelectionRail,
-  on : Bool,
-  reduce_motion : Bool,
-) -> Unit {
-  let want = on && !self.rects.is_empty()
+/// Show or hide the rail (no-op when unchanged; never shows without geometry).
+pub fn SelectionRail::set_visible(self : SelectionRail, on : Bool) -> Unit {
+  let want = on && self.geometry is Some(_)
   if want == self.shown {
     return
   }
   self.shown = want
   self.gen += 1
   if want {
-    self.show(reduce_motion)
+    self.show()
   } else {
     self.hide()
   }
 }
 
 ///|
-/// Halo opacity behind the bar (follows speech while recording).
-pub fn SelectionRail::set_halo(self : SelectionRail, opacity : Double) -> Unit {
-  if self.shown && self.halo is Some(h) {
-    without_actions(fn() { h.as_calayer().set_opacity(opacity) })
-  }
-}
-
-///|
 pub fn SelectionRail::close(self : SelectionRail) -> Unit {
+  self.drop_target()
   self.shown = false
   self.gen += 1
   if self.win is Some(w) {

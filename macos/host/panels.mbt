@@ -26,7 +26,7 @@ fn make_card_backdrop(
           1.0,
           green=1.0,
           blue=1.0,
-          alpha=0.07,
+          alpha=0.10,
         ).cg_color(),
       ),
     )
@@ -170,16 +170,13 @@ fn point_in_rect(
 }
 
 ///|
-fn bottom_centre_frame(
-  width : Double,
-  height : Double,
-) -> @CoreFoundation.CGRect {
-  let mouse = @AppKit.NSEvent::mouse_location()
+/// Visible frame of the screen holding `pt` (the main screen when none does).
+fn visible_frame_at(pt : @CoreFoundation.CGPoint) -> @core.PanelFrame {
   let screens = @AppKit.NSScreen::screens()
   let mut target : @AppKit.NSScreen? = None
   for i in 0..<screens.len() {
     let sc_opt : @AppKit.NSScreen? = screens.get_as(i)
-    if sc_opt is Some(sc) && point_in_rect(mouse, sc.frame()) {
+    if sc_opt is Some(sc) && point_in_rect(pt, sc.frame()) {
       target = Some(sc)
       break
     }
@@ -188,13 +185,47 @@ fn bottom_centre_frame(
     Some(sc) => Some(sc)
     None => @AppKit.NSScreen::main_screen()
   }
-  let vf = match chosen {
-    Some(sc) => sc.visible_frame()
-    None => @CoreFoundation.CGRect::new(0.0, 0.0, 1440.0, 900.0)
+  match chosen {
+    Some(sc) => {
+      let vf = sc.visible_frame()
+      { x: vf.origin.x, y: vf.origin.y, w: vf.size.width, h: vf.size.height, }
+    }
+    None => { x: 0.0, y: 0.0, w: 1440.0, h: 900.0, }
   }
-  let x = vf.origin.x + (vf.size.width - width) * 0.5
-  let y = vf.origin.y + 44.0
-  @CoreFoundation.CGRect::new(x, y, width, height)
+}
+
+///|
+/// Bottom centre of the screen under the pointer.
+fn bottom_centre_frame(width : Double, height : Double) -> @core.PanelFrame {
+  let vf = visible_frame_at(@AppKit.NSEvent::mouse_location())
+  { x: vf.x + (vf.w - width) * 0.5, y: vf.y + 44.0, w: width, h: height, }
+}
+
+///|
+/// Height kept clear when choosing below or above a passage: the typing
+/// card, so a recording capsule that becomes one never runs off screen.
+let passage_reserve_h : Double = 170.0
+
+///|
+/// Left padding of the text in cards other than the note; the card shifts
+/// left by this much so its text starts under the passage's first column.
+let passage_inset : Double = 18.0
+
+///|
+/// How far left of the passage's first column the note starts: just enough
+/// to frame the text while staying clear of the bracket 9 pt out.
+let note_inset : Double = 2.0
+
+///|
+/// How often a passage-tied card re-reads where its passage is.
+let follow_period_s : Double = 0.25
+
+///|
+/// Stand-in passage for apps that report a selection but not where it is:
+/// one text line at the pointer, which a mouse selection has just left.
+fn pointer_passage() -> @core.PanelFrame {
+  let m = @AppKit.NSEvent::mouse_location()
+  { x: m.x, y: m.y - 10.0, w: 0.0, h: 20.0, }
 }
 
 ///|
@@ -207,10 +238,7 @@ pub struct Panels {
     @ui.CardMsg,
   ]
   priv editors : Map[Int32, NoteEditor]
-  priv thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])]
   priv current_mode : Ref[@core.Mode]
-  priv last_world : Ref[@core.World]
-  priv emit : (@ui.Out) -> Unit
   priv on_meter_tick : (Double) -> Unit
   priv mut panel_key_monitor : @Foundation.NSObject?
   priv mut global_undo_monitor : @Foundation.NSObject?
@@ -220,8 +248,6 @@ pub struct Panels {
   priv mut card_visible : Bool
   priv offscreen : Bool
   priv timers : Timers
-  priv mut pulse_phase : Double
-  priv subs : Array[@Objc2Runtime.Subscription]
   /// Rounded graphite card body (layer shadow included).
   priv backdrop : @AppKit.NSView
   /// Rounded clip holding the UiNative root; tracks the backdrop.
@@ -257,41 +283,43 @@ pub struct Panels {
   priv reduce_motion : Ref[Bool]
   priv mut reduce_motion_sent : Bool?
   priv mut unsubscribe_wakeup : () -> Unit
+  /// Termination observer ensuring `Panels::close` (and AX restore) runs on quit.
+  priv mut terminate_sub : @Objc2Runtime.Subscription?
   /// Margin rail beside the selected text (on screen only).
   priv rail : SelectionRail?
-  /// Aurora glow behind the recording capsule (on screen only): a flowing
-  /// gradient masked by a pill whose soft shadow is the glow.
-  priv mut glow_view : @AppKit.NSView?
-  priv mut glow : @QuartzCore.CAGradientLayer?
-  priv mut glow_mask : @QuartzCore.CAShapeLayer?
-  priv mut glow_live : Bool
-  /// Eased speech level shared by the glow and the rail halo.
-  priv mut voice_level : Double
+  /// Height of the note editor's laid-out text, as it last reported.
+  priv note_text_h : Ref[Double]
+  /// The card is the slim note (9 pt corners at every height).
+  priv mut note_shape : Bool
+  /// Point of the card that holds still on screen: bottom-centre when it
+  /// stands alone, a left corner when it is tied to a passage.
+  priv mut pin : @core.Pin
+  /// What the card is tied to, in AppKit screen points: the selected
+  /// passage's bounds (exact or approximate), or a spot at the pointer when
+  /// the app reports none.
+  priv mut passage : @core.PanelFrame?
+  /// How the note is anchored on screen; single source of truth for
+  /// `beside_passage` (exact geometry only).
+  priv mut passage_tie : @core.PassageTie
+  /// Last world rendered, reused once when a follow poll upgrades approximate
+  /// or pointer geometry to exact bounds.
+  priv mut last_world : @core.World?
+  priv mut follow_timer : @Foundation.NSTimer?
+  /// Follow polls still to skip; grows when the app answers slowly.
+  priv mut follow_skip : Int32
+  /// The voice line under the passage, which stands in for the card while
+  /// a passage-tied note records or transcribes.
+  priv underline : PassageUnderline
+  /// Kept-notes tally on the right edge of the screen (also carries paste undo).
+  priv tally : EdgeTally
+  /// Offscreen shots only: the staged passage's last line.
+  priv mut staged_line : @core.PanelFrame?
 }
 
 ///|
-/// Clear space around the capsule the glow may bleed into (inside
-/// `canvas_margin`).
-let glow_pad : Double = 64.0
-
-///|
-/// Clear canvas margin around the card: wide enough that the loudest glow
-/// (shadow radius `glow_loud_radius`) fades out fully before the window edge.
+/// Clear canvas margin around the card: room for its shadow, the shake and
+/// a morph's overshoot.
 let canvas_margin : Double = 72.0
-
-///|
-let glow_faint_opacity : Double = 0.18
-
-///|
-let glow_faint_radius : Double = 12.0
-
-///|
-/// Glow at full voice: a wide, soft halo, kept dim so the plain capsule
-/// stays the foreground.
-let glow_loud_opacity : Double = 0.55
-
-///|
-let glow_loud_radius : Double = 26.0
 
 ///|
 fn panel_corner_radius(height : Double) -> Double {
@@ -306,16 +334,15 @@ fn panel_corner_radius(height : Double) -> Double {
 }
 
 ///|
-/// Width of the compact "Pasted N notes  ⌘Z Undo" pill.
-let paste_toast_width : Double = 280.0
-
-///|
-fn card_width_for_world(world : @core.World) -> Double {
+/// Card width for `world`; `passage_w` is the width of the passage the card
+/// sits beside, if any.
+fn card_width_for_world(world : @core.World, passage_w : Double?) -> Double {
+  if @ui.shows_note(world, passage_w is Some(_)) {
+    return @ui.note_width(world.config, passage_w)
+  }
   match world.mode {
     Notice(text, ..) =>
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
-    PasteToast(_, ..) => paste_toast_width.min(world.config.width)
-    Drafting(_, queue_open=true, view=Capture) => 540.0
     Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
       @ui.capsule_width
     VoicePreview(note, ..) => @ui.preview_capsule_size(note).0
@@ -325,7 +352,7 @@ fn card_width_for_world(world : @core.World) -> Double {
 
 ///|
 /// Only interactive text/settings states steal key focus; passive voice and
-/// toast states stay non-activating so the user's reading app keeps focus.
+/// notice states stay non-activating so the user's reading app keeps focus.
 fn mode_needs_key(mode : @core.Mode) -> Bool {
   match mode {
     Drafting(_, ..) | VoiceSetup(_, ..) => true
@@ -341,10 +368,25 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
 }
 
 ///|
-fn card_height_for_world(world : @core.World) -> Double {
+/// Card height for `world`; `note_text_h` is the note editor's text height.
+fn card_height_for_world(
+  world : @core.World,
+  quote_hidden : Bool,
+  note_text_h : Double,
+) -> Double {
+  if @ui.shows_note(world, quote_hidden) {
+    let quote = match world.mode {
+      Drafting(d, ..) => d.quote
+      _ => ""
+    }
+    return @ui.note_height(
+      world.config,
+      content_h=note_text_h,
+      excerpt=@ui.note_shows_excerpt(quote, quote_hidden),
+    )
+  }
   match world.mode {
     Notice(_, ..) => return 36.0
-    PasteToast(_, ..) => return 44.0
     Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
       return @ui.capsule_height
     VoicePreview(note, ..) => return @ui.preview_capsule_size(note).1
@@ -359,47 +401,10 @@ fn card_height_for_world(world : @core.World) -> Double {
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
     VoiceSetup(d, ..) =>
-      (if d.quote.is_empty() { 0.0 } else { 24.0 + gap }, 64.0)
-    Drafting(d, queue_open~, ..) => {
-      let row = if !d.quote.is_empty() {
-        24.0 + gap
-      } else if !d.detached_quote.is_empty() {
-        16.0 + gap
-      } else {
-        0.0
-      }
-      let q_sec = if queue_open {
-        @ui.queue_section_height(world) + gap
-      } else {
-        0.0
-      }
-      (row + q_sec, (world.config.lines.to_double() * line_h).max(64.0))
-    }
+      (if d.quote.is_empty() || quote_hidden { 0.0 } else { 24.0 + gap }, 64.0)
     _ => (0.0, (world.config.lines.to_double() * line_h).max(64.0))
   }
   pad + quote_row + body + gap + footer
-}
-
-///|
-fn unbezel_field(cs : @UiAppKit.AppKitSurface, testid : String) -> Bool {
-  guard cs.node_by_testid(testid) is Some(id) else { return false }
-  guard cs.view_of(id) is Some(v) else { return false }
-  let tf = @AppKit.NSTextField::from_object(v.as_object())
-  tf.set_bezeled(false)
-  tf.set_bordered(false)
-  tf.set_draws_background(false)
-  tf.set_maximum_number_of_lines(0L)
-  tf.as_nscontrol().set_uses_single_line_mode(false)
-  v.set_focus_ring_type(@AppKit.NSFocusRingType::none())
-  true
-}
-
-///|
-fn unbezel_drawer_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
-  let mut i : Int32 = 0
-  while unbezel_field(cs, "stack-note-body-\{i}") {
-    i += 1
-  }
 }
 
 ///|
@@ -423,16 +428,6 @@ fn flags_to_core_mods(
 }
 
 ///|
-fn triangle_wave_0_to_1(phase : Double) -> Double {
-  let frac = phase - phase.floor()
-  if frac < 0.5 {
-    frac * 2.0
-  } else {
-    (1.0 - frac) * 2.0
-  }
-}
-
-///|
 pub fn Panels::new(
   app : @AppKit.NSApplication,
   emit~ : (@ui.Out) -> Unit,
@@ -440,7 +435,7 @@ pub fn Panels::new(
   offscreen~ : Bool = false,
 ) -> Panels {
   @UiAppKit.set_app_appearance(app, Some(true))
-  let (card_win, backdrop, clip) = create_card_panel(460.0, 148.0, 0.86, on_cancel=fn() {
+  let (card_win, backdrop, clip) = create_card_panel(460.0, 148.0, 1.0, on_cancel=fn() {
     emit(@ui.Core(@core.Cancel))
   })
   let card_surface = @UiAppKit.AppKitSurface::new(card_win)
@@ -457,12 +452,13 @@ pub fn Panels::new(
   let layout_size : Ref[(Double, Double)] = { val: (460.0, 148.0), }
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
-  let thumbs : Map[Int32, (@AppKit.NSView, @AppKit.NSImageView, Ref[String])] = Map([],
-  )
   let last_focus_seq : Ref[Double] = { val: 0.0, }
   let current_mode : Ref[@core.Mode] = { val: @core.Idle, }
-  let last_world : Ref[@core.World] = { val: @core.World::default(), }
   let recording_action : Ref[@core.Action?] = { val: None, }
+  let note_text_h : Ref[Double] = { val: 0.0, }
+  let on_editor_input : Ref[(String) -> Unit] = {
+    val: fn(s) { emit(@ui.Core(@core.Edit(s))) },
+  }
 
   card_surface.define_view(
     "note-editor",
@@ -470,7 +466,13 @@ pub fn Panels::new(
       create=fn() {
         let id = (ops.create_node)(@UiNative.NativeKind::Custom("note-editor"))
         if card_surface.view_of(id) is Some(v) {
-          editors[id] = NoteEditor::attach(v, card_win, emit~)
+          editors[id] = NoteEditor::attach(
+            v,
+            card_win,
+            emit~,
+            on_edit=fn(s) { (on_editor_input.val)(s) },
+            on_height=fn(h) { note_text_h.val = h },
+          )
         }
         id
       },
@@ -497,75 +499,6 @@ pub fn Panels::new(
         if editors.get(id) is Some(ed) {
           editors.remove(id)
           ed.destroy()
-        }
-      },
-    ),
-  )
-
-  card_surface.define_view(
-    "attachment-thumb",
-    @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() {
-        let id = (ops.create_node)(
-          @UiNative.NativeKind::Custom("attachment-thumb"),
-        )
-        if card_surface.view_of(id) is Some(container) {
-          let iv = @AppKit.NSImageView::alloc().init_with_frame(
-            @CoreFoundation.CGRect::new(0.0, 0.0, 106.0, 66.0),
-          )
-          let sizable = @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-            @AppKit.NSAutoresizingMaskOptions::view_height_sizable()
-          iv.as_nsview().set_autoresizing_mask(sizable)
-          iv.set_image_scaling(
-            @AppKit.NSImageScaling::scale_axes_independently(),
-          )
-          iv.as_nsview().set_corner_radius(6.0)
-          iv
-          .as_nsview()
-          .set_background_rgba(20.0 / 255.0, 20.0 / 255.0, 22.0 / 255.0, 1.0)
-          if iv.as_nsview().layer() is Some(layer) {
-            layer.set_masks_to_bounds(true)
-            layer.set_border_width(1.0)
-            layer.set_border_color(
-              Some(
-                @AppKit.NSColor::color_with_srgb_red(
-                  1.0,
-                  green=1.0,
-                  blue=1.0,
-                  alpha=0.12,
-                ).cg_color(),
-              ),
-            )
-          }
-          container.add_subview(iv.as_nsview())
-          thumbs[id] = (container, iv, { val: "", })
-        }
-        id
-      },
-      set_prop=fn(id, prop) {
-        guard thumbs.get(id) is Some((container, iv, last_path)) else { return }
-        let b = container.bounds()
-        if b.size.width > 0.0 && b.size.height > 0.0 {
-          iv.as_nsview().set_frame(b)
-        }
-        match prop {
-          CustomProp("path", Str(path)) =>
-            if path != last_path.val {
-              last_path.val = path
-              let img = @AppKit.NSImage::init_with_contents_of_file(
-                @AppKit.NSImage::alloc(),
-                path,
-              )
-              iv.set_image(img)
-            }
-          _ => ()
-        }
-      },
-      measure_leaf=fn(_id, aw, ah) { (aw.unwrap_or(106.0), ah.unwrap_or(66.0)) },
-      destroy=fn(id) {
-        if thumbs.get(id) is Some((_, iv, _)) {
-          thumbs.remove(id)
-          iv.as_nsview().remove_from_superview()
         }
       },
     ),
@@ -615,19 +548,36 @@ pub fn Panels::new(
     (),
   )
   card_root.set_dark_mode(true)
+  on_editor_input.val = fn(s) { card_root.send(@ui.CardMsg::EditorInput(s)) }
 
   let panel_key_monitor = @AppKit.NSEvent::add_local_monitor_for_events_matching_mask(
-    @AppKit.NSEventMask::key_down(),
+    @AppKit.NSEventMask::key_down() | @AppKit.NSEventMask::left_mouse_down(),
     handler=fn(ev) {
       let from_card = match ev.window() {
         Some(w) => w.as_object() == card_win.as_object()
         None => false
       }
-      guard from_card || card_win.is_key_window() else { return Some(ev) }
+      if ev.type_() == @AppKit.NSEventType::left_mouse_down() {
+        // A click anywhere on a transcript preview edits it. The preview
+        // note's read-only text view would otherwise swallow the click.
+        if from_card && current_mode.val is VoicePreview(_, ..) {
+          emit(@ui.Core(@core.EditVoicePreview))
+          return None
+        }
+        return Some(ev)
+      }
       let code : Int32 = ev.key_code().to_int()
       let flags = ev.modifier_flags() &
         @AppKit.NSEventModifierFlags::device_independent_flags_mask()
       let cmd = @AppKit.NSEventModifierFlags::command()
+      // ⌘Z during PasteToast works even when the card is hidden.
+      if current_mode.val is PasteToast(_, ..) &&
+        code == @sys.key_z &&
+        flags == cmd {
+        emit(@ui.Core(@core.UndoPaste))
+        return None
+      }
+      guard from_card || card_win.is_key_window() else { return Some(ev) }
 
       // 1. Shortcut recorder capture mode
       if recording_action.val is Some(act) {
@@ -653,7 +603,7 @@ pub fn Panels::new(
         return None
       }
 
-      // 2. ⌘, toggles Settings; ⌘L toggles Queue Drawer
+      // 2. ⌘, toggles Settings; ⌘L toggles edge-tally slips
       if code == @sys.key_comma && flags == cmd {
         emit(@ui.Core(@core.ToggleSettings))
         return None
@@ -663,7 +613,7 @@ pub fn Panels::new(
         return None
       }
 
-      // 3. Return/Esc during VoiceSetup; ⌘Z during PasteToast
+      // 3. Return/Esc during VoiceSetup; Space edits a transcript
       match current_mode.val {
         VoiceSetup(_, ..) =>
           if code == @sys.key_return && flags.is_empty() {
@@ -673,9 +623,9 @@ pub fn Panels::new(
             emit(@ui.Core(@core.Cancel))
             return None
           }
-        PasteToast(_, ..) =>
-          if code == @sys.key_z && flags == cmd {
-            emit(@ui.Core(@core.UndoPaste))
+        VoicePreview(_, ..) =>
+          if code == @sys.key_space && flags.is_empty() {
+            emit(@ui.Core(@core.EditVoicePreview))
             return None
           }
         _ => ()
@@ -709,10 +659,7 @@ pub fn Panels::new(
     card_surface,
     card_root,
     editors,
-    thumbs,
     current_mode,
-    last_world,
-    emit,
     on_meter_tick,
     panel_key_monitor,
     global_undo_monitor,
@@ -722,8 +669,6 @@ pub fn Panels::new(
     card_visible: false,
     offscreen,
     timers: Timers::new(),
-    pulse_phase: 0.0,
-    subs: [],
     backdrop,
     clip,
     root_view,
@@ -752,16 +697,34 @@ pub fn Panels::new(
     reduce_motion,
     reduce_motion_sent: None,
     unsubscribe_wakeup: fn() {  },
+    terminate_sub: None,
     rail: if offscreen {
       None
     } else {
       Some(SelectionRail::new(Timers::new()))
     },
-    glow_view: None,
-    glow: None,
-    glow_mask: None,
-    glow_live: false,
-    voice_level: 0.0,
+    note_text_h,
+    note_shape: false,
+    pin: BottomCentre,
+    passage: None,
+    passage_tie: @core.Free,
+    last_world: None,
+    follow_timer: None,
+    follow_skip: 0,
+    underline: PassageUnderline::new(Timers::new()),
+    tally: EdgeTally::new(
+      Timers::new(),
+      emit~,
+      on_end_edit=fn() {
+        if !offscreen &&
+          card_win.is_visible() &&
+          mode_needs_key(current_mode.val) {
+          card_win.make_key_and_order_front()
+        }
+      },
+      offscreen~,
+    ),
+    staged_line: None,
   }
   if !offscreen {
     backdrop
@@ -769,49 +732,50 @@ pub fn Panels::new(
     .unwrap()
     .set_shadow(a=1.0, opacity=0.38, offset_x=0.0, offset_y=-8.0, radius=18.0)
   }
-  if !offscreen {
-    panels.make_glow()
-  }
   // An AnimValue starting anywhere in the card wakes the frame driver.
   panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
     panels.ensure_frames()
   })
+  if !offscreen {
+    if @AppKit.ns_application_will_terminate_notification() is Some(name) {
+      panels.terminate_sub = Some(
+        @Foundation.NSNotificationCenter::default_center().on_notification(
+          name,
+          fn(_notif) { panels.close() },
+        ),
+      )
+    }
+  }
   panels
 }
 
 ///|
 /// Lay the UiNative tree out at the card's target size and re-fit the
-/// native custom views (editors, thumbnails).
+/// native custom views (editors).
 fn Panels::relayout_content(self : Panels) -> Unit {
-  unbezel_drawer_fields(self.card_surface)
   self.card_root.relayout()
   for _, ed in self.editors {
     ed.layout_fill()
   }
-  for _, pair in self.thumbs {
-    let (c, iv, _) = pair
-    let b = c.bounds()
-    if b.size.width > 0.0 && b.size.height > 0.0 {
-      iv.as_nsview().set_frame(b)
-    }
-  }
 }
 
 ///|
-/// Where the card rests in the canvas: bottom-centred above the margin.
+/// Where the card rests in the canvas: its pinned point a margin in from
+/// the canvas edge.
 fn Panels::resting_card(self : Panels) -> @core.PanelFrame {
-  {
-    x: (self.canvas_w - self.card_w) * 0.5,
-    y: self.margin,
-    w: self.card_w,
-    h: self.card_h,
-  }
+  self.pin.rest(
+    canvas_w=self.canvas_w,
+    canvas_h=self.canvas_h,
+    margin=self.margin,
+    w=self.card_w,
+    h=self.card_h,
+  )
 }
 
 ///|
 /// Present one card sample: backdrop, clip and root move as layers inside
 /// the still canvas window (no window resize, no relayout); the root keeps
-/// its target-size layout, bottom-anchored and centred in the clip.
+/// its target-size layout, held at the card's pinned point inside the clip.
 fn Panels::apply_card(
   self : Panels,
   f : @core.PanelFrame,
@@ -825,7 +789,11 @@ fn Panels::apply_card(
   @QuartzCore.CATransaction::begin()
   @QuartzCore.CATransaction::set_disable_actions(true)
   let r = rect_of(f)
-  let radius = panel_corner_radius(f.h)
+  let radius = if self.note_shape {
+    @ui.note_radius
+  } else {
+    panel_corner_radius(f.h)
+  }
   self.backdrop.set_frame(r)
   self.clip.set_frame(r)
   if self.backdrop.layer() is Some(layer) {
@@ -847,17 +815,21 @@ fn Panels::apply_card(
   if self.clip.layer() is Some(layer) {
     layer.set_corner_radius(radius)
   }
-  self.place_glow(f, radius)
   if self.root_view is Some(root) {
     let (w, h) = self.layout_size.val
-    root.set_frame(@CoreFoundation.CGRect::new((f.w - w) * 0.5, 0.0, w, h))
+    let (rx, ry) = match self.pin {
+      BottomCentre => ((f.w - w) * 0.5, 0.0)
+      TopLeft => (0.0, f.h - h)
+      BottomLeft => (0.0, 0.0)
+    }
+    root.set_frame(@CoreFoundation.CGRect::new(rx, ry, w, h))
   }
   @QuartzCore.CATransaction::commit()
 }
 
 ///|
 /// Resize the canvas window so the card (and anything a tween passes
-/// through) fits with margins, keeping the card's bottom-centre fixed on
+/// through) fits with margins, keeping the card's pinned point fixed on
 /// screen. Only grows while the card is on screen; it is rare and never per
 /// frame. Offscreen, the window is exactly the card.
 fn Panels::fit_canvas(self : Panels, w : Double, h : Double) -> Unit {
@@ -872,19 +844,19 @@ fn Panels::fit_canvas(self : Panels, w : Double, h : Double) -> Unit {
     return
   }
   let old = self.card_win.frame()
-  let dx = (cw - self.canvas_w) * 0.5
+  let (ox, oy) = self.pin.grow_shift(cw - self.canvas_w, ch - self.canvas_h)
   self.card_win.set_frame(
-    @CoreFoundation.CGRect::new(old.origin.x - dx, old.origin.y, cw, ch),
+    @CoreFoundation.CGRect::new(old.origin.x + ox, old.origin.y + oy, cw, ch),
     display=false,
   )
   self.canvas_w = cw
   self.canvas_h = ch
-  self.presented = self.presented.offset(dx, 0.0)
+  self.presented = self.presented.offset(-ox, -oy)
   for i, t in self.tweens {
     self.tweens[i] = {
       ..t,
-      from: t.from.offset(dx, 0.0),
-      to: t.to.offset(dx, 0.0),
+      from: t.from.offset(-ox, -oy),
+      to: t.to.offset(-ox, -oy),
     }
   }
 }
@@ -948,6 +920,9 @@ fn Panels::finish_tweens(self : Panels) -> Unit {
     self.card_win.order_out()
     self.on_screen = false
     self.apply_card(self.resting_card(), 1.0)
+    // The display link rides on the card: a voice line still drawing under
+    // its passage moves to the timer.
+    self.ensure_frames()
   }
 }
 
@@ -957,11 +932,19 @@ fn is_live_voice(mode : @core.Mode) -> Bool {
 }
 
 ///|
-/// Frames are needed while voice is live (meter polling + pulse), a card
-/// tween runs, or any UiNative animation (AnimValue, layout or style
-/// transition) is in flight.
+/// Live voice is on screen, as the capsule or as the line under a passage:
+/// the meter is polled.
+fn Panels::voice_live(self : Panels) -> Bool {
+  is_live_voice(self.current_mode.val) &&
+  (self.card_visible || self.underline.is_shown())
+}
+
+///|
+/// Frames are needed while voice is live (meter polling), a card tween runs,
+/// or any UiNative animation (AnimValue, layout or style transition) is in
+/// flight.
 fn Panels::needs_frames(self : Panels) -> Bool {
-  (self.card_visible && is_live_voice(self.current_mode.val)) ||
+  self.voice_live() ||
   !self.tweens.is_empty() ||
   self.card_root.has_active_animations()
 }
@@ -992,6 +975,12 @@ fn Panels::ensure_frames(self : Panels) -> Unit {
     if self.link_running {
       return
     }
+  } else if self.link_running {
+    // The card is gone: its display link no longer fires.
+    if self.display_link is Some(link) {
+      link.set_paused(true)
+    }
+    self.link_running = false
   }
   if self.fallback_timer is None {
     self.last_tick_s = @QuartzCore.ca_current_media_time()
@@ -1051,25 +1040,18 @@ fn Panels::tick(self : Panels, now_s : Double) -> Unit {
   let dt = ((now_s - self.last_tick_s) * 1000.0).max(0.0).min(50.0)
   self.last_tick_s = now_s
   self.step_tweens(now_s)
-  if self.card_visible && is_live_voice(self.current_mode.val) {
-    self.step_voice_glow(dt)
-  }
   if self.card_root.has_active_animations() {
     ignore(self.card_root.advance_frame_ms(dt))
     self.card_root.flush()
   }
-  if self.card_visible && is_live_voice(self.current_mode.val) {
+  if self.voice_live() {
     self.meter_accum_ms += dt
     let period = @core.meter_tick_ms.to_double()
     if self.meter_accum_ms >= period {
       self.meter_accum_ms = (self.meter_accum_ms - period).min(period)
-      self.pulse_phase += 0.03
-      let p = 0.92 + 0.20 * triangle_wave_0_to_1(self.pulse_phase)
-      let loudness = @sys.sp_speech_level()
-      (self.on_meter_tick)(loudness)
-      self.card_root.send(@ui.CardMsg::SetLoudness(loudness))
-      self.card_root.send(@ui.CardMsg::PulseTick(p))
-      self.card_root.flush()
+      // The world's meter (and with it the line under a passage) advances
+      // through the render this tick causes.
+      (self.on_meter_tick)(@sys.sp_speech_level())
     }
   }
   if !self.needs_frames() {
@@ -1154,162 +1136,341 @@ fn Panels::hide_card(self : Panels, transition : @core.PanelTransition) -> Unit 
 }
 
 ///|
-/// Canvas origin that puts the card at the bottom centre of the screen
-/// under the pointer.
+/// Screen frame the resting card belongs in: beside its passage, or at the
+/// bottom centre of the screen under the pointer.
+fn Panels::card_home(self : Panels) -> @core.PanelFrame {
+  match self.passage {
+    Some(p) =>
+      @core.card_by_passage(
+        self.pin,
+        p,
+        w=self.card_w,
+        h=self.card_h,
+        inset=if self.note_shape { note_inset } else { passage_inset },
+        screen=visible_frame_at(@CoreFoundation.CGPoint::new(p.x, p.y + p.h)),
+      )
+    None => bottom_centre_frame(self.card_w, self.card_h)
+  }
+}
+
+///|
+/// Canvas origin that puts the resting card at `card_home`.
 fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
-  let card = bottom_centre_frame(self.card_w, self.card_h)
-  @CoreFoundation.CGPoint::new(
-    card.origin.x - (self.canvas_w - self.card_w) * 0.5,
-    card.origin.y - self.margin,
-  )
+  let home = self.card_home()
+  let rest = self.resting_card()
+  @CoreFoundation.CGPoint::new(home.x - rest.x, home.y - rest.y)
 }
 
 ///|
-/// Build the glow layers below the backdrop (hidden until a capsule shows).
-fn Panels::make_glow(self : Panels) -> Unit {
-  guard self.card_win.content_view() is Some(content) else { return }
-  let view = @AppKit.NSView::with_frame(
-    @CoreFoundation.CGRect::new(0.0, 0.0, 10.0, 10.0),
+/// Decide what the card for `mode` is tied to: the selected passage where
+/// the app reports its bounds (exact or approximate), the pointer where it
+/// reports a selection but no bounds, nothing (bottom centre) when the note
+/// has no quote. Only exact geometry sets `beside_passage`.
+fn Panels::tie_card(self : Panels, mode : @core.Mode) -> Unit {
+  let has_quote = self.rail is Some(_) && rail_wanted(mode)
+  let bounds = match self.rail {
+    Some(rail) if has_quote => rail.bounds()
+    _ => None
+  }
+  let approximate = match self.rail {
+    Some(rail) => rail.is_approximate()
+    None => false
+  }
+  self.passage_tie = @core.PassageTie::classify(
+    has_quote~,
+    has_geometry=bounds is Some(_),
+    approximate~,
   )
-  view.set_wants_layer(true)
-  content.add_subview_positioned(
-    view,
-    @AppKit.NSWindowOrderingMode::below(),
-    relative_to=self.backdrop,
-  )
-  guard view.layer() is Some(host) else { return }
-  let g = aurora_gradient(vertical=false, flowing=false)
-  g.as_calayer().set_opacity(0.0)
-  let mask = @QuartzCore.CAShapeLayer::new()
-  mask.set_fill_color(Some(hex_cg_color("#FFFFFF")))
-  mask
-  .as_calayer()
-  .set_shadow(
-    r=1.0,
-    g=1.0,
-    b=1.0,
-    a=1.0,
-    opacity=1.0,
-    offset_x=0.0,
-    offset_y=0.0,
-    radius=glow_faint_radius,
-  )
-  g.as_calayer().set_mask(Some(mask.as_calayer()))
-  host.add_sublayer(g.as_calayer())
-  self.glow_view = Some(view)
-  self.glow = Some(g)
-  self.glow_mask = Some(mask)
+  self.passage = match self.passage_tie {
+    Exact | Approximate => bounds
+    Pointer => Some(pointer_passage())
+    Free => None
+  }
+  self.pin = match self.passage {
+    Some(p) =>
+      @core.pin_for_passage(
+        p,
+        reserve_h=passage_reserve_h,
+        screen=visible_frame_at(@CoreFoundation.CGPoint::new(p.x, p.y + p.h)),
+      )
+    None => BottomCentre
+  }
 }
 
 ///|
-/// Keep the glow around the presented card rect (called inside
-/// `apply_card`'s action-free transaction).
-fn Panels::place_glow(
+/// Offscreen shots only (there is no selection to read): render the next
+/// cards as if they sat beside a passage `passage_w` wide, or at the pointer
+/// with `None`.
+pub fn Panels::stage_passage(
   self : Panels,
-  f : @core.PanelFrame,
-  radius : Double,
+  passage_w : Double?,
+  last_line? : @core.PanelFrame,
+  approximate~ : Bool = false,
 ) -> Unit {
-  guard self.glow_view is Some(view) &&
-    self.glow is Some(g) &&
-    self.glow_mask is Some(mask) else {
-    return
-  }
-  view.set_frame(
-    @CoreFoundation.CGRect::new(
-      f.x - glow_pad,
-      f.y - glow_pad,
-      f.w + 2.0 * glow_pad,
-      f.h + 2.0 * glow_pad,
-    ),
+  guard self.offscreen else { return }
+  self.passage_tie = @core.PassageTie::classify(
+    has_quote=true,
+    has_geometry=passage_w is Some(_),
+    approximate~,
   )
-  let bounds = @CoreFoundation.CGRect::new(
-    0.0,
-    0.0,
-    f.w + 2.0 * glow_pad,
-    f.h + 2.0 * glow_pad,
-  )
-  g.as_calayer().set_frame(bounds)
-  mask.as_calayer().set_frame(bounds)
-  let pill = @CoreFoundation.CGRect::new(glow_pad, glow_pad, f.w, f.h)
-  set_rounded_path(mask, pill, radius)
-  match
-    @CoreGraphics.cg_path_create_with_rounded_rect(
-      pill,
-      radius.min(f.h * 0.5),
-      radius.min(f.h * 0.5),
-      None,
-    ) {
-    Some(path) => path.with_raw(p => mask.as_calayer().set_shadow_path(Some(p)))
-    None => ()
+  self.passage = passage_w.map(w => { x: 0.0, y: 0.0, w, h: 20.0, })
+  self.staged_line = last_line
+}
+
+///|
+/// Offscreen shots only: draw `view` under the voice line, at `rect` in
+/// screen points (y up), as the page the passage is on.
+pub fn Panels::stage_backdrop(
+  self : Panels,
+  view : @AppKit.NSView,
+  rect : @core.PanelFrame,
+) -> Unit {
+  guard self.offscreen else { return }
+  self.underline.stage_backdrop(view, rect)
+}
+
+///|
+/// Offscreen shots only: write the voice line (over its staged backdrop).
+pub fn Panels::capture_underline_png(self : Panels, path : String) -> Bool {
+  self.offscreen && self.underline.capture_png(path)
+}
+
+///|
+/// What the line under the passage shows, if it is up.
+pub fn Panels::underline_state(self : Panels) -> @core.Underline? {
+  self.underline.state()
+}
+
+///|
+/// Offscreen shots only: draw `view` under the tally at `rect`, anchored to
+/// `screen`'s right edge.
+pub fn Panels::stage_tally_backdrop(
+  self : Panels,
+  view : @AppKit.NSView,
+  rect : @core.PanelFrame,
+  screen~ : @core.PanelFrame,
+) -> Unit {
+  guard self.offscreen else { return }
+  self.tally.stage_backdrop(view, rect, screen~)
+}
+
+///|
+/// Offscreen shots only: write the tally overlay (over its staged backdrop).
+pub fn Panels::capture_tally_png(self : Panels, path : String) -> Bool {
+  self.offscreen && self.tally.capture_png(path)
+}
+
+///|
+/// What the edge tally shows, if it is up.
+pub fn Panels::tally_state(self : Panels) -> @core.Tally? {
+  self.tally.state()
+}
+
+///|
+/// The edge tally is currently visible.
+pub fn Panels::tally_shown(self : Panels) -> Bool {
+  self.tally.is_shown()
+}
+
+///|
+/// Exercise the tally's `⌘Z` chip click handler (offscreen smoke checks).
+pub fn Panels::click_tally_undo(self : Panels) -> Unit {
+  self.tally.trigger_undo()
+}
+
+///|
+/// Whether the edge tally's slips panel is currently unfurled.
+pub fn Panels::slips_shown(self : Panels) -> Bool {
+  self.tally.slips_shown()
+}
+
+///|
+/// The slips `AppKitSurface`, once created (used by offscreen smoke checks).
+pub fn Panels::slips_surface(self : Panels) -> @UiAppKit.AppKitSurface? {
+  self.tally.slips_surface()
+}
+
+///|
+/// Send a `CardMsg` to the slips UI (used by offscreen smoke/shots).
+pub fn Panels::send_slips(self : Panels, msg : @ui.CardMsg) -> Unit {
+  self.tally.send_slips(msg)
+}
+
+///|
+/// Flush and relayout the slips UI (used by offscreen smoke/shots).
+pub fn Panels::flush_slips(self : Panels) -> Unit {
+  self.tally.flush_slips()
+}
+
+///|
+/// Offscreen shots only: stage slip `idx` as actively being edited in place.
+pub fn Panels::stage_editing_slip(self : Panels, idx : Int32?) -> Unit {
+  self.tally.stage_editing_slip(idx)
+}
+
+///|
+/// Screen frame of the tally tab (AppKit points, y up).
+pub fn Panels::tally_frame(self : Panels) -> @core.PanelFrame {
+  self.tally.tab_frame()
+}
+
+///|
+/// Screen frame of the slips column (AppKit points, y up).
+pub fn Panels::slips_frame(self : Panels) -> @core.PanelFrame {
+  self.tally.slips_frame()
+}
+
+///|
+/// The card is on screen (not hidden behind the line under a passage).
+pub fn Panels::card_shown(self : Panels) -> Bool {
+  self.card_visible
+}
+
+///|
+/// The last line of the passage the note is tied to, in AppKit screen
+/// points, when exact passage geometry is available.
+fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
+  guard self.passage_tie.beside_passage() else { return None }
+  match self.rail {
+    Some(rail) => rail.last_line()
+    None => self.staged_line
   }
 }
 
 ///|
-/// Glow on (faint, flowing) for the capsule modes (recording, transcribing
-/// and the transcript capsule), off otherwise; fades.
-fn Panels::sync_glow(self : Panels, on : Bool) -> Unit {
-  guard self.glow is Some(g) && self.glow_mask is Some(mask) else { return }
-  if on == self.glow_live {
-    return
-  }
-  self.glow_live = on
-  let layer = g.as_calayer()
-  if on {
-    layer.remove_animation_for_key(ns_str("flow"))
-    if !self.reduce_motion.val {
-      add_flow(g, flow_from, flow_to, aurora_flow_s, "flow")
-    }
-    without_actions(fn() {
-      mask.as_calayer().set_shadow_radius(glow_faint_radius)
-    })
-    fade(layer, layer.opacity(), glow_faint_opacity, 0.25)
-  } else {
-    fade(layer, layer.opacity(), 0.0, 0.2)
-  }
-}
-
-///|
-/// One frame of glow and rail halo from the eased speech level.
-fn Panels::step_voice_glow(self : Panels, dt_ms : Double) -> Unit {
-  let recording = self.current_mode.val is Recording(_, ..)
-  let target = if recording {
-    latest_voice_level(self.last_world.val)
-  } else {
-    0.0
-  }
-  self.voice_level = @core.ease_toward(self.voice_level, target, dt_ms)
-  let l = self.voice_level
-  if self.glow_live && !self.reduce_motion.val {
-    if self.glow is Some(g) && self.glow_mask is Some(mask) {
-      without_actions(fn() {
-        g
-        .as_calayer()
-        .set_opacity(@core.lerp(glow_faint_opacity, glow_loud_opacity, l))
-        mask
-        .as_calayer()
-        .set_shadow_radius(@core.lerp(glow_faint_radius, glow_loud_radius, l))
+/// Show, update or hide the line under the passage for `world`; true when
+/// it stands in for the card.
+fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
+  let under = match self.passage_last_line() {
+    Some(line) if rail_wanted(world.mode) =>
+      @core.underline_for(world.mode, world.voice, world.meter).map(u => {
+        (u, line)
       })
-    }
+    _ => None
   }
-  if self.rail is Some(rail) {
-    rail.set_halo(
-      if recording {
-        @core.lerp(0.12, 0.5, l)
-      } else {
-        rail_calm_halo
-      },
-    )
+  match under {
+    Some((u, line)) => {
+      self.underline.set(u, line, reduce_motion=self.reduce_motion.val)
+      u.hides_card()
+    }
+    None => {
+      self.underline.hide()
+      false
+    }
   }
 }
 
 ///|
-/// Gated speech level (0 in silence) from the newest meter reading.
-fn latest_voice_level(world : @core.World) -> Double {
-  let levels = world.meter.levels
-  if levels.is_empty() {
-    0.0
-  } else {
-    @core.speech_amp(@core.gate_level(levels[levels.length() - 1]))
+/// A passage-tied recording ended in a notice: no pill. The line shakes and
+/// fades with `nothing heard` past it; the bracket goes with it.
+fn Panels::nothing_heard(self : Panels) -> Unit {
+  self.underline.nothing_heard(reduce_motion=self.reduce_motion.val, fn() {
+    if self.current_mode.val is Notice(_, ..) && self.rail is Some(rail) {
+      rail.clear()
+    }
+  })
+}
+
+///|
+/// Move the canvas so the resting card is back at `card_home`. With
+/// `continuous`, the card as presented stays where it is on screen and the
+/// next tween carries it home; without, it moves with the canvas at once.
+fn Panels::rehome(self : Panels, continuous~ : Bool) -> Unit {
+  let o = self.summon_origin()
+  let f = self.card_win.frame()
+  let dx = o.x - f.origin.x
+  let dy = o.y - f.origin.y
+  if dx == 0.0 && dy == 0.0 {
+    return
+  }
+  self.card_win.set_frame(
+    @CoreFoundation.CGRect::new(o.x, o.y, f.size.width, f.size.height),
+    display=false,
+  )
+  if continuous {
+    self.presented = self.presented.offset(-dx, -dy)
+  }
+}
+
+///|
+/// One follow poll: when the passage moved (scrolling, new output) or upgraded
+/// from approximate/pointer geometry to exact bounds, the rail and the card
+/// move with it.
+fn Panels::follow_passage(self : Panels) -> Unit {
+  guard self.rail is Some(rail) &&
+    self.passage_tie.should_follow(awaiting_exact=rail.awaiting_exact()) &&
+    (self.card_visible || self.underline.is_shown()) else {
+    return
+  }
+  if self.follow_skip > 0 {
+    self.follow_skip -= 1
+    return
+  }
+  let was_exact = self.passage_tie.beside_passage()
+  let t0 = @QuartzCore.ca_current_media_time()
+  let moved = rail.refresh()
+  let cost = @QuartzCore.ca_current_media_time() - t0
+  // Slow apps are asked less often: Accessibility stays under ~5% of the
+  // main thread.
+  self.follow_skip = @core.follow_skip_ticks(cost, period_s=follow_period_s)
+  if moved && rail.bounds() is Some(b) {
+    let now_exact = !rail.is_approximate()
+    if !was_exact && now_exact {
+      // One-time upgrade from approximate or pointer geometry to exact bounds:
+      // re-anchor the note and bracket at the exact position and flip
+      // `beside_passage` on once.
+      let old_pin = self.pin
+      self.passage_tie = @core.Exact
+      self.passage = Some(b)
+      self.pin = @core.pin_for_passage(
+        b,
+        reserve_h=passage_reserve_h,
+        screen=visible_frame_at(@CoreFoundation.CGPoint::new(b.x, b.y + b.h)),
+      )
+      if self.pin != old_pin {
+        self.apply_card(self.resting_card(), self.presented_alpha)
+      }
+      rail.set_visible(rail_wanted(self.current_mode.val))
+      self.rehome(continuous=false)
+      if self.last_world is Some(w) {
+        self.render(w)
+      }
+      self.sync_bracket()
+    } else {
+      self.passage = Some(b)
+      self.rehome(continuous=false)
+      self.sync_bracket()
+      if self.passage_tie.beside_passage() && rail.last_line() is Some(line) {
+        self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
+      }
+    }
+  } else if !self.passage_tie.should_follow(
+      awaiting_exact=rail.awaiting_exact(),
+    ) {
+    self.sync_follow()
+  }
+}
+
+///|
+/// Run the follow poll while a visible card or voice line tracks passage
+/// geometry (exact or approximate), or while pointer fallback awaits exact
+/// bounds after enabling `AXEnhancedUserInterface`.
+fn Panels::sync_follow(self : Panels) -> Unit {
+  let awaiting = match self.rail {
+    Some(rail) => rail.awaiting_exact()
+    None => false
+  }
+  let want = self.passage_tie.should_follow(awaiting_exact=awaiting) &&
+    (self.card_visible || self.underline.is_shown()) &&
+    !self.offscreen
+  if want && self.follow_timer is None {
+    self.follow_skip = 0
+    self.follow_timer = Some(
+      self.timers.every(follow_period_s, fn(_t) { self.follow_passage() }),
+    )
+  } else if !want && self.follow_timer is Some(t) {
+    t.invalidate()
+    self.follow_timer = None
   }
 }
 
@@ -1327,65 +1488,133 @@ fn rail_wanted(mode : @core.Mode) -> Bool {
 }
 
 ///|
-/// Modes that end a note (or are not one): the rail's snapshot is dropped.
-fn rail_ends(mode : @core.Mode) -> Bool {
-  mode is (Idle | PasteToast(_, ..) | Notice(_, ..) | Annotating(..))
-}
-
-///|
 /// Selection rail bookkeeping for one render, before the card takes focus:
 /// snapshot rects when a note starts, show while it is about a quote.
 fn Panels::sync_rail(
   self : Panels,
   prev : @core.Mode,
   next : @core.Mode,
+  allow_enhanced_ui~ : Bool,
 ) -> Unit {
   guard self.rail is Some(rail) else { return }
-  if rail_ends(next) {
+  if @core.mode_ends_note(next) {
     rail.clear()
     return
   }
-  if rail_ends(prev) {
-    rail.capture()
+  if @core.note_starts(prev~, next~) {
+    rail.capture(allow_enhanced_ui~)
   }
-  rail.set_visible(rail_wanted(next), self.reduce_motion.val)
-  if !(next is Recording(_, ..)) {
-    rail.set_halo(rail_calm_halo)
+  rail.set_visible(rail_wanted(next))
+}
+
+///|
+/// The bracket: while the card hangs below its passage, the rail runs on
+/// down to the card's bottom edge so passage and note read as one unit.
+fn Panels::sync_bracket(self : Panels) -> Unit {
+  guard self.rail is Some(rail) else { return }
+  let tail = match self.passage {
+    Some(p) if self.passage_tie.has_geometry() &&
+      self.card_visible &&
+      self.pin is TopLeft &&
+      rail_wanted(self.current_mode.val) => (p.y - self.card_home().y).max(0.0)
+    _ => 0.0
   }
+  rail.set_tail(tail)
+}
+
+///|
+/// Track whether the card uses the 9 pt note corner radius.
+fn Panels::set_note_shape(self : Panels, on : Bool) -> Unit {
+  self.note_shape = on
 }
 
 ///|
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
-  ignore(self.emit)
+  let true_prev_mode = self.current_mode.val
   let was_visible = self.card_visible
-  let prev_mode = if was_visible { self.current_mode.val } else { @core.Idle }
+  // Visibility-based previous mode is only for the card's motion (summon vs
+  // morph); starting a note and capturing the selection always use
+  // `true_prev_mode` so a hidden card/underline never re-triggers capture.
+  let was_shown = was_visible || self.underline.is_shown()
+  let motion_prev_mode = if was_shown { true_prev_mode } else { @core.Idle }
   let prev_count = self.note_count
   let next_count = world.active_stack().notes.length()
   self.note_count = next_count
   self.current_mode.val = world.mode
-  self.last_world.val = world
+  self.last_world = Some(world)
   self.sync_reduce_motion()
-  self.sync_rail(prev_mode, world.mode)
-  self.sync_glow(
-    !@core.mode_hides_card(world.mode) &&
-    (is_live_voice(world.mode) || world.mode is VoicePreview(_, ..)),
+  self.tally.sync(world, reduce_motion=self.reduce_motion.val)
+  if self.underline.is_shown() &&
+    world.mode is Notice(_, ..) &&
+    (
+      true_prev_mode is (Recording(_, ..) | Transcribing(_, ..)) ||
+      self.underline.state() is Some(NothingHeard)
+    ) {
+    if !(self.underline.state() is Some(NothingHeard)) {
+      self.nothing_heard()
+    }
+    return
+  }
+  self.sync_rail(
+    true_prev_mode,
+    world.mode,
+    allow_enhanced_ui=world.config.browser_enhanced_accessibility,
   )
   let transition = @core.classify_transition(
-    prev=prev_mode,
+    prev=motion_prev_mode,
     next=world.mode,
     prev_count~,
     next_count~,
   )
-  if @core.mode_hides_card(world.mode) {
+  // A note that starts (or receives a late fallback quote) picks where it
+  // lives. A note starting somewhere other than where the card already is does
+  // not morph across the screen: the old card is cut and the new one summoned.
+  let mut fresh = !was_visible && !self.on_screen
+  let starts_note = @core.note_starts(prev=true_prev_mode, next=world.mode)
+  let gained_quote = !rail_wanted(true_prev_mode) && rail_wanted(world.mode)
+  if !self.offscreen &&
+    !@core.mode_hides_card(world.mode) &&
+    (
+      starts_note ||
+      gained_quote ||
+      (@core.mode_ends_note(world.mode) && !was_shown && !self.on_screen)
+    ) {
+    let old_pin = self.pin
+    self.tie_card(world.mode)
+    if !fresh && !(old_pin is BottomCentre && self.pin is BottomCentre) {
+      self.tweens.clear()
+      self.tween_exits = false
+      self.card_win.order_out()
+      self.on_screen = false
+      fresh = true
+    }
+  }
+  if @core.mode_ends_note(world.mode) {
+    self.passage_tie = @core.Free
+  }
+  let underline_only = self.sync_underline(world)
+  if @core.mode_hides_card(world.mode) || underline_only {
     if was_visible {
       self.card_visible = false
       self.stop_hints()
       self.hide_card(transition)
     }
+    self.sync_bracket()
+    self.sync_follow()
+    self.ensure_frames()
     return
   }
-  let target_w = card_width_for_world(world)
-  let target_h = card_height_for_world(world)
+  let beside = self.passage_tie.beside_passage()
+  self.card_root.send(@ui.CardMsg::SetBesidePassage(beside))
+  let note = @ui.shows_note(world, beside)
+  self.set_note_shape(note)
+  let passage_w = match self.passage {
+    Some(p) if beside => Some(p.w)
+    _ => None
+  }
+  let text_h = self.note_text_h.val
+  let target_w = card_width_for_world(world, passage_w)
+  let target_h = card_height_for_world(world, beside, text_h)
   let target_opacity = world.config.opacity
   let geom_changed = target_w != self.card_w || target_h != self.card_h
   if target_opacity != self.applied_opacity {
@@ -1407,7 +1636,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       )
     }
     self.apply_card(self.resting_card(), 1.0)
-  } else if !was_visible && !self.on_screen {
+  } else if fresh {
     // Summon: size and place the canvas while hidden, then rise in.
     self.fit_canvas(target_w, target_h)
     let origin = self.summon_origin()
@@ -1423,17 +1652,19 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     self.presented_alpha = 0.0
     self.card_win.set_alpha_value(0.0)
     pending = Some((Summon, self.resting_card()))
-  } else if !was_visible ||
-    geom_changed ||
-    transition is (ShakeThenMorph | SpringMorph) {
+  } else if !was_visible || geom_changed || transition is ShakeThenMorph {
     // Morph (also a summon caught mid-exit): retarget from the presented
-    // rect toward the new bottom-centred rest.
+    // rect toward the new rest at the same pinned point.
     self.fit_canvas(
       target_w.max(self.presented.w) + 24.0,
       target_h.max(self.presented.h) + 24.0,
     )
+    if self.passage is Some(_) {
+      // A card that grew past the screen edge slides back inside.
+      self.rehome(continuous=true)
+    }
     let kind : @core.PanelTransition = match transition {
-      ShakeThenMorph | SpringMorph | Morph => transition
+      ShakeThenMorph | Morph => transition
       _ => Morph
     }
     pending = Some((kind, self.resting_card()))
@@ -1457,7 +1688,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     } else if self.tweens.is_empty() {
       self.apply_card(self.resting_card(), self.presented_alpha)
     }
-    if !was_visible {
+    if !was_visible || fresh {
       self.card_visible = true
       if needs_key {
         self.card_win.make_key_and_order_front()
@@ -1470,7 +1701,16 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     }
     self.start_hints()
   }
+  self.sync_bracket()
+  self.sync_follow()
   self.ensure_frames()
+  // The editor learns its text height only once it holds the new text (a
+  // body set from outside, such as a transcript to edit): size again to it.
+  if note &&
+    self.note_text_h.val != text_h &&
+    card_height_for_world(world, beside, self.note_text_h.val) != target_h {
+    self.render(world)
+  }
 }
 
 ///|
@@ -1572,12 +1812,11 @@ pub fn Panels::card_surface(self : Panels) -> @UiAppKit.AppKitSurface {
 }
 
 ///|
-pub fn Panels::card_window(self : Panels) -> @AppKit.NSWindow {
-  self.card_win
-}
-
-///|
 pub fn Panels::close(self : Panels) -> Unit {
+  if self.terminate_sub is Some(sub) {
+    sub.cancel()
+    self.terminate_sub = None
+  }
   self.stop_frames()
   if self.display_link is Some(link) {
     link.invalidate()
@@ -1599,14 +1838,13 @@ pub fn Panels::close(self : Panels) -> Unit {
     ed.destroy()
   }
   self.editors.clear()
-  for sub in self.subs {
-    sub.cancel()
-  }
-  self.subs.clear()
   self.card_win.order_out()
   if self.rail is Some(rail) {
     rail.close()
   }
+  @sys.sp_restore_enhanced_ui()
+  self.underline.close()
+  self.tally.close()
   self.card_root.dispose()
   self.card_surface.close()
 }

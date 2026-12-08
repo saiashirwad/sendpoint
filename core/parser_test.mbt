@@ -36,6 +36,7 @@ test "format_config and parse_config round-trip" {
   let cfg = @core.Config::default()
     .with_key(1, Some(opt_space))
     .with_voice_model("qwen3-asr-0.6b-int8")
+    .with_browser_enhanced_accessibility(false)
   let formatted = @core.format_config(cfg)
   inspect(
     formatted,
@@ -50,11 +51,56 @@ test "format_config and parse_config round-trip" {
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
       #|
+      #|[browser]
+      #|enhanced_accessibility = false
+      #|
     ),
   )
   let (parsed, warnings) = @core.parse_config(formatted)
   assert_eq(parsed, cfg)
   assert_true(warnings.is_empty())
+}
+
+///|
+test "parse_config browser.enhanced_accessibility defaults on and validates booleans" {
+  let (def_cfg, def_warn) = @core.parse_config("")
+  assert_true(def_cfg.browser_enhanced_accessibility)
+  assert_true(def_warn.is_empty())
+
+  let (off_cfg, off_warn) = @core.parse_config(
+    (
+      #|[browser]
+      #|enhanced_accessibility = false # opt out of AXEnhancedUserInterface
+      #|
+    ),
+  )
+  assert_false(off_cfg.browser_enhanced_accessibility)
+  assert_true(off_warn.is_empty())
+
+  let (on_cfg, on_warn) = @core.parse_config(
+    (
+      #|[browser]
+      #|enhanced_accessibility = true
+      #|
+    ),
+  )
+  assert_true(on_cfg.browser_enhanced_accessibility)
+  assert_true(on_warn.is_empty())
+
+  let (bad_cfg, bad_warn) = @core.parse_config(
+    (
+      #|[browser]
+      #|enhanced_accessibility = "yes"
+      #|
+    ),
+  )
+  assert_true(bad_cfg.browser_enhanced_accessibility)
+  assert_eq(bad_warn, [
+    {
+      line: 2,
+      message: "expected boolean ('true' or 'false') for 'enhanced_accessibility'",
+    },
+  ])
 }
 
 ///|

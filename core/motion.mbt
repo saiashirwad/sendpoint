@@ -1,7 +1,7 @@
 ///|
-/// Pure motion math for the "one card, no cuts" redesign: easing curves, a
-/// spring, panel frame interpolation, the notice shake and the transition
-/// classifier the macOS host turns into window tweens. Platform-free.
+/// Pure motion math: easing curves, panel frame interpolation, the notice
+/// shake, and the transition classifier the macOS host turns into window
+/// tweens. Platform-free.
 
 ///|
 /// Clamp `t` into `0.0..=1.0`.
@@ -30,45 +30,6 @@ pub fn ease_in(t : Double) -> Double {
 }
 
 ///|
-/// Cubic ease-in-out.
-pub fn ease_in_out(t : Double) -> Double {
-  let t = clamp01(t)
-  if t < 0.5 {
-    4.0 * t * t * t
-  } else {
-    let u = -2.0 * t + 2.0
-    1.0 - u * u * u / 2.0
-  }
-}
-
-///|
-/// Step response of a unit spring at normalised time `t` (0..1), released
-/// from 0 at rest toward 1. `damping_ratio` below 1 overshoots slightly;
-/// 1 or more is critically damped. `omega` is the natural frequency per unit
-/// of normalised time; the default settles within 1% by `t = 1`. Returns
-/// exactly 1.0 from `t >= 1` so a tween always lands on its target.
-pub fn spring(
-  t : Double,
-  damping_ratio~ : Double = 0.7,
-  omega~ : Double = 6.6,
-) -> Double {
-  if t <= 0.0 {
-    return 0.0
-  }
-  if t >= 1.0 {
-    return 1.0
-  }
-  let z = damping_ratio
-  if z >= 1.0 {
-    let wt = omega * t
-    return 1.0 - @math.exp(-wt) * (1.0 + wt)
-  }
-  let wd = omega * (1.0 - z * z).sqrt()
-  let decay = @math.exp(-z * omega * t)
-  1.0 - decay * (@math.cos(wd * t) + z * omega / wd * @math.sin(wd * t))
-}
-
-///|
 /// Linear interpolation from `a` to `b`.
 pub fn lerp(a : Double, b : Double, t : Double) -> Double {
   a + (b - a) * t
@@ -81,8 +42,6 @@ pub(all) enum Curve {
   Linear
   EaseOut
   EaseIn
-  EaseInOut
-  Spring
 }
 
 ///|
@@ -92,8 +51,6 @@ pub fn Curve::at(self : Curve, t : Double) -> Double {
     Linear => clamp01(t)
     EaseOut => ease_out(t)
     EaseIn => ease_in(t)
-    EaseInOut => ease_in_out(t)
-    Spring => spring(t)
   }
 }
 
@@ -143,6 +100,113 @@ pub fn PanelFrame::offset(
 }
 
 ///|
+/// The point of the card that stays fixed on screen while it changes size.
+#derive(Eq, Debug)
+pub(all) enum Pin {
+  /// Bottom edge and horizontal centre: the free-standing card.
+  BottomCentre
+  /// Top-left corner: a card hanging under a passage grows down and right.
+  TopLeft
+  /// Bottom-left corner: a card sitting above a passage grows up and right.
+  BottomLeft
+}
+
+///|
+/// Where a `w`×`h` card rests inside a canvas with a clear `margin`.
+pub fn Pin::rest(
+  self : Pin,
+  canvas_w~ : Double,
+  canvas_h~ : Double,
+  margin~ : Double,
+  w~ : Double,
+  h~ : Double,
+) -> PanelFrame {
+  match self {
+    BottomCentre => { x: (canvas_w - w) * 0.5, y: margin, w, h, }
+    TopLeft => { x: margin, y: canvas_h - margin - h, w, h, }
+    BottomLeft => { x: margin, y: margin, w, h, }
+  }
+}
+
+///|
+/// How far the canvas origin moves when the canvas grows by `dw`, `dh` so the
+/// pinned point stays still on screen. Contents move by the opposite amount.
+pub fn Pin::grow_shift(
+  self : Pin,
+  dw : Double,
+  dh : Double,
+) -> (Double, Double) {
+  match self {
+    BottomCentre => (-dw * 0.5, 0.0)
+    TopLeft => (0.0, -dh)
+    BottomLeft => (0.0, 0.0)
+  }
+}
+
+///|
+/// Gap between a passage and the card tied to it.
+pub let passage_gap : Double = 8.0
+
+///|
+/// Clear space kept between a passage-tied card and the screen edge.
+pub let screen_edge : Double = 8.0
+
+///|
+/// Pin for a card tied to `passage` on `screen` (both in AppKit screen
+/// points, `screen` the visible frame): hang below the passage when a card
+/// `reserve_h` tall fits there, sit above when it only fits there.
+pub fn pin_for_passage(
+  passage : PanelFrame,
+  reserve_h~ : Double,
+  screen~ : PanelFrame,
+) -> Pin {
+  let need = passage_gap + reserve_h + screen_edge
+  let below = passage.y - need >= screen.y
+  let above = passage.y + passage.h + need <= screen.y + screen.h
+  if below || !above {
+    TopLeft
+  } else {
+    BottomLeft
+  }
+}
+
+///|
+/// Screen frame of a `w`×`h` card tied to `passage` with `pin`: its left edge
+/// `inset` left of the passage so the card's text lines up with the passage
+/// text, moved only as far as needed to stay inside `screen`.
+pub fn card_by_passage(
+  pin : Pin,
+  passage : PanelFrame,
+  w~ : Double,
+  h~ : Double,
+  inset~ : Double,
+  screen~ : PanelFrame,
+) -> PanelFrame {
+  let fit = (v : Double, lo : Double, hi : Double) => {
+    if hi < lo {
+      lo
+    } else {
+      v.max(lo).min(hi)
+    }
+  }
+  let y = if pin is BottomLeft {
+    passage.y + passage.h + passage_gap
+  } else {
+    passage.y - passage_gap - h
+  }
+  {
+    x: fit(
+      passage.x - inset,
+      screen.x + screen_edge,
+      screen.x + screen.w - w - screen_edge,
+    ),
+    y: fit(y, screen.y + screen_edge, screen.y + screen.h - h - screen_edge),
+    w,
+    h,
+  }
+}
+
+///|
 /// Duration of the "Nothing recorded" shake.
 pub let shake_ms : Double = 360.0
 
@@ -172,8 +236,6 @@ pub(all) enum PanelTransition {
   Summon
   /// Visible to visible: frame tween, bottom-anchored, ease-out.
   Morph
-  /// Morph into or out of the paste toast: spring with slight overshoot.
-  SpringMorph
   /// Morph into the notice pill, then one horizontal shake.
   ShakeThenMorph
   /// Card closes without a save: fade out and drop 6px.
@@ -185,7 +247,38 @@ pub(all) enum PanelTransition {
 ///|
 /// Whether the card window is hidden in `mode`.
 pub fn mode_hides_card(mode : Mode) -> Bool {
-  mode is (Idle | Annotating(..))
+  mode is (Idle | Annotating(..) | PasteToast(_, ..))
+}
+
+///|
+/// Modes that end a note (or are not one): the selection snapshot is dropped.
+pub fn mode_ends_note(mode : Mode) -> Bool {
+  mode is (Idle | PasteToast(_, ..) | Notice(_, ..) | Annotating(..))
+}
+
+///|
+/// Whether rendering `next` after true previous mode `prev` starts a new note
+/// (and therefore should capture the frontmost selection and tie the card to
+/// it). Decided purely from modes, never from window visibility.
+pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool {
+  mode_ends_note(prev) && !mode_ends_note(next)
+}
+
+///|
+/// Maximum follow-poll ticks to skip after a slow selection query (~60 s at a
+/// 0.25 s period), keeping even multi-second Accessibility queries under ~5%
+/// of main-thread time.
+pub let follow_max_skip : Int32 = 240
+
+///|
+/// Number of follow-poll ticks of length `period_s` to skip after a query that
+/// took `cost_s` seconds, keeping Accessibility polling under ~5% of the main
+/// thread.
+pub fn follow_skip_ticks(cost_s : Double, period_s~ : Double) -> Int32 {
+  if cost_s <= 0.0 || period_s <= 0.0 {
+    return 0
+  }
+  (cost_s * 20.0 / period_s).to_int().max(0).min(follow_max_skip)
 }
 
 ///|
@@ -212,8 +305,6 @@ pub fn classify_transition(
   } else if next is Notice(_, ..) &&
     prev is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
     ShakeThenMorph
-  } else if next is PasteToast(_, ..) || prev is PasteToast(_, ..) {
-    SpringMorph
   } else {
     Morph
   }
@@ -261,15 +352,13 @@ pub let collapse_edge : Double = 8.0
 
 ///|
 /// Plan the tweens for `transition` from the presented `current` frame and
-/// alpha to the resting `target` frame. `lip` is the deck-lip strip under
-/// the card body, kept while collapsing so the card folds onto it. With
-/// `reduce_motion`, geometry changes instantly and only opacity fades.
+/// alpha to the resting `target` frame. With `reduce_motion`, geometry changes
+/// instantly and only opacity fades.
 pub fn plan_transition(
   transition : PanelTransition,
   current~ : PanelFrame,
   current_alpha~ : Double,
   target~ : PanelFrame,
-  lip~ : Double = 0.0,
   reduce_motion~ : Bool = false,
 ) -> Array[Tween] {
   let tween = (
@@ -291,7 +380,7 @@ pub fn plan_transition(
   if reduce_motion {
     return match transition {
       Stay => []
-      Summon | Morph | SpringMorph | ShakeThenMorph =>
+      Summon | Morph | ShakeThenMorph =>
         [tween(target, target, current_alpha, 1.0, reduced_fade_ms, Linear)]
       Dismiss | CollapseToDeck =>
         [tween(current, current, current_alpha, 0.0, reduced_fade_ms, Linear)]
@@ -302,7 +391,6 @@ pub fn plan_transition(
     Summon =>
       [tween(target.offset(0.0, -10.0), target, 0.0, 1.0, 220.0, EaseOut)]
     Morph => [tween(current, target, current_alpha, 1.0, 260.0, EaseOut)]
-    SpringMorph => [tween(current, target, current_alpha, 1.0, 380.0, Spring)]
     ShakeThenMorph =>
       [
         tween(current, target, current_alpha, 1.0, 260.0, EaseOut),
@@ -320,11 +408,7 @@ pub fn plan_transition(
         ),
       ]
     CollapseToDeck => {
-      let edge = PanelFrame::bottom_anchored(
-        current,
-        current.w,
-        lip + collapse_edge,
-      )
+      let edge = PanelFrame::bottom_anchored(current, current.w, collapse_edge)
       [tween(current, edge, current_alpha, 0.0, 180.0, EaseIn)]
     }
   }
@@ -332,13 +416,13 @@ pub fn plan_transition(
 
 ///|
 /// Meter level (0..1 for -55..-10 dBFS RMS, see `sp_speech_level`) below
-/// which the voice ribbon treats input as room noise: about -46 dBFS, above
+/// which the voice underline treats input as room noise: about -46 dBFS, above
 /// a quiet room or laptop fan, well under conversational speech.
 pub let speech_floor : Double = 0.2
 
 ///|
-/// Noise gate for the voice ribbon: levels at or below `floor` become 0,
-/// the rest is rescaled to 0..1, so silence draws a perfectly flat line.
+/// Noise gate for voice input: levels at or below `floor` become 0, the rest
+/// is rescaled to 0..1, so silence draws a perfectly flat line.
 pub fn gate_level(level : Double, floor~ : Double = speech_floor) -> Double {
   if level <= floor || floor >= 1.0 {
     0.0
@@ -366,119 +450,12 @@ pub fn ease_toward(
 }
 
 ///|
-/// `history` sampled at fractional index `pos` (linear, clamped to its ends;
-/// 0 when empty).
-pub fn history_at(history : Array[Double], pos : Double) -> Double {
-  let n = history.length()
-  if n == 0 {
-    return 0.0
-  }
-  if pos <= 0.0 {
-    return history[0]
-  }
-  if pos >= (n - 1).to_double() {
-    return history[n - 1]
-  }
-  let i = pos.floor().to_int()
-  lerp(history[i], history[i + 1], pos - i.to_double())
-}
-
-///|
-/// Gentle undulations across the voice ribbon's width.
-pub let ribbon_humps : Double = 4.5
-
-///|
-/// End taper of the ribbon at `u` in 0..1: 0 at both ends, 1 in the middle.
-pub fn ribbon_taper(u : Double) -> Double {
-  @math.pow(@math.sin(3.141592653589793 * clamp01(u)), 0.7)
-}
-
-///|
-/// Vertical offset of the ribbon at `u` (0..1 across), in units of the
-/// maximum amplitude: a low-frequency carrier (`humps` across the width,
-/// shifted by `phase`) scaled only by the gated, eased speech amplitude
-/// `amp` and the end taper. Silence (`amp == 0`) is exactly flat.
-pub fn ribbon_offset(
-  u : Double,
-  amp : Double,
-  phase : Double,
-  humps~ : Double = ribbon_humps,
-) -> Double {
-  if amp <= 0.0 {
-    return 0.0
-  }
-  amp * ribbon_taper(u) * @math.sin(2.0 * 3.141592653589793 * humps * u + phase)
-}
-
-///|
 /// Display amplitude for a gated level: a gentle boost so ordinary speech
-/// fills most of the ribbon's height (0 stays 0, 1 stays 1).
+/// fills most of the range (0 stays 0, 1 stays 1).
 pub fn speech_amp(gated : Double) -> Double {
   if gated <= 0.0 {
     0.0
   } else {
     clamp01(@math.pow(gated, 0.6) * 1.15)
   }
-}
-
-///|
-/// One particle of the voice ribbon. `u` is its position across (0..1),
-/// `lane` its spread around the wave (-1..1), `radius` in px, `shade` an
-/// index into the host's palette, `seed` its private wobble phase.
-#derive(Eq, Debug)
-pub(all) struct Particle {
-  u : Double
-  lane : Double
-  radius : Double
-  shade : Int32
-  seed : Double
-}
-
-///|
-/// Deterministic hash in 0..1 for particle `i` and channel `k`.
-fn particle_hash(i : Int32, k : Int32) -> Double {
-  let x = @math.sin(i.to_double() * 12.9898 + k.to_double() * 78.233) *
-    43758.5453
-  x - x.floor()
-}
-
-///|
-/// A fixed, evenly spread field of `count` particles (same field every run,
-/// so shots stay deterministic). `shades` is the palette size.
-pub fn particle_field(count : Int32, shades~ : Int32 = 4) -> Array[Particle] {
-  let out : Array[Particle] = []
-  guard count > 0 else { return out }
-  for i in 0..<count {
-    let jitter = (particle_hash(i, 0) - 0.5) / count.to_double()
-    let u = clamp01((i.to_double() + 0.5) / count.to_double() + jitter)
-    // Bias lanes toward the wave itself so the curve stays legible.
-    let r = particle_hash(i, 1) * 2.0 - 1.0
-    let lane = r * r.abs()
-    let radius = 0.8 + particle_hash(i, 2) * 1.1
-    let shade = (particle_hash(i, 3) * shades.to_double()).floor().to_int() %
-      shades.max(1)
-    out.push({ u, lane, radius, shade, seed: particle_hash(i, 4) * 6.283, })
-  }
-  out
-}
-
-///|
-/// Vertical offset of particle `p` (units of the max amplitude): it rides
-/// the ribbon wave, spreads around it by its lane, and shimmers slightly,
-/// all scaled by `amp`, so silence (`amp == 0`) lays every particle on the
-/// baseline.
-pub fn particle_offset(
-  p : Particle,
-  amp : Double,
-  phase : Double,
-  time_s : Double,
-) -> Double {
-  if amp <= 0.0 {
-    return 0.0
-  }
-  let envelope = amp * ribbon_taper(p.u)
-  let wave = ribbon_offset(p.u, amp, phase)
-  let spread = envelope * 0.6 * p.lane
-  let shimmer = envelope * 0.08 * @math.sin(time_s * 3.1 + p.seed)
-  wave + spread + shimmer
 }

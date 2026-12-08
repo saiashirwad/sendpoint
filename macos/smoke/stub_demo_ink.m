@@ -570,23 +570,33 @@ void mbt_sp_compose_all_screens(const char *dir_utf8) {
     static const char *const kNames[] = {
       "card-empty.png",
       "card-drafting.png",
+      "card-note-two-lines.png",
+      "card-note-pointer.png",
       "card-recording.png",
       "card-transcribing.png",
       "card-voice-preview.png",
       "card-voice-setup.png",
+      "card-line-recording.png",
+      "card-line-transcribing.png",
+      "card-line-nothing-heard.png",
+      "card-line-voice-setup.png",
+      "card-voice-setup-note.png",
+      "card-voice-preview-note.png",
       "card-annotate-hud.png",
-      "card-paste-toast.png",
+      "card-tally.png",
+      "card-tally-undo.png",
+      "card-tally-slips.png",
+      "card-tally-slips-editing.png",
       "card-notice.png",
-      "card-drawer.png",
       "card-settings.png",
       "card-settings-recording.png",
     };
     const size_t nNames = sizeof(kNames) / sizeof(kNames[0]);
-    CGImageRef imgs[16];
-    const char *labels[16];
+    CGImageRef imgs[24];
+    const char *labels[24];
     size_t count = 0;
 
-    for (size_t i = 0; i < nNames && count < 16; i++) {
+    for (size_t i = 0; i < nNames && count < 24; i++) {
       char path[1024];
       snprintf(path, sizeof(path), "%s/%s", dir_utf8, kNames[i]);
       CFURLRef url = CFURLCreateFromFileSystemRepresentation(
@@ -610,8 +620,8 @@ void mbt_sp_compose_all_screens(const char *dir_utf8) {
     const CGFloat labelH = 34.0;
     const CGFloat colW = 1140.0;
     CGFloat colY[2] = {pad, pad};
-    CGRect rects[16];
-    CGPoint lpts[16];
+    CGRect rects[24];
+    CGPoint lpts[24];
 
     for (size_t i = 0; i < count; i++) {
       size_t c = i % cols;

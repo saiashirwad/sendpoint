@@ -13,7 +13,7 @@ fn draft_mode() -> @core.Mode {
 
 ///|
 test "easing curves pin their endpoints and shape" {
-  for f in [@core.ease_out, @core.ease_in, @core.ease_in_out] {
+  for f in [@core.ease_out, @core.ease_in] {
     assert_true(near(f(0.0), 0.0))
     assert_true(near(f(1.0), 1.0))
     assert_true(near(f(-1.0), 0.0))
@@ -22,30 +22,6 @@ test "easing curves pin their endpoints and shape" {
   // ease-out starts fast, ease-in starts slow
   assert_true(@core.ease_out(0.25) > 0.25)
   assert_true(@core.ease_in(0.25) < 0.25)
-  assert_true(near(@core.ease_in_out(0.5), 0.5))
-  assert_true(@core.ease_in_out(0.25) < 0.25)
-  assert_true(@core.ease_in_out(0.75) > 0.75)
-}
-
-///|
-test "spring overshoots slightly and lands exactly" {
-  assert_true(near(@core.spring(0.0), 0.0))
-  assert_true(near(@core.spring(1.0), 1.0))
-  let mut peak = 0.0
-  for i in 0..<100 {
-    let v = @core.spring(i.to_double() / 100.0)
-    if v > peak {
-      peak = v
-    }
-  }
-  assert_true(peak > 1.0)
-  assert_true(peak < 1.08)
-  // settled within 1% just before the end
-  assert_true((@core.spring(0.99) - 1.0).abs() < 0.02)
-  // critically damped never overshoots
-  for i in 0..<100 {
-    assert_true(@core.spring(i.to_double() / 100.0, damping_ratio=1.0) <= 1.0)
-  }
 }
 
 ///|
@@ -56,6 +32,133 @@ test "frames interpolate and stay bottom anchored" {
   let mid = @core.PanelFrame::lerp(a, b, 0.5)
   assert_eq(mid, { x: 172.0, y: 44.0, w: 316.0, h: 92.0, })
   assert_eq(a.offset(0.0, -10.0).y, 34.0)
+}
+
+///|
+test "a pinned card keeps its pin while the canvas grows" {
+  for pin in [@core.Pin::BottomCentre, TopLeft, BottomLeft] {
+    let before = pin.rest(
+      canvas_w=400.0,
+      canvas_h=300.0,
+      margin=72.0,
+      w=200.0,
+      h=44.0,
+    )
+    let (ox, oy) = pin.grow_shift(100.0, 60.0)
+    let after = pin.rest(
+      canvas_w=500.0,
+      canvas_h=360.0,
+      margin=72.0,
+      w=200.0,
+      h=44.0,
+    )
+    // Screen position = canvas origin + rest; the pinned point must not move.
+    match pin {
+      BottomCentre => {
+        assert_true(near(ox + after.x + 100.0, before.x + 100.0))
+        assert_true(near(oy + after.y, before.y))
+      }
+      TopLeft => {
+        assert_true(near(ox + after.x, before.x))
+        assert_true(near(oy + after.y + 44.0, before.y + 44.0))
+      }
+      BottomLeft => {
+        assert_true(near(ox + after.x, before.x))
+        assert_true(near(oy + after.y, before.y))
+      }
+    }
+  }
+}
+
+///|
+test "a card hangs under its passage, or sits above when there is no room" {
+  let screen : @core.PanelFrame = { x: 0.0, y: 0.0, w: 1512.0, h: 950.0, }
+  let mid : @core.PanelFrame = { x: 300.0, y: 500.0, w: 420.0, h: 60.0, }
+  let pin = @core.pin_for_passage(mid, reserve_h=160.0, screen~)
+  assert_eq(pin, TopLeft)
+  let card = @core.card_by_passage(
+    pin,
+    mid,
+    w=460.0,
+    h=148.0,
+    inset=18.0,
+    screen~,
+  )
+  assert_true(near(card.x, 282.0))
+  // Top edge sits one gap under the passage's bottom edge.
+  assert_true(near(card.y + card.h, 500.0 - @core.passage_gap))
+  // Passage near the bottom of the screen: the card goes above it.
+  let low : @core.PanelFrame = { x: 300.0, y: 40.0, w: 420.0, h: 20.0, }
+  let pin = @core.pin_for_passage(low, reserve_h=160.0, screen~)
+  assert_eq(pin, BottomLeft)
+  let card = @core.card_by_passage(
+    pin,
+    low,
+    w=460.0,
+    h=148.0,
+    inset=18.0,
+    screen~,
+  )
+  assert_true(near(card.y, 60.0 + @core.passage_gap))
+  // No room either way: stay below and let the screen clamp place it.
+  let tiny : @core.PanelFrame = { x: 0.0, y: 0.0, w: 800.0, h: 200.0, }
+  let tall : @core.PanelFrame = { x: 10.0, y: 60.0, w: 300.0, h: 80.0, }
+  assert_eq(@core.pin_for_passage(tall, reserve_h=160.0, screen=tiny), TopLeft)
+}
+
+///|
+test "a passage-tied card stays on screen" {
+  let screen : @core.PanelFrame = { x: 0.0, y: 0.0, w: 1512.0, h: 950.0, }
+  // Terminal text starts at the window edge: the card cannot go off the left.
+  let edge : @core.PanelFrame = { x: 9.0, y: 500.0, w: 500.0, h: 19.0, }
+  let card = @core.card_by_passage(
+    TopLeft,
+    edge,
+    w=460.0,
+    h=148.0,
+    inset=18.0,
+    screen~,
+  )
+  assert_true(near(card.x, @core.screen_edge))
+  // Passage at the far right: the card shifts left to fit.
+  let right : @core.PanelFrame = { x: 1400.0, y: 500.0, w: 80.0, h: 19.0, }
+  let card = @core.card_by_passage(
+    TopLeft,
+    right,
+    w=460.0,
+    h=148.0,
+    inset=18.0,
+    screen~,
+  )
+  assert_true(near(card.x + card.w, 1512.0 - @core.screen_edge))
+  // A card that grew past the bottom is pushed back up.
+  let low : @core.PanelFrame = { x: 300.0, y: 200.0, w: 80.0, h: 19.0, }
+  let card = @core.card_by_passage(
+    TopLeft,
+    low,
+    w=540.0,
+    h=400.0,
+    inset=18.0,
+    screen~,
+  )
+  assert_true(near(card.y, @core.screen_edge))
+  // A second display left of the primary keeps its own bounds.
+  let second : @core.PanelFrame = {
+    x: -1920.0,
+    y: 100.0,
+    w: 1920.0,
+    h: 1080.0,
+  }
+  let p : @core.PanelFrame = { x: -1900.0, y: 600.0, w: 300.0, h: 19.0, }
+  let card = @core.card_by_passage(
+    TopLeft,
+    p,
+    w=460.0,
+    h=148.0,
+    inset=18.0,
+    screen=second,
+  )
+  assert_true(near(card.x, -1920.0 + @core.screen_edge))
 }
 
 ///|
@@ -103,8 +206,68 @@ test "classifier maps mode changes to beats" {
     { stack: @core.StackId::from_int(0).unwrap(), notes: [], cleared: false, },
     toast_id=1,
   )
-  assert_eq(classify(draft_mode(), toast, 3, 0), @core.SpringMorph)
-  assert_eq(classify(toast, draft_mode(), 0, 3), @core.SpringMorph)
+  assert_true(@core.mode_hides_card(toast))
+  assert_eq(classify(@core.Idle, toast, 0, 0), @core.Stay)
+  assert_eq(classify(toast, @core.Idle, 0, 0), @core.Stay)
+  assert_eq(classify(draft_mode(), toast, 3, 0), @core.Dismiss)
+  assert_eq(classify(toast, draft_mode(), 0, 3), @core.Summon)
+}
+
+///|
+test "note_starts decides selection capture purely from true mode transitions" {
+  let rec = @core.Recording(
+    @core.Draft::new(quote="selected passage"),
+    save=true,
+    latched=true,
+    down_ms=0L,
+  )
+  let trans = @core.Transcribing(
+    @core.Draft::new(quote="selected passage"),
+    save=true,
+  )
+  let preview = @core.VoicePreview(
+    @core.Note::new(quote="selected passage", body="spoken"),
+    preview_id=1,
+  )
+  let notice = @core.Notice("Nothing recorded", notice_id=1)
+  let toast = @core.PasteToast(
+    { stack: @core.StackId::from_int(0).unwrap(), notes: [], cleared: false, },
+    toast_id=1,
+  )
+  // Entering a note from any non-note mode starts a note.
+  assert_true(@core.note_starts(prev=@core.Idle, next=rec))
+  assert_true(@core.note_starts(prev=@core.Idle, next=draft_mode()))
+  assert_true(@core.note_starts(prev=toast, next=rec))
+  assert_true(@core.note_starts(prev=notice, next=draft_mode()))
+  assert_true(
+    @core.note_starts(prev=@core.Annotating(recording=true), next=rec),
+  )
+  // Continuing the same note (e.g. MeterTick re-renders, Recording -> Transcribing
+  // -> VoicePreview -> Drafting) never starts a new note.
+  assert_false(@core.note_starts(prev=rec, next=rec))
+  assert_false(@core.note_starts(prev=rec, next=trans))
+  assert_false(@core.note_starts(prev=trans, next=preview))
+  assert_false(@core.note_starts(prev=preview, next=draft_mode()))
+  assert_false(@core.note_starts(prev=draft_mode(), next=draft_mode()))
+  // Leaving a note or staying outside a note never starts a note.
+  assert_false(@core.note_starts(prev=rec, next=@core.Idle))
+  assert_false(@core.note_starts(prev=rec, next=notice))
+  assert_false(@core.note_starts(prev=@core.Idle, next=@core.Idle))
+  assert_false(@core.note_starts(prev=@core.Idle, next=toast))
+  assert_false(@core.note_starts(prev=@core.Idle, next=notice))
+}
+
+///|
+test "follow_skip_ticks backs off slow queries up to follow_max_skip" {
+  assert_eq(@core.follow_skip_ticks(0.0, period_s=0.25), 0)
+  assert_eq(@core.follow_skip_ticks(-0.1, period_s=0.25), 0)
+  // 40 ms query at 0.25 s period -> skip 3 ticks (~1 s interval, <5% CPU).
+  assert_eq(@core.follow_skip_ticks(0.04, period_s=0.25), 3)
+  // 1 s query -> skip 80 ticks (20 s interval, <5% CPU); previously capped at 20.
+  assert_eq(@core.follow_skip_ticks(1.0, period_s=0.25), 80)
+  // Very slow queries clamp at follow_max_skip (240 ticks = 60 s).
+  assert_eq(@core.follow_skip_ticks(10.0, period_s=0.25), @core.follow_max_skip)
+  assert_eq(@core.follow_max_skip, 240)
 }
 
 ///|
@@ -143,9 +306,8 @@ test "plans follow the beat timings" {
     current=rest,
     current_alpha=1.0,
     target=rest,
-    lip=19.0,
   )
-  assert_eq(collapse[0].to, { x: 0.0, y: 44.0, w: 460.0, h: 27.0, })
+  assert_eq(collapse[0].to, { x: 0.0, y: 44.0, w: 460.0, h: 8.0, })
   assert_eq(collapse[0].duration_ms, 180.0)
 
   let pill = rest.bottom_anchored(172.0, 36.0)
@@ -160,22 +322,13 @@ test "plans follow the beat timings" {
   assert_true(shake[1].shake)
   assert_eq(shake[1].sample(72.0).0.x, pill.x - 4.0)
   assert_eq(shake[1].sample(360.0).0, pill)
-
-  let spring = @core.plan_transition(
-    @core.SpringMorph,
-    current=rest,
-    current_alpha=1.0,
-    target=pill,
-  )
-  assert_eq(spring[0].curve, @core.Spring)
-  assert_eq(spring[0].sample(spring[0].duration_ms).0, pill)
 }
 
 ///|
 test "reduce motion is an instant geometry change plus a fade" {
   let a : @core.PanelFrame = { x: 0.0, y: 44.0, w: 460.0, h: 148.0, }
   let b = a.bottom_anchored(172.0, 36.0)
-  for t in [@core.Summon, @core.Morph, @core.SpringMorph, @core.ShakeThenMorph] {
+  for t in [@core.Summon, @core.Morph, @core.ShakeThenMorph] {
     let plan = @core.plan_transition(
       t,
       current=a,
@@ -235,69 +388,8 @@ test "eased amplitude attacks fast, releases slower, frame-rate independent" {
 }
 
 ///|
-test "history sampling interpolates and clamps" {
-  let h = [0.0, 1.0, 0.5]
-  assert_true(near(@core.history_at(h, 0.5), 0.5))
-  assert_true(near(@core.history_at(h, 1.5), 0.75))
-  assert_true(near(@core.history_at(h, -3.0), 0.0))
-  assert_true(near(@core.history_at(h, 9.0), 0.5))
-  assert_true(near(@core.history_at([], 1.0), 0.0))
-}
-
-///|
-test "ribbon is flat in silence, tapered, and gently undulating" {
-  for i in 0..<=100 {
-    let u = i.to_double() / 100.0
-    assert_eq(@core.ribbon_offset(u, 0.0, 1.3), 0.0)
-  }
-  assert_true(near(@core.ribbon_offset(0.0, 1.0, 0.7), 0.0))
-  assert_true(near(@core.ribbon_offset(1.0, 1.0, 0.7), 0.0))
-  // count zero crossings: about 2 per hump
-  let mut crossings = 0
-  let mut prev = @core.ribbon_offset(0.001, 1.0, 0.3)
-  for i in 1..<1000 {
-    let v = @core.ribbon_offset(i.to_double() / 1000.0, 1.0, 0.3)
-    if (v > 0.0) != (prev > 0.0) {
-      crossings += 1
-    }
-    prev = v
-  }
-  assert_true(crossings >= 8 && crossings <= 10)
-  for i in 0..<=100 {
-    assert_true(
-      @core.ribbon_offset(i.to_double() / 100.0, 1.0, 0.0).abs() <= 1.0,
-    )
-  }
-}
-
-///|
 test "speech_amp keeps silence flat and boosts speech" {
   assert_eq(@core.speech_amp(0.0), 0.0)
   assert_true(@core.speech_amp(0.3) > 0.3)
   assert_eq(@core.speech_amp(1.0), 1.0)
-}
-
-///|
-test "particle field is deterministic and in range" {
-  let a = @core.particle_field(120)
-  let b = @core.particle_field(120)
-  assert_eq(a, b)
-  assert_eq(a.length(), 120)
-  for p in a {
-    assert_true(p.u >= 0.0 && p.u <= 1.0)
-    assert_true(p.lane >= -1.0 && p.lane <= 1.0)
-    assert_true(p.shade >= 0 && p.shade < 4)
-    assert_true(p.radius >= 0.8 && p.radius <= 1.9)
-  }
-}
-
-///|
-test "particles rest on the baseline in silence" {
-  for p in @core.particle_field(40) {
-    assert_eq(@core.particle_offset(p, 0.0, 1.3, 2.0), 0.0)
-  }
-  let moved = @core.particle_field(40)
-    .iter()
-    .any(fn(p) { @core.particle_offset(p, 0.8, 0.0, 0.0).abs() > 0.05 })
-  assert_true(moved)
 }

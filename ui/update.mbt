@@ -5,10 +5,16 @@
 pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
   match msg {
     SyncWorld(w) => {
+      // Entering capture from another mode or returning from Settings mounts
+      // a fresh note editor that needs focus. Toggling the queue keeps the
+      // slim note mounted, so focus stays put.
       let entered_drafting = match (m.world.mode, w.mode) {
         (Drafting(_, view=prev_view, ..), Drafting(_, view=Capture, ..)) =>
           prev_view != Capture
         (_, Drafting(_, view=Capture, ..)) => true
+        // Beside a passage the voice setup is a note to type into instead.
+        (VoiceSetup(_, ..), VoiceSetup(_, ..)) => false
+        (_, VoiceSetup(_, ..)) => shows_note(w, m.beside_passage)
         _ => false
       }
       let next_seq = if entered_drafting {
@@ -25,26 +31,37 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
       } else {
         m.recording_action
       }
+      let note_count = w.active_stack().notes.length()
+      let next_hovered = match m.hovered_slip {
+        Some(i) if i >= 0 && i < note_count => Some(i)
+        _ => None
+      }
+      let next_editing = match m.editing_slip {
+        Some(i) if i >= 0 && i < note_count => Some(i)
+        _ => None
+      }
       (
-        { ..m, world: w, focus_seq: next_seq, recording_action: next_rec, },
+        {
+          ..m,
+          world: w,
+          focus_seq: next_seq,
+          recording_action: next_rec,
+          hovered_slip: next_hovered,
+          editing_slip: next_editing,
+        },
         outs,
       )
     }
-    SetLoudness(_) => (m, [])
-    PulseTick(p) => ({ ..m, pulse_phase: p, }, [])
-    EditorInput(s) => (m, [Core(@core.Edit(s))])
-    RequestCommit => (m, [Core(@core.Commit)])
-    RequestCancel => (m, [Core(@core.Cancel)])
-    SelectStack(id) => (m, [Core(@core.Select(id))])
-    DetachExcerpt => (m, [Core(@core.DetachExcerpt)])
-    ReattachExcerpt => (m, [Core(@core.ReattachExcerpt)])
-    ToggleVoice => (m, [Out::ToggleVoice])
-    ToggleDrawer => (m, [Core(@core.ToggleDrawer)])
+    // Typing during the voice setup leaves it for the note ("type instead").
+    EditorInput(s) =>
+      if m.world.mode is VoiceSetup(_, ..) {
+        (m, [Core(@core.EditVoiceSetup), Core(@core.Edit(s))])
+      } else {
+        (m, [Core(@core.Edit(s))])
+      }
     ToggleSettings => (m, [Core(@core.ToggleSettings)])
-    RequestPaste => (m, [Out::RequestPaste])
     RequestClear => (m, [Core(@core.Clear)])
     EditNote(idx, body) => (m, [Core(@core.EditNote(index=idx, body~))])
-    DetachNoteExcerpt(idx) => (m, [Core(@core.DetachNoteExcerpt(index=idx))])
     DeleteNoteFrame(note_idx, frame_idx) =>
       (
         m,
@@ -57,11 +74,9 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     DeleteNote(idx) => (m, [Core(@core.DeleteNote(index=idx))])
     OpenAttachment(path) => (m, [Out::OpenFile(path)])
     EditVoicePreview => (m, [Core(@core.EditVoicePreview)])
-    DiscardVoicePreview => (m, [Core(@core.DiscardVoicePreview)])
     RetryVoice => (m, [Core(@core.RetryVoice)])
     EditVoiceSetup => (m, [Core(@core.EditVoiceSetup)])
     OpenMicSettings => (m, [Out::OpenMicSettings])
-    UndoPaste => (m, [Core(@core.UndoPaste)])
     ToggleRecordShortcut(action) => {
       let next = if m.recording_action == Some(action) {
         None
@@ -81,5 +96,19 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     SetVoiceModel(model_id) => (m, [Core(@core.SetVoiceModel(model_id))])
     SetHintsVisible(_) => (m, [])
     SetReduceMotion(on) => ({ ..m, reduce_motion: on, }, [])
+    SetBesidePassage(on) => ({ ..m, beside_passage: on, }, [])
+    HoverSlip(idx, on) => {
+      let next = if on {
+        Some(idx)
+      } else if m.hovered_slip == Some(idx) {
+        None
+      } else {
+        m.hovered_slip
+      }
+      ({ ..m, hovered_slip: next, }, [])
+    }
+    SetEditingSlip(idx) => ({ ..m, editing_slip: idx, }, [])
+    SetSlipsLayout(scroll_h, scrolls) =>
+      ({ ..m, slips_scroll_h: scroll_h, slips_scrolls: scrolls, }, [])
   }
 }

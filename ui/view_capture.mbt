@@ -1,6 +1,6 @@
 ///|
-/// Unified Capture, Queue-above-Composer, Recording, Transcribing, and
-/// actionable Saved Preview card view.
+/// Unified Capture, Recording, Transcribing, and actionable Saved Preview card
+/// view.
 
 ///|
 fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -162,8 +162,7 @@ fn preview_capsule_view(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 
 ///|
 /// Recording / Transcribing capsule: a quiet label naming the quote and the
-/// timer while live. The voice itself is the host's aurora tint, ring and
-/// glow on the capsule; no inner bar, no footer.
+/// timer while live. No inner bar, no footer.
 fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let (quote, frozen) = match m.world.mode {
     Recording(d, ..) => (d.quote, false)
@@ -217,8 +216,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       },
     )
   }
-  // The whole capsule is the voice (the host colours it), so it carries
-  // the `voice-wave` testid the smoke checks look for.
+  // The capsule carries `voice-wave` for smoke checks.
   @UiNative.hstack(grow=true, testid="voice-wave", [
     @UiNative.hstack(
       spacing=10.0,
@@ -232,183 +230,55 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  if m.world.mode
-    is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
-    return capsule_view(m)
-  }
-  if m.world.mode is VoicePreview(note, ..) {
-    return preview_capsule_view(note)
-  }
-  let (draft, editable, queue_open) : (@core.Draft, Bool, Bool) = match
-    m.world.mode {
-    Drafting(d, queue_open~, ..) => (d, true, queue_open)
-    VoiceSetup(d, ..) | Recording(d, ..) | Transcribing(d, ..) =>
-      (d, false, false)
-    VoicePreview(note, ..) =>
-      (
-        @core.Draft::new(
-          quote=note.quote,
-          body=note.body,
-          frames=note.frames,
-          contact_sheet=note.contact_sheet,
-        ),
-        false,
-        false,
-      )
-    _ => (@core.Draft::new(quote="", body=""), false, false)
-  }
+/// Fallback voice-setup card when there is no passage bounds or the voice
+/// model is unavailable (carries progress bar, Retry, and Open Mic Settings).
+fn voice_setup_card_view(
+  m : CardModel,
+  draft : @core.Draft,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if queue_open {
-    kids.push(queue_section(m))
-  }
-  if !draft.quote.is_empty() {
-    let row : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = [
-      mono_text(
-        single_line_excerpt(draft.quote, 200),
-        12.0,
-        Secondary,
-        flex_shrink=1.0,
-        testid="excerpt-text",
-      ),
-      @UiNative.spacer(grow=true),
-    ]
-    if editable {
-      row.push(
-        @UiNative.pressable(
-          on_press=DetachExcerpt,
-          width=16.0,
-          height=16.0,
-          align=Center,
-          justify=Center,
-          testid="detach-excerpt",
-          [ink_text("×", 13.0, ink_tertiary)],
-        ),
-      )
-    }
+  if !draft.quote.is_empty() && !m.beside_passage {
     kids.push(
-      @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", row),
-    )
-  } else if !draft.detached_quote.is_empty() && editable {
-    kids.push(
-      @UiNative.hstack(align=Center, [
-        @UiNative.pressable(
-          on_press=ReattachExcerpt,
-          testid="restore-excerpt",
-          [ink_text("+ Quote selection", 12.0, ink_tertiary, weight=Medium)],
+      @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", [
+        @UiNative.label(
+          single_line_excerpt(draft.quote, 200),
+          role=Mono,
+          font_size=10.5,
+          flex_shrink=1.0,
+          class="text-[\{ink_dim}] font-mono",
+          testid="excerpt-text",
         ),
         @UiNative.spacer(grow=true),
       ]),
     )
   }
-  match m.world.mode {
-    VoiceSetup(_, ..) => kids.push(voice_setup_body(m.world.voice))
-    _ =>
-      kids.push(
-        @UiNative.vstack(key="composer-body", grow=true, [
-          note_editor(m, draft.body, "Add a note…", editable, 64.0),
-        ]),
-      )
-  }
-  let status = match m.world.mode {
-    Recording(_, ..) => {
-      let label = m.world.voice.label()
-      let red = @UiNative.bind_scale(dot("bg-[\{accent_hex}]"), fn() {
-        m.pulse.get()
-      })
-      @UiNative.hstack(spacing=7.0, align=Center, [
-        red,
-        if label.is_empty() {
-          mono_text(
-            format_elapsed(m.world.meter),
-            12.0,
-            Primary,
-            weight=Medium,
-            testid="voice-status",
-          )
-        } else {
-          ink_text(
-            label,
-            12.0,
-            ink_primary,
-            weight=Medium,
-            testid="voice-status",
-          )
-        },
-      ])
-    }
-    VoiceSetup(_, ..) =>
+  kids.push(voice_setup_body(m.world.voice))
+  kids.push(
+    card_footer(
       hint(
         "↩",
         "Type instead",
         Some(EditVoiceSetup),
         "voice-type-instead",
         fade=m.hints,
-      )
-    Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      @UiNative.hstack(spacing=7.0, align=Center, [
-        dot("bg-[#8E8E8A]"),
-        ink_text(
-          "Transcribing",
-          12.0,
-          ink_tertiary,
-          weight=Medium,
-          testid="voice-status",
-        ),
-      ])
-    VoicePreview(_, ..) =>
-      @UiNative.hstack(spacing=10.0, align=Center, [
-        @UiNative.pressable(
-          on_press=EditVoicePreview,
-          testid="voice-preview-edit-hint",
-          [
-            ink_text(
-              "Saved · Click to edit",
-              12.0,
-              ink_tertiary,
-              weight=Medium,
-              testid="voice-status",
-            ),
-          ],
-        ),
-        @UiNative.pressable(
-          on_press=DiscardVoicePreview,
-          width=18.0,
-          height=18.0,
-          align=Center,
-          justify=Center,
-          testid="voice-preview-discard",
-          [ink_text("×", 14.0, ink_tertiary)],
-        ),
-      ])
-    _ => {
-      let can_paste = !m.world.active_stack().notes.is_empty() ||
-        draft.has_content()
-      let paste_sc = shortcut_display(
-        m.world.config.keys[@core.Action::Paste.index()],
-      )
-      let right_kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-      if can_paste {
-        right_kids.push(
-          hint(
-            paste_sc,
-            "Paste",
-            Some(RequestPaste),
-            "drawer-paste-btn",
-            fade=m.hints,
-          ),
-        )
-      }
-      right_kids.push(
-        hint("↩", "Save", Some(RequestCommit), "save-hint", fade=m.hints),
-      )
-      @UiNative.hstack(spacing=10.0, align=Center, right_kids)
-    }
+      ),
+    ),
+  )
+  card_root(kids)
+}
+
+///|
+fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  if m.world.mode
+    is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
+    return capsule_view(m)
   }
-  let interactive_queue = match m.world.mode {
-    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) => false
-    _ => true
+  if shows_note(m.world, m.beside_passage) {
+    return note_view(m)
   }
-  kids.push(card_footer(m.world, true, status, interactive_queue~))
-  card_root(false, kids)
+  match m.world.mode {
+    VoicePreview(note, ..) => preview_capsule_view(note)
+    VoiceSetup(d, ..) => voice_setup_card_view(m, d)
+    _ => card_root([])
+  }
 }
