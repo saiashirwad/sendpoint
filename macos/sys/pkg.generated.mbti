@@ -50,7 +50,7 @@ pub fn sp_bridge_check() -> Bool
 
 pub fn sp_default_voice_model() -> String
 
-pub fn sp_drain_events() -> Array[NativeEvent]
+pub fn sp_enhanced_ui_used_for_pid(Int32) -> Bool
 
 pub fn sp_eprintln(String) -> Unit
 
@@ -60,13 +60,17 @@ pub fn sp_held_modifiers() -> Bool
 
 pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
 
-pub fn sp_keys_install() -> Unit
-
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
 pub fn sp_post_command_key(Int32) -> Unit
 
-pub fn sp_selection_line_rects(max? : Int32) -> Array[(Double, Double, Double, Double)]
+pub fn sp_restore_enhanced_ui() -> Unit
+
+pub fn sp_selection_capture(allow_enhanced_ui? : Bool) -> (SelectionGeometry?, SelectionTarget?, Bool)
+
+pub fn sp_selection_capture_for_pid(Int32, allow_enhanced_ui? : Bool) -> (SelectionGeometry?, SelectionTarget?, Int32)
+
+pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
 
 pub fn sp_selection_read() -> String?
 
@@ -94,6 +98,19 @@ pub(all) enum NativeEvent {
   AnnotateCancel
   AnnotateError(String)
 }
+
+#derive(Eq)
+pub(all) struct SelectionGeometry {
+  bounds : @core.AxRect
+  last_line : @core.AxRect
+  approximate : Bool
+}
+
+pub struct SelectionTarget {
+  // private fields
+}
+pub fn SelectionTarget::refresh(Self) -> (SelectionGeometry?, Int32, Bool)
+pub fn SelectionTarget::release(Self) -> Unit
 
 // Type aliases
 

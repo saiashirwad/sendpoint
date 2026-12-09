@@ -172,13 +172,6 @@ pub fn[H : Host] AppController::handle_ui_out(
 ) -> Unit {
   match out {
     Core(ev) => self.send(ev)
-    RequestPaste =>
-      self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
-    ToggleVoice =>
-      match self.world.mode {
-        Recording(_, ..) => self.send(@core.SpeakStopNow)
-        _ => self.send(@core.SpeakDown(selection="", now_ms=now_ms()))
-      }
     OpenMicSettings => open_microphone_settings()
     OpenFile(path) => self.host.open_file(path)
     RecordingShortcut(_) => ()

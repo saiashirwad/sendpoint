@@ -10,8 +10,12 @@ pub struct NoteEditor {
   priv placeholder : @AppKit.NSTextField
   priv suppress_change : Ref[Bool]
   priv mut typing_attrs : @Foundation.NSDictionary
+  /// Line box of the text; the placeholder is centred in the first one.
+  priv mut line_h : Double
   priv subs : Array[@Objc2Runtime.Subscription]
   priv mut key_monitor : @Foundation.NSObject?
+  /// Told the height of the laid-out text whenever it may have changed.
+  priv on_height : (Double) -> Unit
 }
 
 ///|
@@ -33,6 +37,10 @@ fn make_typing_attrs(
   let line_h = (size * 22.0 / 15.0).round()
   para.set_minimum_line_height(line_h)
   para.set_maximum_line_height(line_h)
+  // The fixed line box puts its spare height above the glyphs; lift them
+  // by half of it so a line sits centred in its box.
+  let natural = font.ascender() - font.descender() + font.leading()
+  let lift = ((line_h - natural) * 0.5).max(0.0)
   let fg = ink_primary_color()
   let dict = @Foundation.NSMutableDictionary::new()
   let font_k = @AppKit.ns_font_attribute_name().unwrap_or("NSFont")
@@ -54,6 +62,12 @@ fn make_typing_attrs(
     para.as_nsobject(),
     @Foundation.NSString::of(para_k).as_nsobject(),
   )
+  dict.set_object_for_key(
+    @Foundation.NSNumber::number_with_double(lift).as_nsobject(),
+    @Foundation.NSString::of(
+      @AppKit.ns_baseline_offset_attribute_name().unwrap_or("NSBaselineOffset"),
+    ).as_nsobject(),
+  )
   (font, dict.as_nsdictionary())
 }
 
@@ -62,6 +76,8 @@ pub fn NoteEditor::attach(
   container : @AppKit.NSView,
   card_win : @AppKit.NSWindow,
   emit~ : (@ui.Out) -> Unit,
+  on_edit~ : (String) -> Unit,
+  on_height~ : (Double) -> Unit,
 ) -> NoteEditor {
   let bounds = container.bounds()
   let w = if bounds.size.width > 0.0 { bounds.size.width } else { 428.0 }
@@ -111,9 +127,9 @@ pub fn NoteEditor::attach(
   placeholder.set_text_color(
     Some(
       @AppKit.NSColor::color_with_srgb_red(
-        142.0 / 255.0,
-        green=142.0 / 255.0,
-        blue=138.0 / 255.0,
+        156.0 / 255.0,
+        green=156.0 / 255.0,
+        blue=152.0 / 255.0,
         alpha=1.0,
       ),
     ),
@@ -137,9 +153,11 @@ pub fn NoteEditor::attach(
       fn(_) {
         let cur = text_view.as_nstext().string()
         placeholder.as_nsview().set_hidden(!cur.is_empty())
+        // Before `Edit`, so the render it causes sizes the card to the text.
+        on_height(text_height(text_view))
         if !suppress_change.val &&
           !text_view.as_nstextinputclient().has_marked_text() {
-          emit(@ui.Core(@core.Edit(cur)))
+          on_edit(cur)
         }
       },
     ),
@@ -218,9 +236,22 @@ pub fn NoteEditor::attach(
     placeholder,
     suppress_change,
     typing_attrs: init_attrs,
+    line_h: (14.0 * 22.0 / 15.0).round(),
     subs,
     key_monitor,
+    on_height,
   }
+}
+
+///|
+/// Height of the text as laid out at the text view's current width.
+fn text_height(text_view : @AppKit.NSTextView) -> Double {
+  guard text_view.layout_manager() is Some(lm) &&
+    text_view.text_container() is Some(tc) else {
+    return 0.0
+  }
+  lm.ensure_layout_for_text_container(tc)
+  lm.used_rect_for_text_container(tc).size.height
 }
 
 ///|
@@ -235,7 +266,15 @@ pub fn NoteEditor::layout_fill(self : NoteEditor) -> Unit {
   let ph_h = if ph_fit.height > 0.0 { ph_fit.height.ceil() } else { 20.0 }
   self.placeholder
   .as_nsview()
-  .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, ph_h))
+  .set_frame(
+    @CoreFoundation.CGRect::new(
+      -2.0,
+      ((self.line_h - ph_h) * 0.5).max(0.0).round(),
+      w + 2.0,
+      ph_h,
+    ),
+  )
+  (self.on_height)(text_height(self.text_view))
 }
 
 ///|
@@ -256,6 +295,7 @@ pub fn NoteEditor::set_value(self : NoteEditor, value : String) -> Unit {
   }
   self.text_view.set_typing_attributes(self.typing_attrs)
   self.suppress_change.val = false
+  (self.on_height)(text_height(self.text_view))
 }
 
 ///|
@@ -268,6 +308,7 @@ pub fn NoteEditor::set_placeholder(self : NoteEditor, text : String) -> Unit {
 pub fn NoteEditor::set_font_size(self : NoteEditor, size : Double) -> Unit {
   let (font, attrs) = make_typing_attrs(size)
   self.typing_attrs = attrs
+  self.line_h = (size * 22.0 / 15.0).round()
   self.text_view.as_nstext().set_font(Some(font))
   self.text_view.set_typing_attributes(attrs)
   let len = self.text_view.as_nstext().string().length().to_uint64()

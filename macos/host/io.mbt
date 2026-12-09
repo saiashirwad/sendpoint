@@ -102,25 +102,6 @@ pub fn write_text_atomic(path : String, content : String) -> Unit raise IoError 
 }
 
 ///|
-pub fn file_mtime_ms(path : String) -> Int64 {
-  guard !path.is_empty() else { return -1L }
-  let fm = @Foundation.NSFileManager::default_manager()
-  guard fm.file_exists_at_path(path) else { return -1L }
-  let key = @Foundation.ns_file_modification_date().unwrap_or(
-    "NSFileModificationDate",
-  )
-  let attrs = fm.attributes_of_item_at_path(path) catch { _ => return -1L }
-  match attrs.object_for_key(@Foundation.NSString::of(key)) {
-    Some(obj) =>
-      match @Foundation.NSDate::cast(obj) {
-        Some(d) => (d.time_interval_since1970() * 1000.0).to_int64()
-        None => -1L
-      }
-    None => -1L
-  }
-}
-
-///|
 pub fn mkdtemp(prefix : String) -> String raise IoError {
   temp_dir_seq.val += 1
   let ts = (@Foundation.NSDate::new().time_interval_since1970() * 1000.0).to_int64()

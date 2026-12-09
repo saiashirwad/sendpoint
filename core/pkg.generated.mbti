@@ -6,6 +6,14 @@ import {
 }
 
 // Values
+pub let approx_last_line_h : Double
+
+pub fn approx_selection_rects(AxRect?, AxRect?) -> (AxRect, AxRect)?
+
+pub let approx_single_line_max_h : Double
+
+pub fn card_by_passage(Pin, PanelFrame, w~ : Double, h~ : Double, inset~ : Double, screen~ : PanelFrame) -> PanelFrame
+
 pub fn clamp01(Double) -> Double
 
 pub fn classify_transition(prev~ : Mode, next~ : Mode, prev_count~ : Int32, next_count~ : Int32) -> PanelTransition
@@ -18,19 +26,21 @@ pub fn default_stack_name(Int32) -> String
 
 pub fn ease_in(Double) -> Double
 
-pub fn ease_in_out(Double) -> Double
-
 pub fn ease_out(Double) -> Double
 
 pub fn ease_toward(Double, Double, Double, attack_ms? : Double, release_ms? : Double) -> Double
 
+pub fn elapsed_label(Int32) -> String
+
 pub fn export_markdown(Array[Note]) -> String
+
+pub let follow_max_skip : Int32
+
+pub fn follow_skip_ticks(Double, period_s~ : Double) -> Int32
 
 pub fn format_config(Config) -> String
 
 pub fn gate_level(Double, floor? : Double) -> Double
-
-pub fn history_at(Array[Double], Double) -> Double
 
 pub let hybrid_hold_threshold_ms : Int64
 
@@ -40,7 +50,17 @@ pub let meter_bars : Int32
 
 pub let meter_tick_ms : Int32
 
+pub fn mode_ends_note(Mode) -> Bool
+
 pub fn mode_hides_card(Mode) -> Bool
+
+pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool
+
+pub let nothing_heard_fade_ms : Double
+
+pub let nothing_heard_hold_ms : Double
+
+pub fn nothing_heard_ms() -> Double
 
 pub fn parse_annotation_payload(String) -> (Array[Frame], String)
 
@@ -48,29 +68,79 @@ pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
 pub fn parse_stack_document(StringView) -> Array[Note]
 
-pub fn particle_field(Int32, shades? : Int32) -> Array[Particle]
+pub let passage_gap : Double
 
-pub fn particle_offset(Particle, Double, Double, Double) -> Double
+pub fn pin_for_passage(PanelFrame, reserve_h~ : Double, screen~ : PanelFrame) -> Pin
 
-pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, lip? : Double, reduce_motion? : Bool) -> Array[Tween]
+pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, reduce_motion? : Bool) -> Array[Tween]
+
+pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
 
 pub let reduced_fade_ms : Double
 
-pub let ribbon_humps : Double
-
-pub fn ribbon_offset(Double, Double, Double, humps? : Double) -> Double
-
-pub fn ribbon_taper(Double) -> Double
+pub let screen_edge : Double
 
 pub let shake_ms : Double
 
 pub fn shake_offset(Double) -> Double
 
+pub fn slip_body_height(String) -> Double
+
+pub let slip_body_line_h : Double
+
+pub fn slip_body_lines(String) -> Int32
+
+pub let slip_clear_gap : Double
+
+pub let slip_clear_h : Double
+
+pub fn slip_frame_tile_spec(Int32) -> (Int32, Double, Double, Double)
+
+pub fn slip_frames_height(Int32) -> Double
+
+pub fn slip_height(Note) -> Double
+
+pub let slip_pad_bottom : Double
+
+pub let slip_pad_left : Double
+
+pub let slip_pad_right : Double
+
+pub let slip_pad_top : Double
+
+pub let slip_quote_gap : Double
+
+pub let slip_quote_h : Double
+
+pub let slip_radius : Double
+
+pub let slip_text_width : Double
+
+pub fn slips_bridge_frame(PanelFrame, PanelFrame) -> PanelFrame
+
+pub let slips_close_delay_ms : Double
+
+pub let slips_fade_ms : Double
+
+pub let slips_gap_from_tab : Double
+
+pub let slips_item_gap : Double
+
+pub fn slips_layout(Array[Note], PanelFrame, PanelFrame) -> SlipsLayout
+
+pub let slips_open_delay_ms : Double
+
+pub let slips_screen_margin_y : Double
+
+pub let slips_slide_dx : Double
+
+pub let slips_slide_ms : Double
+
+pub let slips_width : Double
+
 pub fn speech_amp(Double) -> Double
 
 pub let speech_floor : Double
-
-pub fn spring(Double, damping_ratio? : Double, omega? : Double) -> Double
 
 pub let stack_count : Int32
 
@@ -78,7 +148,71 @@ pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String
 
 pub fn step(World, Event) -> (World, Array[Effect])
 
+pub let tally_corner_radius : Double
+
+pub fn tally_for(World) -> Tally?
+
+pub fn tally_frame(PanelFrame, Int32) -> PanelFrame
+
+pub let tally_pad_left : Double
+
+pub let tally_pad_right : Double
+
+pub let tally_pad_y : Double
+
+pub let tally_pop_ms : Double
+
+pub let tally_pop_scale : Double
+
+pub fn tally_should_pop(prev~ : Tally?, next~ : Tally?, same_stack~ : Bool) -> Bool
+
+pub fn tally_size(Int32) -> (Double, Double)
+
+pub let tally_tab_w : Double
+
+pub fn tally_tick_frame(Int32, Double, tab_h~ : Double) -> PanelFrame
+
+pub let tally_tick_gap : Double
+
+pub let tally_tick_h : Double
+
+pub let tally_tick_max_w : Double
+
+pub let tally_tick_min_w : Double
+
+pub let tally_tick_radius : Double
+
+pub let tally_undo_gap : Double
+
+pub let tally_undo_pad_x : Double
+
+pub let tally_undo_pad_y : Double
+
+pub let tally_undo_radius : Double
+
+pub fn tick_width(Note) -> Double
+
+pub fn tick_widths(Array[Note]) -> Array[Double]
+
 pub fn trimmed(String) -> String
+
+pub let underline_amp : Double
+
+pub let underline_dash : Double
+
+pub let underline_dash_ms : Double
+
+pub fn underline_for(Mode, Voice, Meter) -> Underline?
+
+pub let underline_gap : Double
+
+pub let underline_label_gap : Double
+
+pub let underline_min_w : Double
+
+pub fn underline_width(Double) -> Double
+
+pub fn wave_path(Array[Double], width~ : Double, amp? : Double) -> Array[PathStep]
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -104,15 +238,27 @@ pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct AxRect {
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+}
+pub fn AxRect::approx_last_line(Self) -> Self
+pub fn AxRect::union(Self, Self) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   voice_model : String
+  browser_enhanced_accessibility : Bool
   lines : Int32
   font_size : Double
   opacity : Double
   width : Double
 }
 pub fn Config::default() -> Self
+pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
 pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
 pub fn Config::with_voice_model(Self, String) -> Self
 
@@ -127,8 +273,6 @@ pub(all) enum Curve {
   Linear
   EaseOut
   EaseIn
-  EaseInOut
-  Spring
 }
 pub fn Curve::at(Self, Double) -> Double
 
@@ -285,7 +429,6 @@ pub(all) enum PanelTransition {
   Stay
   Summon
   Morph
-  SpringMorph
   ShakeThenMorph
   Dismiss
   CollapseToDeck
@@ -298,13 +441,16 @@ pub(all) enum PanelView {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Particle {
-  u : Double
-  lane : Double
-  radius : Double
-  shade : Int32
-  seed : Double
+pub(all) enum PassageTie {
+  Free
+  Pointer
+  Approximate
+  Exact
 }
+pub fn PassageTie::beside_passage(Self) -> Bool
+pub fn PassageTie::classify(has_quote~ : Bool, has_geometry~ : Bool, approximate~ : Bool) -> Self
+pub fn PassageTie::has_geometry(Self) -> Bool
+pub fn PassageTie::should_follow(Self, awaiting_exact~ : Bool) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PasteArchive {
@@ -314,6 +460,22 @@ pub(all) struct PasteArchive {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PathStep {
+  MoveTo(Double, Double)
+  QuadTo(Double, Double, Double, Double)
+  LineTo(Double, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Pin {
+  BottomCentre
+  TopLeft
+  BottomLeft
+}
+pub fn Pin::grow_shift(Self, Double, Double) -> (Double, Double)
+pub fn Pin::rest(Self, canvas_w~ : Double, canvas_h~ : Double, margin~ : Double, w~ : Double, h~ : Double) -> PanelFrame
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Shortcut {
   code : Int32
   mods : Mods
@@ -321,6 +483,24 @@ pub(all) struct Shortcut {
 pub fn Shortcut::label(Self) -> String
 pub fn Shortcut::parse(StringView) -> Self raise ConfigError
 pub fn Shortcut::to_toml(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SlipsHoverState {
+  hover_open : Bool
+  open_dwell_ms : Double
+  close_idle_ms : Double
+}
+pub fn SlipsHoverState::closed() -> Self
+pub fn SlipsHoverState::step(Self, dt_ms~ : Double, can_show~ : Bool, queue_open~ : Bool, over_tab~ : Bool, over_slips~ : Bool, editing~ : Bool) -> (Self, Bool)
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SlipsLayout {
+  frame : PanelFrame
+  scroll_h : Double
+  content_h : Double
+  scrolls : Bool
+  slip_heights : Array[Double]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Stack {
@@ -341,6 +521,14 @@ pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Tally {
+  Ticks(Array[Double])
+  Undo(Array[Double])
+}
+pub fn Tally::is_undo(Self) -> Bool
+pub fn Tally::widths(Self) -> Array[Double]
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Tween {
   from : PanelFrame
   to : PanelFrame
@@ -351,6 +539,17 @@ pub(all) struct Tween {
   shake : Bool
 }
 pub fn Tween::sample(Self, Double) -> (PanelFrame, Double)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Underline {
+  Wave(Array[Double], seconds~ : Int32)
+  Flat
+  Progress(Int32?)
+  NothingHeard
+}
+pub fn Underline::fill(Self) -> Double
+pub fn Underline::hides_card(Self) -> Bool
+pub fn Underline::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {

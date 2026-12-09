@@ -849,6 +849,23 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
 }
 
 ///|
+/// Core event triggered by a mouse-down while a voice transcript preview may be
+/// open: clicking inside edits the transcript, while clicking outside ends the
+/// preview via its normal expiry event (keeping the note). Other modes ignore
+/// the click.
+pub fn preview_click_event(mode : Mode, inside_preview~ : Bool) -> Event? {
+  match mode {
+    VoicePreview(_, preview_id~) =>
+      if inside_preview {
+        Some(EditVoicePreview)
+      } else {
+        Some(PreviewElapsed(preview_id))
+      }
+    _ => None
+  }
+}
+
+///|
 /// Advance the Sendpoint state machine by one `Event`, returning the next
 /// `World` and the list of side-effects for the host to execute.
 pub fn step(w : World, event : Event) -> (World, Array[Effect]) {

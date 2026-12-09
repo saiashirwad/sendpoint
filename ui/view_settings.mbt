@@ -96,7 +96,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ],
     )
   }
-  card_root(false, [
+  card_root([
     @UiNative.vstack(grow=true, testid="settings-panel", [
       key_row(
         @core.Note,
@@ -159,8 +159,6 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ),
     ]),
     card_footer(
-      m.world,
-      false,
       hint("⌘,", "Done", Some(ToggleSettings), "settings-done", fade=m.hints),
     ),
   ])

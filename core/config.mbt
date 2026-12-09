@@ -80,6 +80,10 @@ pub(all) struct Shortcut {
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   voice_model : String
+  /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact
+  /// selection bounds are unavailable, so notes can upgrade from approximate
+  /// element-frame placement to exact selection bounds.
+  browser_enhanced_accessibility : Bool
   lines : Int32
   font_size : Double
   opacity : Double
@@ -97,11 +101,20 @@ pub fn Config::default() -> Config {
       None, // clear     unbound by default
     ]),
     voice_model: "parakeet-unified-en-0.6b-int8",
+    browser_enhanced_accessibility: true,
     lines: 3,
     font_size: 15.0,
     opacity: 1.0,
     width: 480.0,
   }
+}
+
+///|
+pub fn Config::with_browser_enhanced_accessibility(
+  self : Config,
+  enabled : Bool,
+) -> Config {
+  { ..self, browser_enhanced_accessibility: enabled, }
 }
 
 ///|
@@ -239,7 +252,23 @@ pub fn format_config(cfg : Config) -> String {
   }
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
+  buf.write_string("\n[browser]\n")
+  let enhanced = if cfg.browser_enhanced_accessibility {
+    "true"
+  } else {
+    "false"
+  }
+  buf.write_string("enhanced_accessibility = \{enhanced}\n")
   buf.to_string()
+}
+
+///|
+fn parse_bool_value(raw : StringView) -> Bool? {
+  match raw.trim() {
+    "true" => Some(true)
+    "false" => Some(false)
+    _ => None
+  }
 }
 
 ///|
@@ -280,6 +309,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let def = Config::default()
   let keys = def.keys.copy()
   let mut voice_model = def.voice_model
+  let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
   let mut line_no : Int32 = 0
@@ -299,6 +329,17 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
     let k = view.clamped_view(start=0, end=eq_idx).trim().to_owned()
     let v_raw = view.clamped_view(start=eq_idx + 1).trim()
+    if (section, k) == ("browser", "enhanced_accessibility") {
+      match parse_bool_value(v_raw) {
+        Some(b) => browser_enhanced_accessibility = b
+        None =>
+          warnings.push({
+            line: line_no,
+            message: "expected boolean ('true' or 'false') for '\{k}'",
+          })
+      }
+      continue
+    }
     guard parse_quoted_value(v_raw) is Some(val) else {
       warnings.push({
         line: line_no,
@@ -367,7 +408,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
   }
 
-  ({ ..def, keys, voice_model, }, warnings)
+  ({ ..def, keys, voice_model, browser_enhanced_accessibility, }, warnings)
 }
 
 ///|

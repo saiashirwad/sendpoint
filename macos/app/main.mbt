@@ -60,7 +60,6 @@ fn main {
     }
   })
 
-  @sys.sp_keys_install()
   let is_first_run = ctrl.load_config_once(
     default_voice_model=@sys.sp_default_voice_model(),
   )

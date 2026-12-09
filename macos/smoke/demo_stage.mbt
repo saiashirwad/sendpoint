@@ -70,7 +70,6 @@ struct StageModel {
   card_h : Double
   card_dy : Double
   card_alpha : Double
-  pulse : @UiNative.AnimValue
   sel_start : Int32
   sel_len : Int32
   pasted_reply : String
@@ -512,7 +511,6 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
     // Staged demo: hints stay shown, as if the pointer rests on the card.
     let card_m : @ui.CardModel = {
       ..@ui.CardModel::new(card_world),
-      pulse: m.pulse,
       hints: @UiNative.AnimValue::new(1.0),
     }
     let card_node = @ui.card_view(card_m).map(fn(_msg) { StageMsg::Card })
@@ -782,7 +780,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     }),
   )
 
-  let pulse = @UiNative.AnimValue::new(1.0)
   let ready : @core.World = { ..@core.World::default(), voice: @core.Ready, }
   let blank : StageModel = {
     world: ready,
@@ -791,7 +788,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     card_h: 0.0,
     card_dy: 0.0,
     card_alpha: 0.0,
-    pulse,
     sel_start: 0,
     sel_len: 0,
     pasted_reply: "",

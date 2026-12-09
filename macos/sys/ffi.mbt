@@ -129,11 +129,6 @@ pub fn sp_on_native_event(handler : (NativeEvent) -> Unit) -> Unit {
 }
 
 ///|
-pub fn sp_drain_events() -> Array[NativeEvent] {
-  []
-}
-
-///|
 pub fn sp_ax_trusted(prompt : Bool) -> Bool {
   @ApplicationServices.ax_check_process_trusted(prompt~)
 }
@@ -172,22 +167,6 @@ pub fn sp_selection_read() -> String? {
 }
 
 ///|
-/// Screen rects (x, y, w, h; top-left origin of the primary screen) of the
-/// frontmost app's selected text: one per line where the app supports line
-/// queries, else one union rect (web views); empty when nothing is selected
-/// or Accessibility is not granted. At most `max` rects.
-pub fn sp_selection_line_rects(
-  max~ : Int32 = 400,
-) -> Array[(Double, Double, Double, Double)] {
-  let rects = @ApplicationServices.ax_focused_selection_line_rects(
-    pid=frontmost_pid(),
-    max_rects=max,
-    timeout_sec=0.1,
-  )
-  rects.map(fn(r) { (r.origin.x, r.origin.y, r.size.width, r.size.height) })
-}
-
-///|
 pub fn sp_held_modifiers() -> Bool {
   let flags = @CoreGraphics.cg_held_modifiers()
   flags.contains(@CoreGraphics.CGEventFlags::mask_control()) ||
@@ -203,11 +182,6 @@ pub fn sp_post_command_key(keycode : Int32) -> Unit {
       @CoreGraphics.CGEventFlags::mask_command(),
     ),
   )
-}
-
-///|
-pub fn sp_keys_install() -> Unit {
-  ()
 }
 
 ///|

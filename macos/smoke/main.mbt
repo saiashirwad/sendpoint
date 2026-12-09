@@ -392,6 +392,84 @@ fn smoke_base_world() -> @core.World {
 }
 
 ///|
+/// A stand-in page for the voice line shots: a dark rect with two lines of
+/// text (the last one the wider), offscreen. Returns the view, its rect and
+/// the last line's rect, in AppKit screen points.
+fn passage_backdrop(
+  text : String,
+) -> (@AppKit.NSView, @core.PanelFrame, @core.PanelFrame) {
+  let (w, h) = (590.0, 84.0)
+  let rect : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
+  let page = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
+  )
+  page.set_background_rgba(30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0, 1.0)
+  let line = (s : String, y : Double) => {
+    let tf = @AppKit.NSTextField::label(s)
+    tf
+    .as_nscontrol()
+    .set_font(
+      Some(@AppKit.NSFont::monospaced_system_font_of_size(13.0, weight=0.0)),
+    )
+    tf.set_text_color(
+      Some(
+        @AppKit.NSColor::color_with_srgb_red(
+          0.85,
+          green=0.85,
+          blue=0.83,
+          alpha=1.0,
+        ),
+      ),
+    )
+    tf.as_nscontrol().size_to_fit()
+    let size = tf.as_nsview().frame().size
+    tf
+    .as_nsview()
+    .set_frame(@CoreFoundation.CGRect::new(20.0, y, size.width, size.height))
+    page.add_subview(tf.as_nsview())
+    size
+  }
+  ignore(line("/// Paste `text` into the focused field.", 52.0))
+  let last = line(text, 30.0)
+  (
+    page,
+    rect,
+    { x: rect.x + 20.0, y: rect.y + 30.0, w: last.width, h: last.height, },
+  )
+}
+
+///|
+/// A stand-in screen right edge for the tally shots: a neutral dark page rect
+/// whose right edge IS the screen's right edge, so the tab's left-only rounding
+/// and flush right edge can be checked visually.
+fn tally_backdrop() -> (@AppKit.NSView, @core.PanelFrame, @core.PanelFrame) {
+  let (w, h) = (160.0, 96.0)
+  let screen : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
+  let page = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
+  )
+  page.set_background_rgba(44.0 / 255.0, 44.0 / 255.0, 48.0 / 255.0, 1.0)
+  (page, screen, screen)
+}
+
+///|
+/// A stand-in screen right edge for the tally + slips shots: wide and tall
+/// enough for the 262 pt slips column, 7 pt gap, and 26 pt tab.
+fn tally_slips_backdrop() -> (
+  @AppKit.NSView,
+  @core.PanelFrame,
+  @core.PanelFrame,
+) {
+  let (w, h) = (340.0, 380.0)
+  let screen : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
+  let page = @AppKit.NSView::with_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
+  )
+  page.set_background_rgba(44.0 / 255.0, 44.0 / 255.0, 48.0 / 255.0, 1.0)
+  (page, screen, screen)
+}
+
+///|
 fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
   let mut shot_dir = ""
   let mut temporary_dir = false
@@ -416,7 +494,16 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     ),
   )
 
-  let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
+  // The passage-tied voice check below feeds meter ticks back as a
+  // controller would, and the tally undo check observes emitted UI events.
+  let meter_hook : Ref[(Double) -> Unit] = { val: fn(_) { () }, }
+  let emit_hook : Ref[(@ui.Out) -> Unit] = { val: fn(_) { () }, }
+  let panels = @host.Panels::new(
+    app,
+    emit=fn(out) { (emit_hook.val)(out) },
+    on_meter_tick=fn(level) { (meter_hook.val)(level) },
+    offscreen=true,
+  )
   // Shots and films show the shortcut hints, as with the pointer on the card.
   panels.send_card(@ui.CardMsg::SetHintsVisible(true))
   let timers = @host.Timers::new()
@@ -436,6 +523,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ),
       voice: @core.Ready,
     }
+    // The note beside a passage 360 pt wide: no excerpt, no footer.
+    panels.stage_passage(Some(360.0))
     panels.render(w_draft)
     panels.flush()
     // Motion budget: one card motion frame vs one full relayout (120Hz = 8.3ms).
@@ -450,22 +539,20 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
 
     let cs = panels.card_surface()
-    let root_fr = cs.frame_by_testid("card-root").unwrap()
-    let ed_fr = cs.frame_by_testid("note-editor").unwrap()
-    if !(root_fr.w >= 400.0 && root_fr.h >= 120.0) {
-      @sys.sp_eprintln("UI smoke failed: card-root frame invalid")
+    // One note row: 7 + 22 + 7 tall, the passage plus 10 pt either side.
+    let note_ok = (w : Double, h : Double) => {
+      let r = cs.frame_by_testid("card-root").unwrap()
+      let e = cs.frame_by_testid("note-editor").unwrap()
+      r.w == w && r.h == h && e.h >= 22.0 && e.w > 200.0
+    }
+    if !note_ok(380.0, 36.0) {
+      @sys.sp_eprintln("UI smoke failed: one-line note frame invalid")
       @sys.sp_exit(1)
     }
-    if !(ed_fr.w > 300.0 && ed_fr.h > 40.0) {
-      @sys.sp_eprintln("UI smoke failed: note-editor frame invalid")
-      @sys.sp_exit(1)
-    }
-    if cs.text_by_testid("queue-pill-label") != Some("2 notes") ||
-      cs.text_by_testid("excerpt-text") !=
-      Some("let final_w = if next_w.mode != Idle") {
-      @sys.sp_eprintln(
-        "UI smoke failed: drafting excerpt or queue pill mismatch",
-      )
+    if cs.node_by_testid("excerpt-text") is Some(_) ||
+      cs.node_by_testid("card-footer") is Some(_) ||
+      cs.text_by_testid("note-return") != Some("↩") {
+      @sys.sp_eprintln("UI smoke failed: note beside a passage has chrome")
       @sys.sp_exit(1)
     }
     if !cs.capture_window_png("\{shot_dir}/card-drafting.png") {
@@ -483,40 +570,88 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_empty)
     panels.flush()
+    if cs.node_by_testid("note-return") is Some(_) {
+      @sys.sp_eprintln("UI smoke failed: empty note shows a return mark")
+      @sys.sp_exit(1)
+    }
     if !cs.capture_window_png("\{shot_dir}/card-empty.png") {
       @sys.sp_eprintln("UI smoke failed: capture card-empty.png")
       @sys.sp_exit(1)
     }
+
+    // The note grows with its text: two wrapped lines.
+    let w_two : @core.World = {
+      ..w_draft,
+      mode: @core.Drafting(
+        @core.Draft::new(
+          quote="let final_w = if next_w.mode != Idle",
+          body="Check the edge case in world.mbt where the mode flips back to Idle",
+        ),
+        queue_open=false,
+        view=Capture,
+      ),
+    }
+    panels.render(w_two)
+    panels.flush()
+    if !note_ok(380.0, 58.0) {
+      @sys.sp_eprintln("UI smoke failed: two-line note did not grow")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-note-two-lines.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-note-two-lines.png")
+      @sys.sp_exit(1)
+    }
+
+    // At the pointer (a selection without bounds): full width, with a
+    // one-line excerpt of the quote above the editor.
+    panels.stage_passage(None)
     panels.render(w_draft)
     panels.flush()
+    if !note_ok(w_draft.config.width, 52.0) ||
+      cs.text_by_testid("excerpt-text") !=
+      Some("let final_w = if next_w.mode != Idle") {
+      @sys.sp_eprintln("UI smoke failed: pointer note excerpt mismatch")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-note-pointer.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-note-pointer.png")
+      @sys.sp_exit(1)
+    }
 
-    let w_drawer_base = w_draft.with_active_stack(fn(s) {
-      s.push_note(
-        @core.Note::new(
-          body="Keep retries at 2 max and align the footer pill.",
-          frames=[
-            @core.Frame::new(
-              path="\{shot_dir}/card-drafting.png",
-              elapsed="0:00",
-              label="start",
-            ),
-            @core.Frame::new(
-              path="\{shot_dir}/card-drafting.png",
-              elapsed="0:02",
-              label="marked",
-            ),
-            @core.Frame::new(
-              path="\{shot_dir}/card-drafting.png",
-              elapsed="0:04",
-              label="marked",
-            ),
-          ],
-          contact_sheet="\{shot_dir}/card-drafting.png",
-        ),
-      )
-    })
-    let w_drawer : @core.World = {
-      ..w_drawer_base,
+    // Queue open (`↑` / review menu) keeps the card as the slim note (no
+    // drawer) and unfurls slips beside the edge tally.
+    let slips_notes = [
+      @core.Note::new(
+        quote="Cache tokens in localStorage so sessions survive reloads across browser tabs.",
+        body="Don't put tokens in localStorage. Use an HttpOnly cookie.",
+      ),
+      @core.Note::new(body="Cap retries at 2 and add jitter."),
+      @core.Note::new(
+        body="Check spacing under the footer.",
+        frames=[
+          @core.Frame::new(
+            path="\{shot_dir}/card-drafting.png",
+            elapsed="0:00",
+            label="start",
+          ),
+          @core.Frame::new(
+            path="\{shot_dir}/card-drafting.png",
+            elapsed="0:02",
+            label="marked",
+          ),
+          @core.Frame::new(
+            path="\{shot_dir}/card-drafting.png",
+            elapsed="0:04",
+            label="marked",
+          ),
+        ],
+        contact_sheet="\{shot_dir}/card-drafting.png",
+      ),
+    ]
+    let (slips_page, slips_rect, slips_screen) = tally_slips_backdrop()
+    panels.stage_tally_backdrop(slips_page, slips_rect, screen=slips_screen)
+    let w_slips : @core.World = {
+      ..w_draft.with_active_stack(fn(s) { s.with_notes(slips_notes) }),
       mode: @core.Drafting(
         @core.Draft::new(
           quote="let final_w = if next_w.mode != Idle",
@@ -526,24 +661,111 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         view=Capture,
       ),
     }
-    panels.render(w_drawer)
+    panels.render(w_slips)
     panels.flush()
-    let drawer_root_fr = cs.frame_by_testid("card-root").unwrap()
-    if !(drawer_root_fr.h > root_fr.h + 40.0) {
-      @sys.sp_eprintln("UI smoke failed: drawer did not expand panel upward")
+    if !note_ok(w_slips.config.width, 52.0) ||
+      cs.node_by_testid("card-footer") is Some(_) {
+      @sys.sp_eprintln(
+        "UI smoke failed: queue-open state did not keep slim note without footer",
+      )
       @sys.sp_exit(1)
     }
-    if cs.node_by_testid("stack-drawer") is None ||
-      cs.node_by_testid("drawer-paste-btn") is None ||
-      cs.node_by_testid("note-editor") is None ||
-      cs.text_by_testid("stack-note-quote-0") != Some("if next_w.mode != Idle") {
-      @sys.sp_eprintln("UI smoke failed: unified queue drawer nodes missing")
+    if !panels.slips_shown() || !panels.tally_shown() {
+      @sys.sp_eprintln("UI smoke failed: queue-open state did not open slips")
       @sys.sp_exit(1)
     }
-    if !cs.capture_window_png("\{shot_dir}/card-drawer.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-drawer.png")
+    let tf = panels.tally_frame()
+    let sf = panels.slips_frame()
+    if sf.w != @core.slips_width ||
+      (tf.x - (sf.x + sf.w) - @core.slips_gap_from_tab).abs() > 0.5 ||
+      (sf.y + sf.h * 0.5 - (tf.y + tf.h * 0.5)).abs() > 0.5 {
+      @sys.sp_eprintln(
+        "UI smoke failed: slips alignment relative to tally tab invalid",
+      )
       @sys.sp_exit(1)
     }
+    let ss = match panels.slips_surface() {
+      Some(s) => s
+      None => {
+        @sys.sp_eprintln("UI smoke failed: slips surface missing")
+        @sys.sp_exit(1)
+        cs
+      }
+    }
+    if ss.node_by_testid("slip-quote-0") is None ||
+      ss.node_by_testid("slip-quote-1") is Some(_) ||
+      ss.node_by_testid("slip-body-0") is None ||
+      ss.node_by_testid("slip-body-1") is None ||
+      ss.node_by_testid("slip-body-2") is None ||
+      ss.node_by_testid("slip-thumb-2-0") is None ||
+      ss.node_by_testid("slip-thumb-2-2") is None ||
+      ss.node_by_testid("slips-clear-btn") is None ||
+      ss.node_by_testid("slip-delete-0") is Some(_) {
+      @sys.sp_eprintln("UI smoke failed: slips list does not match notes")
+      @sys.sp_exit(1)
+    }
+    // Hover slip 0 to reveal its top-right `×`, then capture the slips shot.
+    panels.send_slips(@ui.CardMsg::HoverSlip(0, true))
+    panels.flush_slips()
+    if ss.node_by_testid("slip-delete-0") is None {
+      @sys.sp_eprintln("UI smoke failed: hovering slip 0 did not reveal ×")
+      @sys.sp_exit(1)
+    }
+    if !panels.capture_tally_png("\{shot_dir}/card-tally-slips.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-tally-slips.png")
+      @sys.sp_exit(1)
+    }
+    // Stage slip 1 in-place editing and capture the editing shot.
+    panels.send_slips(@ui.CardMsg::HoverSlip(0, false))
+    panels.stage_editing_slip(Some(1))
+    if !panels.capture_tally_png("\{shot_dir}/card-tally-slips-editing.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-tally-slips-editing.png")
+      @sys.sp_exit(1)
+    }
+    panels.stage_editing_slip(None)
+
+    // Drive slip interactions offscreen: edit body, delete note + tick, Clear.
+    let slips_world : Ref[@core.World] = { val: w_slips, }
+    emit_hook.val = fn(out) {
+      match out {
+        @ui.Core(ev) => {
+          slips_world.val = @core.step(slips_world.val, ev).0
+          panels.render(slips_world.val)
+        }
+        _ => ()
+      }
+    }
+    if !ss.edit_testid(
+        "slip-body-0", "Use an HttpOnly cookie with SameSite=Lax.",
+      ) ||
+      slips_world.val.active_stack().notes[0].body !=
+      "Use an HttpOnly cookie with SameSite=Lax." {
+      @sys.sp_eprintln(
+        "UI smoke failed: editing a slip did not update the note",
+      )
+      @sys.sp_exit(1)
+    }
+    panels.send_slips(@ui.CardMsg::HoverSlip(1, true))
+    panels.flush_slips()
+    if !ss.click_testid("slip-delete-1") ||
+      slips_world.val.active_stack().notes.length() != 2 ||
+      panels.tally_state() !=
+      Some(@core.Ticks(@core.tick_widths(slips_world.val.active_stack().notes))) {
+      @sys.sp_eprintln(
+        "UI smoke failed: deleting a slip did not remove note and tick",
+      )
+      @sys.sp_exit(1)
+    }
+    if !ss.click_testid("slips-clear-btn") ||
+      !slips_world.val.active_stack().notes.is_empty() ||
+      panels.slips_shown() ||
+      !(panels.tally_state() is Some(@core.Undo(_))) {
+      @sys.sp_eprintln(
+        "UI smoke failed: Clear in slips did not empty stack and enter undo",
+      )
+      @sys.sp_exit(1)
+    }
+    emit_hook.val = fn(_) { () }
 
     let w_preview : @core.World = {
       ..w_draft,
@@ -565,21 +787,108 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_exit(1)
     }
 
-    let w_paste : @core.World = {
-      ..w_draft,
-      mode: @core.PasteToast(
-        { stack: sid(0), notes: w_draft.stack(sid(0)).notes, cleared: false, },
-        toast_id=1,
-      ),
-    }
-    panels.render(w_paste)
-    panels.flush()
-    if cs.node_by_testid("paste-toast-banner") is None {
-      @sys.sp_eprintln("UI smoke failed: paste-toast-banner missing")
+    // Edge tally: empty stack hides it; three notes of different lengths show
+    // three ticks in every mode; paste shows hollow ticks + `⌘Z` with no card;
+    // clicking the chip restores the ticks; expiry hides it.
+    let (tally_page, tally_rect, tally_screen) = tally_backdrop()
+    panels.stage_tally_backdrop(tally_page, tally_rect, screen=tally_screen)
+    panels.render(@core.World::default())
+    if panels.tally_shown() || panels.tally_state() is Some(_) {
+      @sys.sp_eprintln("UI smoke failed: empty stack should hide the tally")
       @sys.sp_exit(1)
     }
-    if !cs.capture_window_png("\{shot_dir}/card-paste-toast.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-paste-toast.png")
+    let tally_notes = [
+      @core.Note::new(body="Fix typo"),
+      @core.Note::new(body="Cap retries at 2 and add jitter."),
+      @core.Note::new(
+        body="Keep Redis for rate limits; workers don't share memory across processes.",
+      ),
+    ]
+    let expected_widths = @core.tick_widths(tally_notes)
+    let w_tally = @core.World::default().with_active_stack(fn(s) {
+      s.with_notes(tally_notes)
+    })
+    panels.render(w_tally)
+    if panels.card_shown() ||
+      !panels.tally_shown() ||
+      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
+      @sys.sp_eprintln(
+        "UI smoke failed: tally ticks do not match note count in Idle",
+      )
+      @sys.sp_exit(1)
+    }
+    if !panels.capture_tally_png("\{shot_dir}/card-tally.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-tally.png")
+      @sys.sp_exit(1)
+    }
+    // Tally stays visible with the same ticks while a card is open too.
+    panels.render({
+      ..w_tally,
+      mode: @core.Drafting(
+        @core.Draft::new(quote="", body="typing"),
+        queue_open=false,
+        view=Capture,
+      ),
+    })
+    if !panels.card_shown() ||
+      !panels.tally_shown() ||
+      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
+      @sys.sp_eprintln(
+        "UI smoke failed: tally missing while note card is shown",
+      )
+      @sys.sp_exit(1)
+    }
+    // Focused Paste clears the stack, hides the card, and shows hollow ticks + `⌘Z`.
+    let (w_pasted, _) = @core.step(w_tally, @core.Paste(target_editable=true))
+    panels.render(w_pasted)
+    if panels.card_shown() ||
+      !panels.tally_shown() ||
+      panels.slips_shown() ||
+      panels.tally_state() != Some(@core.Undo(expected_widths)) {
+      @sys.sp_eprintln(
+        "UI smoke failed: paste flow did not show tally undo without a card",
+      )
+      @sys.sp_exit(1)
+    }
+    if !panels.capture_tally_png("\{shot_dir}/card-tally-undo.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-tally-undo.png")
+      @sys.sp_exit(1)
+    }
+    // Clicking the `⌘Z` chip emits UndoPaste and restores the solid ticks.
+    let undo_world : Ref[@core.World] = { val: w_pasted, }
+    let saw_undo : Ref[Bool] = { val: false, }
+    emit_hook.val = fn(out) {
+      if out == @ui.Core(@core.UndoPaste) {
+        saw_undo.val = true
+        undo_world.val = @core.step(undo_world.val, @core.UndoPaste).0
+        panels.render(undo_world.val)
+      }
+    }
+    panels.click_tally_undo()
+    emit_hook.val = fn(_) { () }
+    if !saw_undo.val ||
+      panels.card_shown() ||
+      !panels.tally_shown() ||
+      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
+      @sys.sp_eprintln(
+        "UI smoke failed: tally undo click did not restore ticks",
+      )
+      @sys.sp_exit(1)
+    }
+    // Expiring the toast while the stack is empty hides the tally.
+    let paste_toast_id = match w_pasted.mode {
+      PasteToast(_, toast_id~) => toast_id
+      _ => -1
+    }
+    let (w_expired, _) = @core.step(
+      w_pasted,
+      @core.ToastElapsed(paste_toast_id),
+    )
+    panels.render(w_expired)
+    if panels.tally_shown() || panels.tally_state() is Some(_) {
+      @sys.sp_eprintln(
+        "UI smoke failed: tally did not hide after paste toast expired",
+      )
       @sys.sp_exit(1)
     }
 
@@ -692,15 +1001,211 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_exit(1)
     }
 
-    if temporary_dir {
-      @host.rm_rf(shot_dir)
-    } else {
-      cc_sp_compose_all_screens(@utf8.encode("\{shot_dir}\u{00}"))
-      println("All screens sheet: \{shot_dir}/all-screens.png")
+    // Approximate passage geometry (e.g. Chromium basic mode): copied-quote
+    // line stays visible and voice keeps the capsule (no waveform underline).
+    let (page, page_rect, last_line) = passage_backdrop(rec_quote)
+    let fail = (what : String) => {
+      @sys.sp_eprintln("UI smoke failed: \{what}")
+      @sys.sp_exit(1)
     }
-    panels.close()
-    println("UI smoke: passed (all 8 unified panel states)")
-    @sys.sp_exit(0)
+    panels.stage_passage(Some(last_line.w), last_line~, approximate=true)
+    panels.render(w_draft)
+    panels.flush()
+    if cs.text_by_testid("excerpt-text") !=
+      Some("let final_w = if next_w.mode != Idle") {
+      fail("approximate passage hid the copied-quote excerpt")
+    }
+    panels.render(w_rec)
+    panels.flush()
+    if !panels.card_shown() || panels.underline_state() is Some(_) {
+      fail("approximate passage used the voice underline instead of capsule")
+    }
+
+    // Voice beside a passage: the line under its last line stands in for
+    // the card. A dark page with two lines of text sits under the overlay.
+    panels.stage_passage(Some(last_line.w), last_line~)
+    panels.stage_backdrop(page, page_rect)
+    let line_shot = (name : String) => {
+      if !panels.capture_underline_png("\{shot_dir}/card-line-\{name}.png") {
+        fail("capture card-line-\{name}.png")
+      }
+    }
+    panels.render(w_rec)
+    panels.flush()
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      fail("recording beside a passage shows the card, not the line")
+    }
+    line_shot("recording")
+    panels.render(w_trans)
+    if panels.card_shown() || panels.underline_state() != Some(Flat) {
+      fail("transcribing beside a passage shows the card, not the flat line")
+    }
+    line_shot("transcribing")
+    panels.render(w_notice)
+    if panels.card_shown() || panels.underline_state() != Some(NothingHeard) {
+      fail("nothing heard beside a passage shows the pill")
+    }
+    line_shot("nothing-heard")
+
+    // The voice model download: the line is the progress bar and the note
+    // stays to type into instead.
+    panels.render(w_setup)
+    panels.flush()
+    if !panels.card_shown() ||
+      panels.underline_state() != Some(Progress(Some(64))) {
+      fail("voice setup beside a passage lacks the note or the progress line")
+    }
+    line_shot("voice-setup")
+    if cs.node_by_testid("voice-setup-body") is Some(_) ||
+      !note_ok(@ui.note_width(w_setup.config, Some(last_line.w)), 36.0) {
+      fail("voice setup note frame invalid")
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-voice-setup-note.png") {
+      fail("capture card-voice-setup-note.png")
+    }
+
+    // The transcript, read-only in the note under the passage.
+    let w_preview_note : @core.World = {
+      ..w_draft,
+      mode: @core.VoicePreview(
+        @core.Note::new(
+          quote=rec_quote,
+          body="Paste should restore the clipboard it replaced.",
+        ),
+        preview_id=2,
+      ),
+    }
+    panels.render(w_preview_note)
+    panels.flush()
+    if panels.underline_state() is Some(_) ||
+      cs.text_by_testid("voice-preview-hint") != Some("␣ edit") ||
+      cs.node_by_testid("voice-preview-banner") is Some(_) {
+      fail("preview beside a passage is not the read-only note")
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-voice-preview-note.png") {
+      fail("capture card-voice-preview-note.png")
+    }
+
+    // VoicePreview click-away: clicking outside closes the preview via
+    // PreviewElapsed (keeping the note, hiding card & underline), clicking
+    // inside edits it, and outside clicks in other modes change nothing.
+    let click_world : Ref[@core.World] = {
+      val: { ..@core.World::default(), voice: @core.Ready, },
+    }
+    let click_events : Array[@core.Event] = []
+    emit_hook.val = fn(out) {
+      match out {
+        @ui.Core(ev) => {
+          click_events.push(ev)
+          click_world.val = @core.step(click_world.val, ev).0
+          panels.render(click_world.val)
+        }
+        _ => ()
+      }
+    }
+    let start_voice_preview = (spoken : String) => {
+      let (w1, _) = @core.step(
+        click_world.val,
+        @core.SpeakDown(selection=rec_quote, now_ms=1000L),
+      )
+      let (w2, _) = @core.step(w1, @core.SpeakUp(now_ms=1400L))
+      let (w3, _) = @core.step(w2, @core.Final(take=w2.take, spoken))
+      click_world.val = w3
+      panels.stage_passage(Some(last_line.w), last_line~)
+      panels.render(click_world.val)
+      panels.flush()
+    }
+    start_voice_preview("Keep this spoken note.")
+    let kept_count = click_world.val.active_stack().notes.length()
+    if !panels.card_shown() || panels.underline_state() is Some(_) {
+      fail("voice preview did not show card without underline")
+    }
+    let outside_consumed = panels.handle_preview_click(inside_preview=false)
+    if outside_consumed ||
+      click_world.val.mode != @core.Idle ||
+      click_world.val.active_stack().notes.length() != kept_count ||
+      panels.card_shown() ||
+      panels.underline_state() is Some(_) {
+      fail("outside click in VoicePreview did not close preview and keep note")
+    }
+    // Inside click in VoicePreview enters Drafting to edit the transcript.
+    start_voice_preview("Edit this spoken note.")
+    let inside_consumed = panels.handle_preview_click(inside_preview=true)
+    let editing_ok = match click_world.val.mode {
+      @core.Drafting(d, ..) => d.body == "Edit this spoken note."
+      _ => false
+    }
+    if !inside_consumed || !editing_ok || !panels.card_shown() {
+      fail("inside click in VoicePreview did not open editor")
+    }
+    // Outside clicks in other modes (Drafting, Idle, Notice) change nothing.
+    let before_draft = click_world.val
+    let count_before = click_events.length()
+    if panels.handle_preview_click(inside_preview=false) ||
+      click_world.val != before_draft ||
+      click_events.length() != count_before {
+      fail("outside click in Drafting unexpectedly changed state")
+    }
+    click_world.val = { ..click_world.val, mode: @core.Idle, }
+    panels.render(click_world.val)
+    if panels.handle_preview_click(inside_preview=false) ||
+      click_world.val.mode != @core.Idle ||
+      click_events.length() != count_before {
+      fail("outside click in Idle unexpectedly changed state")
+    }
+    click_world.val = {
+      ..click_world.val,
+      mode: @core.Notice("Nothing recorded", notice_id=9),
+    }
+    panels.render(click_world.val)
+    if panels.handle_preview_click(inside_preview=false) ||
+      !(click_world.val.mode is @core.Notice(_, notice_id=9)) ||
+      click_events.length() != count_before {
+      fail("outside click in Notice unexpectedly changed state")
+    }
+    emit_hook.val = fn(_) { () }
+
+    // With no card on screen the meter still runs: a passage-tied
+    // recording's ticks reach the world and redraw the line.
+    let live : Ref[@core.World] = {
+      val: {
+        ..w_rec,
+        meter: @core.Meter::empty(),
+        mode: @core.Recording(
+          @core.Draft::new(quote=rec_quote, body=""),
+          save=true,
+          latched=true,
+          down_ms=0L,
+        ),
+      },
+    }
+    meter_hook.val = fn(level) {
+      live.val = @core.step(live.val, @core.MeterTick(level)).0
+      panels.render(live.val)
+    }
+    panels.render(@core.World::default())
+    panels.stage_passage(Some(last_line.w), last_line~)
+    panels.render(live.val)
+    timers.after(0.5, fn() {
+      meter_hook.val = fn(_) { () }
+      if panels.card_shown() ||
+        live.val.meter.ticks < 5 ||
+        !(panels.underline_state() is Some(Wave(_, ..))) {
+        fail("meter stalled without a card (\{live.val.meter.ticks} ticks)")
+      }
+      if temporary_dir {
+        @host.rm_rf(shot_dir)
+      } else {
+        cc_sp_compose_all_screens(@utf8.encode("\{shot_dir}\u{00}"))
+        println("All screens sheet: \{shot_dir}/all-screens.png")
+      }
+      panels.close()
+      println(
+        "UI smoke: passed (all 10 unified panel states, 6 beside a passage; meter ran \{live.val.meter.ticks} ticks without a card)",
+      )
+      @sys.sp_exit(0)
+    })
   })
 
   timers.after(8.0, fn() {
@@ -770,10 +1275,10 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
       }
     }
 
-    // The pill and editor only exist once the world is rendered.
+    // The editor only exists once the world is rendered.
     panels.render(drafting(""))
     panels.flush()
-    point("queue-pill", false)
+    point("note-editor", false)
     shoot("Empty card", drafting(""), 1.4)
     panels.render(drafting("Restore the clipboard after Cmd+V"))
     panels.flush()
@@ -843,30 +1348,6 @@ fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
             body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
           ),
           preview_id=1,
-        ),
-      },
-      1.4,
-    )
-    shoot(
-      "Stack drawer",
-      {
-        ..base,
-        voice: @core.Ready,
-        mode: @core.Drafting(
-          @core.Draft::new(quote="", body=""),
-          queue_open=true,
-          view=Capture,
-        ),
-      },
-      1.6,
-    )
-    shoot(
-      "Pasted",
-      {
-        ..drafting(""),
-        mode: @core.PasteToast(
-          { stack: sid(0), notes: base.stack(sid(0)).notes, cleared: false, },
-          toast_id=1,
         ),
       },
       1.4,
@@ -1001,6 +1482,158 @@ fn run_frame_pacing(app : @AppKit.NSApplication) -> Unit {
 }
 
 ///|
+/// `--recording-query-probe`: create a normal on-screen `Panels`, render a
+/// `Recording` world with a non-empty quote 90 times over ~3 seconds (like
+/// 30 Hz meter ticks), print the selection query count, and exit non-zero if
+/// it exceeds 2. Never activates an app, makes a window key, or moves the
+/// pointer.
+fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
+  ignore(
+    app.set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
+  @host.reset_rail_query_counts()
+  let panels = @host.Panels::new(app, emit=fn(_out) { () })
+  let world : Ref[@core.World] = {
+    val: {
+      ..@core.World::default(),
+      voice: @core.Ready,
+      mode: @core.Recording(
+        @core.Draft::new(quote="the selected passage", body=""),
+        save=true,
+        latched=true,
+        down_ms=0L,
+      ),
+    },
+  }
+  let renders : Ref[Int32] = { val: 0, }
+  let done : Ref[Bool] = { val: false, }
+  let finish = fn(reason : String) {
+    if done.val {
+      return
+    }
+    done.val = true
+    let (captures, refreshes) = @host.rail_query_counts()
+    println(
+      "Recording query probe (\{reason}): \{renders.val} renders, \{captures} capture queries, \{refreshes} follow refreshes (card_shown=\{panels.card_shown()}, underline=\{panels.underline_state() is Some(_)})",
+    )
+    panels.close()
+    @sys.sp_exit(if captures <= 2 { 0 } else { 1 })
+  }
+  let timers = @host.Timers::new()
+  panels.render(world.val)
+  renders.val += 1
+  ignore(
+    timers.every(1.0 / 30.0, fn(t) {
+      if done.val {
+        t.invalidate()
+        return
+      }
+      let lvl = (renders.val * 37 % 29).to_double() / 29.0
+      world.val = @core.step(world.val, @core.MeterTick(lvl)).0
+      panels.render(world.val)
+      renders.val += 1
+      if renders.val >= 90 {
+        t.invalidate()
+        finish("complete")
+      }
+    }),
+  )
+  timers.after(3.8, fn() { finish("timeout") })
+  app.run()
+}
+
+///|
+fn parse_positive_pid(s : String) -> Int32? {
+  if s.is_empty() {
+    return None
+  }
+  let mut acc : Int64 = 0L
+  for ch in s {
+    let code = ch.to_int()
+    if code < 48 || code > 57 {
+      return None
+    }
+    acc = acc * 10L + (code - 48).to_int64()
+    if acc > 2147483647L {
+      return None
+    }
+  }
+  if acc <= 0L {
+    None
+  } else {
+    Some(acc.to_int())
+  }
+}
+
+///|
+fn round_ms(s : Double) -> Double {
+  (s * 1000.0 * 100.0).round() / 100.0
+}
+
+///|
+fn run_selection_query_probe(pid : Int32) -> Unit {
+  let uptime = () => @Foundation.NSProcessInfo::process_info().system_uptime()
+  let t0 = uptime()
+  let (geom, target, cap_calls) = @sys.sp_selection_capture_for_pid(pid)
+  let cap_ms = round_ms(uptime() - t0)
+  let switched = @sys.sp_enhanced_ui_used_for_pid(pid)
+  let cap_desc = match geom {
+    Some(g) => {
+      let b = g.bounds
+      let l = g.last_line
+      let kind = if g.approximate { "approximate" } else { "exact" }
+      "kind=\{kind} bounds=(\{b.x},\{b.y},\{b.w},\{b.h}) last_line=(\{l.x},\{l.y},\{l.w},\{l.h})"
+    }
+    None => "result=no geometry"
+  }
+  println(
+    "selection-query-probe capture pid=\{pid} wall_ms=\{cap_ms} calls=\{cap_calls} target=\{target is Some(_)} enhanced_ui=\{switched} \{cap_desc}",
+  )
+  match target {
+    Some(t) => {
+      let n : Int32 = 5
+      let times : Array[Double] = []
+      let mut total_s = 0.0
+      let mut last_calls : Int32 = 0
+      let mut exact_hits : Int32 = 0
+      let mut approx_hits : Int32 = 0
+      for _ in 0..<n {
+        let rt0 = uptime()
+        let (rg, rc, _) = t.refresh()
+        let dt = uptime() - rt0
+        total_s += dt
+        times.push(round_ms(dt))
+        last_calls = rc
+        match rg {
+          Some(g) =>
+            if g.approximate {
+              approx_hits += 1
+            } else {
+              exact_hits += 1
+            }
+          None => ()
+        }
+      }
+      t.release()
+      let hits = exact_hits + approx_hits
+      let mean_ms = round_ms(total_s / n.to_double())
+      let times_str = times.map(fn(v) { "\{v}" }).join(",")
+      println(
+        "selection-query-probe refresh pid=\{pid} runs=\{n} mean_ms=\{mean_ms} calls=\{last_calls} hits=\{hits}/\{n} exact=\{exact_hits} approx=\{approx_hits} times_ms=[\{times_str}]",
+      )
+    }
+    None =>
+      println(
+        "selection-query-probe refresh pid=\{pid} skipped (no focused AX element)",
+      )
+  }
+  @sys.sp_restore_enhanced_ui()
+  @sys.sp_exit(0)
+}
+
+///|
 fn main {
   let args = @env.args()
   for arg in args {
@@ -1008,14 +1641,34 @@ fn main {
       run_frame_pacing(@AppKit.ns_app())
       return
     }
+    if arg == "--selection-query-probe" {
+      let i = args.search(arg).unwrap()
+      guard i + 1 < args.length() &&
+        parse_positive_pid(args[i + 1]) is Some(pid) else {
+        @sys.sp_eprintln("--selection-query-probe needs a positive numeric PID")
+        @sys.sp_exit(2)
+        return
+      }
+      run_selection_query_probe(pid)
+      return
+    }
     if arg == "--selection-rects" {
       // Manual probe of the margin-rail AX query: prints the frontmost app's
-      // selection rects (top-left screen coords), one per line.
-      let rects = @sys.sp_selection_line_rects()
-      println("selection rects: \{rects.length()}")
-      for r in rects {
-        println("\{r.0} \{r.1} \{r.2} \{r.3}")
+      // selection bounding box and last-line rect (top-left screen coords).
+      match @sys.sp_selection_geometry() {
+        Some(g) => {
+          let kind = if g.approximate { "approximate" } else { "exact" }
+          println("kind: \{kind}")
+          println(
+            "bounds: \{g.bounds.x} \{g.bounds.y} \{g.bounds.w} \{g.bounds.h}",
+          )
+          println(
+            "last_line: \{g.last_line.x} \{g.last_line.y} \{g.last_line.w} \{g.last_line.h}",
+          )
+        }
+        None => println("selection geometry: none")
       }
+      @sys.sp_restore_enhanced_ui()
       @sys.sp_exit(0)
       return
     }
@@ -1031,15 +1684,14 @@ fn main {
       let timers = @host.Timers::new()
       let rail = @host.SelectionRail::new(timers)
       rail.capture()
-      println("rail rects: \{rail.has_rects()}")
-      rail.set_visible(true, false)
-      rail.set_halo(0.5)
+      println("rail geometry: \{rail.has_geometry()}")
+      rail.set_visible(true)
       timers.after(4.0, fn() { @sys.sp_exit(0) })
       app.run()
       return
     }
     if arg == "--capsule-demo" {
-      // Manual probe: the on-screen recording capsule (glow included) for
+      // Manual probe: the on-screen recording capsule for
       // 4 seconds at the bottom centre of the screen.
       let app = @AppKit.ns_app()
       ignore(
@@ -1061,6 +1713,35 @@ fn main {
       panels.render(world)
       let timers = @host.Timers::new()
       timers.after(4.0, fn() { @sys.sp_exit(0) })
+      app.run()
+      return
+    }
+    if arg == "--recording-query-probe" {
+      run_recording_query_probe(@AppKit.ns_app())
+      return
+    }
+    if arg == "--margin-demo" {
+      // Manual probe: the typing card tied to the frontmost app's selection
+      // for 6 seconds: under the passage and following it where the app
+      // reports selection bounds, at the pointer where it does not.
+      let app = @AppKit.ns_app()
+      ignore(
+        app.set_activation_policy(
+          @AppKit.NSApplicationActivationPolicy::accessory(),
+        ),
+      )
+      let panels = @host.Panels::new(app, emit=fn(_out) { () })
+      let world : @core.World = {
+        ..@core.World::default(),
+        mode: @core.Drafting(
+          @core.Draft::new(quote="the selected passage", body=""),
+          queue_open=false,
+          view=Capture,
+        ),
+      }
+      panels.render(world)
+      let timers = @host.Timers::new()
+      timers.after(6.0, fn() { @sys.sp_exit(0) })
       app.run()
       return
     }

@@ -5,18 +5,24 @@
 pub(all) struct CardModel {
   world : @core.World
   focus_seq : Int32
-  pulse_phase : Double
-  loudness : @UiNative.AnimValue
-  pulse : @UiNative.AnimValue
   recording_action : @core.Action?
   /// Shortcut-hint visibility, 0 (hidden) .. 1 (shown); driven by `SetHintsVisible`.
   hints : @UiNative.AnimValue
   /// Content entrance, 0 .. 1; restarted when the view family changes.
   enter : @UiNative.AnimValue
-  /// Queue-row reveal clock in ms; rows fan up bottom-first.
-  deck : @UiNative.AnimValue
   /// macOS "Reduce motion": staggers and rises collapse to a plain fade.
   reduce_motion : Bool
+  /// The card sits right beside the quoted passage on screen, so it does not
+  /// repeat the quote.
+  beside_passage : Bool
+  /// Index of the slip currently under the pointer (reveals its `×` delete button).
+  hovered_slip : Int32?
+  /// Index of the slip whose body is currently being edited in place.
+  editing_slip : Int32?
+  /// Viewport height for the slips scroll container when the column overflows.
+  slips_scroll_h : Double
+  /// Whether the slips column overflows the screen and scrolls.
+  slips_scrolls : Bool
 }
 
 ///|
@@ -25,14 +31,15 @@ pub fn CardModel::new(world : @core.World) -> CardModel {
   {
     world,
     focus_seq: 0,
-    pulse_phase: 0.0,
-    loudness: @UiNative.AnimValue::new(0.0),
-    pulse: @UiNative.AnimValue::new(1.0),
     recording_action: None,
     hints: @UiNative.AnimValue::new(0.0),
     enter: @UiNative.AnimValue::new(1.0),
-    deck: @UiNative.AnimValue::new(anim_done_ms),
     reduce_motion: false,
+    beside_passage: false,
+    hovered_slip: None,
+    editing_slip: None,
+    slips_scroll_h: 0.0,
+    slips_scrolls: false,
   }
 }
 
@@ -40,30 +47,17 @@ pub fn CardModel::new(world : @core.World) -> CardModel {
 #derive(Eq, Debug)
 pub(all) enum CardMsg {
   SyncWorld(@core.World)
-  SetLoudness(Double)
-  PulseTick(Double)
   EditorInput(String)
-  RequestCommit
-  RequestCancel
-  SelectStack(@core.StackId)
-  DetachExcerpt
-  ReattachExcerpt
-  ToggleVoice
-  ToggleDrawer
   ToggleSettings
-  RequestPaste
   RequestClear
   EditNote(Int32, String)
-  DetachNoteExcerpt(Int32)
   DeleteNoteFrame(Int32, Int32)
   DeleteNote(Int32)
   OpenAttachment(String)
   EditVoicePreview
-  DiscardVoicePreview
   RetryVoice
   EditVoiceSetup
   OpenMicSettings
-  UndoPaste
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
@@ -71,6 +65,14 @@ pub(all) enum CardMsg {
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.
   SetReduceMotion(Bool)
+  /// Host reports whether the card sits beside the quoted passage.
+  SetBesidePassage(Bool)
+  /// Pointer entered or left slip `index` (reveals its hover-only `×` delete).
+  HoverSlip(Int32, Bool)
+  /// Host reports which slip body is currently focused for in-place editing.
+  SetEditingSlip(Int32?)
+  /// Host supplies the slips list scroll viewport height and overflow flag.
+  SetSlipsLayout(Double, Bool)
 }
 
 ///|
@@ -78,8 +80,6 @@ pub(all) enum CardMsg {
 #derive(Eq, Debug)
 pub(all) enum Out {
   Core(@core.Event)
-  RequestPaste
-  ToggleVoice
   OpenMicSettings
   OpenFile(String)
   RecordingShortcut(@core.Action?)

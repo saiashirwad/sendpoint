@@ -10,11 +10,10 @@ test "card_app unified panel headless tests" {
 
   let host = @UiNativeTesting.MockNativeHost::new()
   let editor_props : Ref[Map[String, @Ui.PropValue]] = Ref({})
-  let editor_node = host.alloc_custom_node("note-editor")
   host.define_view(
     "note-editor",
     @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { editor_node },
+      create=fn() { host.alloc_custom_node("note-editor") },
       set_prop=fn(_node, prop) {
         match prop {
           Value(s) => editor_props.val.set("value", @Ui.PropValue::Str(s))
@@ -43,7 +42,7 @@ test "card_app unified panel headless tests" {
 
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
-  // 1. Drafting with empty quote + single queue pill
+  // 1. Drafting with empty quote: the note is the editor alone, no footer.
   let world_empty = @core.World::default().with_stack(sid(0), fn(s) {
     {
       ..s,
@@ -65,18 +64,15 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::SyncWorld(world_empty))
   root.flush()
 
+  // The note is the editor alone: no footer, count, key chips or close.
   assert_true(host.node_by_testid("excerpt-chip") is None)
-  assert_eq(
-    host.text_of(host.node_by_testid("queue-pill-label").unwrap()),
-    "1 note",
-  )
-  assert_true(host.node_by_testid("stack-pills") is None)
-  assert_true(host.node_by_testid("drawer-paste-btn") is Some(_))
+  assert_true(host.node_by_testid("card-footer") is None)
+  assert_true(host.node_by_testid("note-return") is None)
   let editor_id = host.node_by_testid("note-editor").unwrap()
   let frame = host.frame_of(editor_id).unwrap()
   assert_true(frame.w > 0.0 && frame.h > 0.0)
 
-  // 2. Visible excerpt chip + detach / reattach
+  // 2. At the pointer the note keeps a one-line excerpt; `↩` once typed.
   let world_quote : @core.World = {
     ..world_empty,
     mode: Drafting(
@@ -92,7 +88,16 @@ test "card_app unified panel headless tests" {
     host.text_of(host.node_by_testid("excerpt-text").unwrap()),
     "one two three",
   )
-  assert_true(host.node_by_testid("detach-excerpt") is Some(_))
+  assert_eq(host.text_of(host.node_by_testid("note-return").unwrap()), "↩")
+
+  // Beside the passage itself, the card does not repeat the quote.
+  root.send(@ui.CardMsg::SetBesidePassage(true))
+  root.flush()
+  assert_true(host.node_by_testid("excerpt-chip") is None)
+  assert_true(host.node_by_testid("note-editor") is Some(_))
+  root.send(@ui.CardMsg::SetBesidePassage(false))
+  root.flush()
+  assert_true(host.node_by_testid("excerpt-chip") is Some(_))
 
   let world_detached : @core.World = {
     ..world_empty,
@@ -106,9 +111,8 @@ test "card_app unified panel headless tests" {
   root.flush()
 
   assert_true(host.node_by_testid("excerpt-chip") is None)
-  assert_true(host.node_by_testid("restore-excerpt") is Some(_))
 
-  // 3. Unified Queue-above-Composer (keeps note-editor alive + inline Clear + per-frame delete)
+  // 3. Queue open keeps the card as the slim note (slips live by the tally).
   let world_drawer : @core.World = {
     ..world_empty,
     mode: Drafting(
@@ -120,21 +124,10 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::SyncWorld(world_drawer))
   root.flush()
 
-  assert_true(host.node_by_testid("stack-drawer") is Some(_))
-  assert_true(host.node_by_testid("queue-clear-btn") is Some(_))
-  assert_true(host.node_by_testid("drawer-paste-btn") is Some(_))
+  assert_true(host.node_by_testid("card-footer") is None)
   assert_true(host.node_by_testid("note-editor") is Some(_))
-  assert_eq(
-    host.text_of(host.node_by_testid("stack-note-quote-0").unwrap()),
-    "q1",
-  )
-  assert_true(host.node_by_testid("stack-note-detach-quote-0") is Some(_))
-  assert_true(host.node_by_testid("stack-note-body-0") is Some(_))
-  assert_true(host.node_by_testid("stack-note-delete-0") is Some(_))
-  assert_true(host.node_by_testid("stack-note-thumb-0-0") is Some(_))
-  assert_true(host.node_by_testid("stack-note-frame-delete-0-0") is Some(_))
 
-  // 4. Recording, Transcribing, actionable VoicePreview, PasteToast, and Settings
+  // 4. Recording, Transcribing, actionable VoicePreview, and Settings
   let mut world_rec : @core.World = {
     ..world_empty,
     mode: Recording(
@@ -179,9 +172,8 @@ test "card_app unified panel headless tests" {
   root.flush()
   assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
   assert_true(host.node_by_testid("voice-preview-edit") is Some(_))
-  // The transcript stays in the capsule: no footer, count or discard.
-  assert_true(host.node_by_testid("voice-preview-discard") is None)
-  assert_true(host.node_by_testid("queue-pill") is None)
+  // The transcript stays in the capsule: no footer.
+  assert_true(host.node_by_testid("card-footer") is None)
   assert_eq(
     host.text_of(host.node_by_testid("voice-preview-transcript").unwrap()),
     "Spoken preview text",
@@ -196,22 +188,6 @@ test "card_app unified panel headless tests" {
   let (lw, lh) = @ui.preview_capsule_size(long)
   assert_eq(lh, 84.0)
   assert_true(lw > @ui.capsule_width && lw <= 420.0)
-
-  let world_paste : @core.World = {
-    ..world_empty,
-    mode: PasteToast(
-      {
-        stack: sid(0),
-        notes: [@core.Note::new(quote="q1", body="b1")],
-        cleared: false,
-      },
-      toast_id=1,
-    ),
-  }
-  root.send(@ui.CardMsg::SyncWorld(world_paste))
-  root.flush()
-  assert_true(host.node_by_testid("paste-toast-banner") is Some(_))
-  assert_true(host.node_by_testid("undo-paste-btn") is Some(_))
 
   let world_settings : @core.World = {
     ..world_empty,
@@ -245,20 +221,10 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::EditVoiceSetup)
   root.send(@ui.CardMsg::OpenMicSettings)
   root.send(@ui.CardMsg::EditVoicePreview)
-  root.send(@ui.CardMsg::DiscardVoicePreview)
-  root.send(@ui.CardMsg::UndoPaste)
   root.send(@ui.CardMsg::EditorInput("test edit"))
-  root.send(@ui.CardMsg::RequestCommit)
-  root.send(@ui.CardMsg::RequestCancel)
-  root.send(@ui.CardMsg::SelectStack(sid(2)))
-  root.send(@ui.CardMsg::DetachExcerpt)
-  root.send(@ui.CardMsg::ReattachExcerpt)
-  root.send(@ui.CardMsg::ToggleVoice)
-  root.send(@ui.CardMsg::ToggleDrawer)
-  root.send(@ui.CardMsg::RequestPaste)
+  root.send(@ui.CardMsg::ToggleSettings)
   root.send(@ui.CardMsg::RequestClear)
   root.send(@ui.CardMsg::EditNote(0, "updated"))
-  root.send(@ui.CardMsg::DetachNoteExcerpt(0))
   root.send(@ui.CardMsg::DeleteNoteFrame(0, 0))
   root.send(@ui.CardMsg::DeleteNote(0))
 
@@ -272,20 +238,10 @@ test "card_app unified panel headless tests" {
       #|  Core(EditVoiceSetup),
       #|  OpenMicSettings,
       #|  Core(EditVoicePreview),
-      #|  Core(DiscardVoicePreview),
-      #|  Core(UndoPaste),
       #|  Core(Edit("test edit")),
-      #|  Core(Commit),
-      #|  Core(Cancel),
-      #|  Core(Select(StackId(2))),
-      #|  Core(DetachExcerpt),
-      #|  Core(ReattachExcerpt),
-      #|  ToggleVoice,
-      #|  Core(ToggleDrawer),
-      #|  RequestPaste,
+      #|  Core(ToggleSettings),
       #|  Core(Clear),
       #|  Core(EditNote(index=0, body="updated")),
-      #|  Core(DetachNoteExcerpt(index=0)),
       #|  Core(DeleteNoteFrame(note_index=0, frame_index=0)),
       #|  Core(DeleteNote(index=0)),
       #|]
@@ -299,11 +255,10 @@ test "card_app unified panel headless tests" {
 test "queue toggle, hint fade, and recording capsule" {
   let app = @ui.card_app(emit=fn(_out) { () })
   let host = @UiNativeTesting.MockNativeHost::new()
-  let editor_node = host.alloc_custom_node("note-editor")
   host.define_view(
     "note-editor",
     @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { editor_node },
+      create=fn() { host.alloc_custom_node("note-editor") },
       set_prop=fn(_node, _prop) { () },
       measure_leaf=fn(_node, _aw, _ah) { (150.0, 50.0) },
     ),
@@ -320,25 +275,37 @@ test "queue toggle, hint fade, and recording capsule" {
   root.send(@ui.CardMsg::SyncWorld(drafting))
   root.flush()
 
-  // The footer count is the single drawer toggle; no lip under the card.
-  assert_true(host.node_by_testid("queue-pill") is Some(_))
-  assert_true(host.node_by_testid("deck-lip-edge-0") is None)
-  assert_eq(
-    host.text_of(host.node_by_testid("queue-pill-label").unwrap()),
-    "2 notes",
-  )
+  // The note has no footer.
+  assert_true(host.node_by_testid("card-footer") is None)
 
-  // Shortcut hints start hidden and fade in while the host says so.
-  let save = host.node_by_testid("save-hint").unwrap()
-  assert_eq(host.prop_of(save, "opacity"), Some(Opacity(0.0)))
+  // Even with queue_open=true, the card stays the slim note with no footer.
+  root.send(
+    @ui.CardMsg::SyncWorld({
+      ..drafting,
+      mode: Drafting(draft, queue_open=true, view=Capture),
+    }),
+  )
+  root.flush()
+  assert_true(host.node_by_testid("card-footer") is None)
+  assert_true(host.node_by_testid("note-editor") is Some(_))
+
+  // In Settings, shortcut hints start hidden and fade in while the host says so.
+  root.send(
+    @ui.CardMsg::SyncWorld({
+      ..drafting,
+      mode: Drafting(draft, queue_open=false, view=Settings),
+    }),
+  )
+  root.flush()
+  let done = host.node_by_testid("settings-done").unwrap()
+  assert_eq(host.prop_of(done, "opacity"), Some(Opacity(0.0)))
   root.send(@ui.CardMsg::SetHintsVisible(true))
   root.flush()
   ignore(root.advance_frame_ms(200.0))
   root.flush()
-  assert_eq(host.prop_of(save, "opacity"), Some(Opacity(1.0)))
+  assert_eq(host.prop_of(done, "opacity"), Some(Opacity(1.0)))
 
-  // Recording: the card is a capsule with the elapsed time; the host
-  // colours it with the voice.
+  // Recording fallback: the card is a capsule with the elapsed time.
   let mut rec : @core.World = {
     ..drafting,
     mode: Recording(draft, save=true, latched=false, down_ms=0L),
@@ -362,10 +329,10 @@ test "queue toggle, hint fade, and recording capsule" {
     "Transcribing",
   )
 
-  // The capsule has no footer: no queue count while recording.
+  // The capsule has no footer.
   root.send(@ui.CardMsg::SyncWorld(rec))
   root.flush()
-  assert_true(host.node_by_testid("queue-pill") is None)
+  assert_true(host.node_by_testid("card-footer") is None)
   assert_eq(
     host.text_of(host.node_by_testid("capsule-label").unwrap()),
     "New note",
@@ -388,7 +355,7 @@ test "queue toggle, hint fade, and recording capsule" {
   )
   assert_true(host.node_by_testid("excerpt-text") is None)
 
-  // Settings has no queue toggle.
+  // Settings has a Done hint in its footer.
   root.send(
     @ui.CardMsg::SyncWorld({
       ..drafting,
@@ -396,8 +363,54 @@ test "queue toggle, hint fade, and recording capsule" {
     }),
   )
   root.flush()
-  assert_true(host.node_by_testid("queue-pill") is None)
+  assert_true(host.node_by_testid("settings-done") is Some(_))
   root.dispose()
+}
+
+///|
+test "note size follows the passage and the text" {
+  let cfg = @core.Config::default()
+  // Default 15 pt text advances 22 pt a line; 7 pt padding above and below.
+  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 36.0)
+  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=false), 36.0)
+  assert_eq(@ui.note_height(cfg, content_h=44.0, excerpt=false), 58.0)
+  // Past `config.lines` the editor scrolls instead of growing.
+  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 80.0)
+  // The pointer excerpt adds one mono row above the editor.
+  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=true), 52.0)
+
+  assert_eq(@ui.note_width(cfg, None), cfg.width)
+  assert_eq(@ui.note_width(cfg, Some(300.0)), 320.0)
+  assert_eq(@ui.note_width(cfg, Some(40.0)), 260.0)
+  assert_eq(@ui.note_width(cfg, Some(900.0)), cfg.width)
+
+  let quoted = @core.Draft::new(quote="q", body="")
+  assert_true(@ui.note_shows_excerpt("q", false))
+  assert_true(!@ui.note_shows_excerpt("q", true))
+  assert_true(!@ui.note_shows_excerpt("", false))
+
+  assert_true(@ui.is_note(Drafting(quoted, queue_open=false, view=Capture)))
+  assert_true(@ui.is_note(Drafting(quoted, queue_open=true, view=Capture)))
+  assert_true(!@ui.is_note(Drafting(quoted, queue_open=false, view=Settings)))
+}
+
+///|
+test "toggling queue_open keeps the note mounted without bumping focus_seq" {
+  let draft = @core.Draft::new(quote="", body="")
+  let note : @core.World = {
+    ..@core.World::default(),
+    mode: Drafting(draft, queue_open=false, view=Capture),
+  }
+  let m0 = @ui.CardModel::new(@core.World::default())
+  let (m1, _) = @ui.update_model(m0, SyncWorld(note))
+  let (m2, _) = @ui.update_model(m1, SyncWorld(note))
+  let (m3, _) = @ui.update_model(
+    m2,
+    SyncWorld({ ..note, mode: Drafting(draft, queue_open=true, view=Capture), }),
+  )
+  assert_eq(m1.focus_seq, m0.focus_seq + 1)
+  assert_eq(m2.focus_seq, m1.focus_seq)
+  assert_eq(m3.focus_seq, m2.focus_seq)
 }
 
 ///|
@@ -408,4 +421,198 @@ test "capsule label names the quote" {
   assert_eq(@ui.capsule_label("  pub fn paste(self)  "), "\u{201C} 3 words")
   assert_eq(@ui.capsule_label("a b\nc"), "\u{201C} 2 lines")
   assert_eq(@ui.capsule_label("one\n\ntwo\nthree\n"), "\u{201C} 3 lines")
+}
+
+///|
+test "beside a passage, preview and voice setup are the note" {
+  let props : Map[String, @Ui.PropValue] = Map([])
+  let app = @ui.card_app(emit=fn(_out) { () })
+  let host = @UiNativeTesting.MockNativeHost::new()
+  host.define_view(
+    "note-editor",
+    @UiNativeReconciler.CustomViewSpec::make(
+      create=fn() { host.alloc_custom_node("note-editor") },
+      set_prop=fn(_node, prop) {
+        match prop {
+          Value(s) => props.set("value", Str(s))
+          Placeholder(s) => props.set("placeholder", Str(s))
+          CustomProp(k, v) => props.set(k, v)
+          _ => ()
+        }
+      },
+      measure_leaf=fn(_node, _aw, _ah) { (150.0, 22.0) },
+    ),
+  )
+  let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
+  let base = @core.World::default()
+  let note = @core.Note::new(quote="the passage", body="Ship it on Friday")
+  let preview : @core.World = {
+    ..base,
+    mode: VoicePreview(note, preview_id=1),
+  }
+  let setup : @core.World = {
+    ..base,
+    voice: Downloading(64),
+    mode: VoiceSetup(@core.Draft::new(quote="the passage"), save=true),
+  }
+
+  // At the pointer (no passage on screen) the capsules stay.
+  assert_true(!@ui.shows_note(preview, false))
+  assert_true(!@ui.shows_note(setup, false))
+  root.send(@ui.CardMsg::SyncWorld(preview))
+  root.flush()
+  assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
+  assert_true(host.node_by_testid("note-editor") is None)
+
+  // Beside the passage: the transcript in the read-only note, `␣ edit` at
+  // the right, no quote, no footer.
+  assert_true(@ui.shows_note(preview, true))
+  root.send(@ui.CardMsg::SetBesidePassage(true))
+  root.send(@ui.CardMsg::SyncWorld(preview))
+  root.flush()
+  assert_true(host.node_by_testid("voice-preview-banner") is None)
+  assert_true(host.node_by_testid("excerpt-chip") is None)
+  assert_true(host.node_by_testid("card-footer") is None)
+  assert_eq(
+    host.text_of(host.node_by_testid("voice-preview-hint").unwrap()),
+    "␣ edit",
+  )
+  assert_eq(props.get("value"), Some(Str("Ship it on Friday")))
+  assert_eq(props.get("editable"), Some(Bool(false)))
+
+  // An annotation's preview (frames, no passage) keeps its capsule.
+  let shot = { ..note, frames: [@core.Frame::new(path="/tmp/a.png")], }
+  assert_true(
+    !@ui.shows_note({ ..base, mode: VoicePreview(shot, preview_id=1), }, true),
+  )
+
+  // The voice model download: an empty note to type into instead.
+  assert_true(@ui.shows_note(setup, true))
+  assert_true(
+    !@ui.shows_note({ ..setup, voice: Unavailable("Microphone denied"), }, true),
+  )
+  root.send(@ui.CardMsg::SyncWorld(setup))
+  root.flush()
+  assert_true(host.node_by_testid("voice-setup-body") is None)
+  assert_eq(props.get("placeholder"), Some(Str("Type instead…")))
+  assert_eq(props.get("editable"), Some(Bool(true)))
+  root.dispose()
+}
+
+///|
+test "typing into the voice setup note types instead" {
+  let setup : @core.World = {
+    ..@core.World::default(),
+    voice: Downloading(10),
+    mode: VoiceSetup(@core.Draft::new(quote="q"), save=true),
+  }
+  let m0 = {
+    ..@ui.CardModel::new(@core.World::default()),
+    beside_passage: true,
+  }
+  let (m1, _) = @ui.update_model(m0, SyncWorld(setup))
+  // Entering the setup note focuses its editor; progress updates do not.
+  assert_eq(m1.focus_seq, m0.focus_seq + 1)
+  let (m2, _) = @ui.update_model(
+    m1,
+    SyncWorld({ ..setup, voice: Downloading(20), }),
+  )
+  assert_eq(m2.focus_seq, m1.focus_seq)
+  let (_, outs) = @ui.update_model(m2, EditorInput("h"))
+  assert_eq(outs, [Core(EditVoiceSetup), Core(Edit("h"))])
+  // At the pointer the setup card has no editor to focus.
+  let (m3, _) = @ui.update_model(
+    { ..m0, beside_passage: false, },
+    SyncWorld(setup),
+  )
+  assert_eq(m3.focus_seq, m0.focus_seq)
+}
+
+///|
+test "slips_app renders notes, hover-only delete, frames, clear, and scroll" {
+  let emitted : Array[@ui.Out] = []
+  let app = @ui.slips_app(emit=fn(out) { emitted.push(out) })
+  let host = @UiNativeTesting.MockNativeHost::new()
+  host.define_view(
+    "attachment-thumb",
+    @UiNativeReconciler.CustomViewSpec::make(
+      create=fn() { host.alloc_custom_node("attachment-thumb") },
+      set_prop=fn(_node, _prop) { () },
+      measure_leaf=fn(_node, aw, ah) {
+        (aw.unwrap_or(100.0), ah.unwrap_or(62.0))
+      },
+    ),
+  )
+  let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
+
+  let world = @core.World::default().with_stack(sid(0), fn(s) {
+    s.with_notes([
+      @core.Note::new(
+        quote="Cache tokens in localStorage",
+        body="Use an HttpOnly cookie.",
+      ),
+      @core.Note::new(body="Cap retries at 2 and add jitter."),
+      @core.Note::new(body="Check alignment", frames=[
+        @core.Frame::new(path="/tmp/f1.png", elapsed="0:00"),
+        @core.Frame::new(path="/tmp/f2.png", elapsed="0:02"),
+      ]),
+    ])
+  })
+  root.send(@ui.CardMsg::SyncWorld(world))
+  root.flush()
+
+  // One slip per note: quote only when present, body, frames, Clear.
+  assert_eq(
+    host.text_of(host.node_by_testid("slip-quote-0").unwrap()),
+    "Cache tokens in localStorage",
+  )
+  assert_true(host.node_by_testid("slip-quote-1") is None)
+  assert_true(host.node_by_testid("slip-body-0") is Some(_))
+  assert_true(host.node_by_testid("slip-body-1") is Some(_))
+  assert_true(host.node_by_testid("slip-body-2") is Some(_))
+  assert_true(host.node_by_testid("slip-thumb-2-0") is Some(_))
+  assert_true(host.node_by_testid("slip-thumb-2-1") is Some(_))
+  assert_true(host.node_by_testid("slips-clear-btn") is Some(_))
+  assert_true(host.node_by_testid("slips-list") is Some(_))
+  assert_true(host.node_by_testid("slips-scroll") is None)
+
+  // Delete `×` is hidden until that slip is hovered.
+  assert_true(host.node_by_testid("slip-delete-0") is None)
+  assert_true(host.node_by_testid("slip-delete-1") is None)
+  root.send(@ui.CardMsg::HoverSlip(0, true))
+  root.flush()
+  assert_true(host.node_by_testid("slip-delete-0") is Some(_))
+  assert_true(host.node_by_testid("slip-delete-1") is None)
+
+  // Moving hover to slip 1 and receiving a stale exit on slip 0 keeps slip 1 hovered.
+  root.send(@ui.CardMsg::HoverSlip(1, true))
+  root.send(@ui.CardMsg::HoverSlip(0, false))
+  root.flush()
+  assert_true(host.node_by_testid("slip-delete-0") is None)
+  assert_true(host.node_by_testid("slip-delete-1") is Some(_))
+
+  // Interactions emit the existing CardMsg / Out events.
+  emitted.clear()
+  host.edit_text(host.node_by_testid("slip-body-0").unwrap(), "Updated body")
+  host.click(host.node_by_testid("slip-delete-1").unwrap())
+  host.click(host.node_by_testid("slip-frame-open-2-0").unwrap())
+  host.click(host.node_by_testid("slip-frame-delete-2-1").unwrap())
+  host.click(host.node_by_testid("slips-clear-btn").unwrap())
+  root.flush()
+
+  assert_eq(emitted, [
+    Core(@core.EditNote(index=0, body="Updated body")),
+    Core(@core.DeleteNote(index=1)),
+    OpenFile("/tmp/f1.png"),
+    Core(@core.DeleteNoteFrame(note_index=2, frame_index=1)),
+    Core(@core.Clear),
+  ])
+
+  // Overflow switches the list to a scrolling container.
+  root.send(@ui.CardMsg::SetSlipsLayout(200.0, true))
+  root.flush()
+  assert_true(host.node_by_testid("slips-scroll") is Some(_))
+  assert_true(host.node_by_testid("slips-list") is None)
+
+  root.dispose()
 }

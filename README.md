@@ -6,13 +6,16 @@ A small macOS tool for reading and responding to long text — especially AI age
 
 ## Usage
 
-- `⌘E` — Speak over your current selection (tap to latch, hold to talk)
-- `⌃⌘N` — Type a note over your current selection
-- `⇧⌘S` — Live screen annotation while speaking (tap to start/stop, hold to draw over live apps; saves keyframes + contact sheet)
-- `⌃⌘V` — Paste the stack as Markdown and clear it (`⌘Z` to undo)
+- `⌃⌘N` — Type a note directly under the selected passage, bracketed with it on the left (`↩` saves, `Esc` cancels)
+- `⌘E` — Speak over your current selection (tap to latch, hold to talk); your voice draws a live underline under the passage and previews the transcript in a note below it (`Space` to edit)
+- `⇧⌘S` — Live screen annotation while speaking (tap to start/stop, hold `⌥` + drag to draw over live apps; saves keyframes + contact sheet)
+- **Kept notes** appear as ticks on the right edge of the screen; hover the ticks (or press `↑` in a note) to unfurl, edit, or delete notes
+- `⌃⌘V` — Paste the stack as Markdown and clear it; ticks turn hollow with a `⌘Z` chip to undo
 - `⌘,` — Settings (shortcuts and voice model)
 
-Voice transcription runs locally on-device using `sherpa-onnx` (Parakeet 0.6B, ~478 MB), downloaded once the first time you press `⌘E`.
+In apps that report a selection without its screen position (such as Ghostty), the note opens at the pointer with a one-line excerpt. Voice transcription runs locally on-device using `sherpa-onnx` (Parakeet 0.6B, ~478 MB), downloaded once the first time you press `⌘E`.
+
+In Chromium-based browsers, Sendpoint enables macOS enhanced accessibility on demand so notes can upgrade from an approximate position to the exact selection, and restores the setting when Sendpoint quits. This uses more browser CPU and memory while Sendpoint runs and can make some window-management tools animate slowly; set `enhanced_accessibility = false` under `[browser]` in `~/.config/sendpoint/config.toml` to keep approximate positioning only.
 
 ## Download
 

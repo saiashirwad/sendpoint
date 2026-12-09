@@ -88,7 +88,7 @@ pub fn Mode::panel_view(self : Mode) -> PanelView {
 }
 
 ///|
-/// Whether the inline Queue section is currently expanded above the composer.
+/// Whether the edge-tally slips panel is pinned open for review.
 pub fn Mode::is_queue_open(self : Mode) -> Bool {
   match self {
     Drafting(_, queue_open~, view=Capture) => queue_open

@@ -5,14 +5,10 @@
 let ink_primary : String = "#F2F2F0"
 
 ///|
-let ink_tertiary : String = "#8E8E8A"
+let ink_tertiary : String = "#9C9C98"
 
 ///|
 let ink_key : String = "#C7C7C3"
-
-///|
-/// The one accent: used only while recording is live.
-pub let accent_hex : String = "#FF6A3D"
 
 ///|
 /// The recording capsule (Recording / Transcribing): a 232x44 pill.
@@ -34,7 +30,7 @@ let preview_line_px : Double = 20.0
 
 ///|
 /// The transcript capsule shows at most this many lines (the rest is cut
-/// with an ellipsis; the full note is in the drawer).
+/// with an ellipsis; the full note is in the slips).
 let preview_max_lines : Int32 = 3
 
 ///|
@@ -97,34 +93,13 @@ pub fn capsule_label(quote : String) -> String {
 }
 
 ///|
-/// Value an idle reveal clock rests at: every staggered item fully shown.
-let anim_done_ms : Double = 1.0e6
-
-///|
-let row_stagger_ms : Double = 45.0
-
-///|
-let row_rise_ms : Double = 240.0
-
-///|
-let row_rise_px : Double = 14.0
-
-///|
 let enter_ms : Double = 180.0
 
 ///|
 let enter_rise_px : Double = 6.0
 
 ///|
-/// Height of the compact paste-toast pill.
-let paste_toast_height : Double = 44.0
-
-///|
 let hint_fade_ms : Double = 150.0
-
-///|
-/// Plain fade used for every transition under "Reduce motion".
-let reduced_fade_ms : Double = 120.0
 
 ///|
 let hairline_class : String = "bg-[#FFFFFF14]"
@@ -215,29 +190,9 @@ fn wrap_excerpt_lines(
 }
 
 ///|
-fn short_stack_name(name : String) -> String {
-  for part in name.split(" ") {
-    let t = part.trim().to_owned()
-    if !t.is_empty() {
-      return t
-    }
-  }
-  name
-}
-
-///|
 fn shortcut_display(sc : @core.Shortcut?) -> String {
   match sc {
     Some(s) => s.label()
     None => "Off"
   }
-}
-
-///|
-fn format_elapsed(meter : @core.Meter) -> String {
-  let secs = meter.elapsed_seconds()
-  let mins = secs / 60
-  let rem = secs % 60
-  let pad = if rem < 10 { "0" } else { "" }
-  "\{mins}:\{pad}\{rem}"
 }

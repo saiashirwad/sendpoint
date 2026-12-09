@@ -19,8 +19,6 @@ pub fn default_config_path() -> String
 
 pub fn default_data_dir() -> String
 
-pub fn file_mtime_ms(String) -> Int64
-
 pub fn load_world_from_disk(String) -> (@core.World, FixedArray[String])
 
 pub fn mkdir_p(String) -> Unit raise IoError
@@ -37,9 +35,11 @@ pub fn open_microphone_settings() -> Unit
 
 pub fn paste_text_with_restore(String, Timers) -> Unit
 
-pub let rail_calm_halo : Double
+pub fn rail_query_counts() -> (Int32, Int32)
 
 pub fn read_text_file(String) -> String?
+
+pub fn reset_rail_query_counts() -> Unit
 
 pub fn rm_rf(String) -> Unit
 
@@ -77,6 +77,25 @@ pub fn[H] AppController::save_stacks(Self[H]) -> Unit
 pub fn[H : Host] AppController::send(Self[H], @core.Event) -> Unit
 pub fn[H] AppController::stack_path_in(Self[H], @core.StackId) -> String
 
+pub struct EdgeTally {
+  // private fields
+}
+pub fn EdgeTally::capture_png(Self, String) -> Bool
+pub fn EdgeTally::close(Self) -> Unit
+pub fn EdgeTally::flush_slips(Self) -> Unit
+pub fn EdgeTally::is_shown(Self) -> Bool
+pub fn EdgeTally::new(Timers, emit~ : (@ui.Out) -> Unit, on_end_edit? : () -> Unit, offscreen? : Bool) -> Self
+pub fn EdgeTally::send_slips(Self, @ui.CardMsg) -> Unit
+pub fn EdgeTally::slips_frame(Self) -> @core.PanelFrame
+pub fn EdgeTally::slips_shown(Self) -> Bool
+pub fn EdgeTally::slips_surface(Self) -> @UiAppKit.AppKitSurface?
+pub fn EdgeTally::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame, screen~ : @core.PanelFrame) -> Unit
+pub fn EdgeTally::stage_editing_slip(Self, Int32?) -> Unit
+pub fn EdgeTally::state(Self) -> @core.Tally?
+pub fn EdgeTally::sync(Self, @core.World, reduce_motion~ : Bool) -> Unit
+pub fn EdgeTally::tab_frame(Self) -> @core.PanelFrame
+pub fn EdgeTally::trigger_undo(Self) -> Unit
+
 pub struct LiveHost {
   // private fields
 }
@@ -89,7 +108,7 @@ pub impl Host for LiveHost
 pub struct NoteEditor {
   // private fields
 }
-pub fn NoteEditor::attach(@AppKit.NSView, @AppKit.NSWindow, emit~ : (@ui.Out) -> Unit) -> Self
+pub fn NoteEditor::attach(@AppKit.NSView, @AppKit.NSWindow, emit~ : (@ui.Out) -> Unit, on_edit~ : (String) -> Unit, on_height~ : (Double) -> Unit) -> Self
 pub fn NoteEditor::destroy(Self) -> Unit
 pub fn NoteEditor::focus(Self, @AppKit.NSWindow) -> Unit
 pub fn NoteEditor::layout_fill(Self) -> Unit
@@ -101,25 +120,61 @@ pub fn NoteEditor::set_value(Self, String) -> Unit
 pub struct Panels {
   // private fields
 }
+pub fn Panels::capture_tally_png(Self, String) -> Bool
+pub fn Panels::capture_underline_png(Self, String) -> Bool
+pub fn Panels::card_shown(Self) -> Bool
 pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
-pub fn Panels::card_window(Self) -> @AppKit.NSWindow
+pub fn Panels::click_tally_undo(Self) -> Unit
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
+pub fn Panels::flush_slips(Self) -> Unit
+pub fn Panels::handle_preview_click(Self, inside_preview~ : Bool) -> Bool
 pub fn Panels::measure_motion_cost(Self, frames? : Int32) -> (Double, Double, Double)
 pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit
 pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
+pub fn Panels::send_slips(Self, @ui.CardMsg) -> Unit
+pub fn Panels::slips_frame(Self) -> @core.PanelFrame
+pub fn Panels::slips_shown(Self) -> Bool
+pub fn Panels::slips_surface(Self) -> @UiAppKit.AppKitSurface?
+pub fn Panels::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
+pub fn Panels::stage_editing_slip(Self, Int32?) -> Unit
+pub fn Panels::stage_passage(Self, Double?, last_line? : @core.PanelFrame, approximate? : Bool) -> Unit
+pub fn Panels::stage_tally_backdrop(Self, @AppKit.NSView, @core.PanelFrame, screen~ : @core.PanelFrame) -> Unit
+pub fn Panels::tally_frame(Self) -> @core.PanelFrame
+pub fn Panels::tally_shown(Self) -> Bool
+pub fn Panels::tally_state(Self) -> @core.Tally?
+pub fn Panels::underline_state(Self) -> @core.Underline?
+
+pub struct PassageUnderline {
+  // private fields
+}
+pub fn PassageUnderline::capture_png(Self, String) -> Bool
+pub fn PassageUnderline::close(Self) -> Unit
+pub fn PassageUnderline::hide(Self) -> Unit
+pub fn PassageUnderline::is_shown(Self) -> Bool
+pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
+pub fn PassageUnderline::new(Timers) -> Self
+pub fn PassageUnderline::nothing_heard(Self, reduce_motion~ : Bool, () -> Unit) -> Unit
+pub fn PassageUnderline::set(Self, @core.Underline, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
+pub fn PassageUnderline::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
+pub fn PassageUnderline::state(Self) -> @core.Underline?
 
 pub struct SelectionRail {
   // private fields
 }
-pub fn SelectionRail::capture(Self) -> Unit
+pub fn SelectionRail::awaiting_exact(Self) -> Bool
+pub fn SelectionRail::bounds(Self) -> @core.PanelFrame?
+pub fn SelectionRail::capture(Self, allow_enhanced_ui? : Bool) -> Unit
 pub fn SelectionRail::clear(Self) -> Unit
 pub fn SelectionRail::close(Self) -> Unit
-pub fn SelectionRail::has_rects(Self) -> Bool
+pub fn SelectionRail::has_geometry(Self) -> Bool
+pub fn SelectionRail::is_approximate(Self) -> Bool
+pub fn SelectionRail::last_line(Self) -> @core.PanelFrame?
 pub fn SelectionRail::new(Timers) -> Self
-pub fn SelectionRail::set_halo(Self, Double) -> Unit
-pub fn SelectionRail::set_visible(Self, Bool, Bool) -> Unit
+pub fn SelectionRail::refresh(Self) -> Bool
+pub fn SelectionRail::set_tail(Self, Double) -> Unit
+pub fn SelectionRail::set_visible(Self, Bool) -> Unit
 
 pub struct StatusMenu {
   // private fields

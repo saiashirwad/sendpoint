@@ -9,8 +9,6 @@ import {
 }
 
 // Values
-pub let accent_hex : String
-
 pub let capsule_height : Double
 
 pub fn capsule_label(String) -> String
@@ -21,11 +19,23 @@ pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
-pub fn drawer_notes_height(Array[@core.Note]) -> Double
+pub fn is_note(@core.Mode) -> Bool
+
+pub fn note_height(@core.Config, content_h~ : Double, excerpt~ : Bool) -> Double
+
+pub let note_radius : Double
+
+pub fn note_shows_excerpt(String, Bool) -> Bool
+
+pub fn note_width(@core.Config, Double?) -> Double
 
 pub fn preview_capsule_size(@core.Note) -> (Double, Double)
 
-pub fn queue_section_height(@core.World) -> Double
+pub fn shows_note(@core.World, Bool) -> Bool
+
+pub fn slips_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
+
+pub fn slips_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
 pub fn update_model(CardModel, CardMsg) -> (CardModel, Array[Out])
 
@@ -35,56 +45,46 @@ pub fn update_model(CardModel, CardMsg) -> (CardModel, Array[Out])
 pub(all) struct CardModel {
   world : @core.World
   focus_seq : Int32
-  pulse_phase : Double
-  loudness : @UiNative.AnimValue
-  pulse : @UiNative.AnimValue
   recording_action : @core.Action?
   hints : @UiNative.AnimValue
   enter : @UiNative.AnimValue
-  deck : @UiNative.AnimValue
   reduce_motion : Bool
+  beside_passage : Bool
+  hovered_slip : Int32?
+  editing_slip : Int32?
+  slips_scroll_h : Double
+  slips_scrolls : Bool
 }
 pub fn CardModel::new(@core.World) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CardMsg {
   SyncWorld(@core.World)
-  SetLoudness(Double)
-  PulseTick(Double)
   EditorInput(String)
-  RequestCommit
-  RequestCancel
-  SelectStack(@core.StackId)
-  DetachExcerpt
-  ReattachExcerpt
-  ToggleVoice
-  ToggleDrawer
   ToggleSettings
-  RequestPaste
   RequestClear
   EditNote(Int32, String)
-  DetachNoteExcerpt(Int32)
   DeleteNoteFrame(Int32, Int32)
   DeleteNote(Int32)
   OpenAttachment(String)
   EditVoicePreview
-  DiscardVoicePreview
   RetryVoice
   EditVoiceSetup
   OpenMicSettings
-  UndoPaste
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
   SetHintsVisible(Bool)
   SetReduceMotion(Bool)
+  SetBesidePassage(Bool)
+  HoverSlip(Int32, Bool)
+  SetEditingSlip(Int32?)
+  SetSlipsLayout(Double, Bool)
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Out {
   Core(@core.Event)
-  RequestPaste
-  ToggleVoice
   OpenMicSettings
   OpenFile(String)
   RecordingShortcut(@core.Action?)
