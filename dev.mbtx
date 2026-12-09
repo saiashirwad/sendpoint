@@ -277,9 +277,30 @@ async fn cmd_smoke(app : String) -> Unit {
 }
 
 ///|
-async fn cmd_shots() -> Unit {
-  @fs.mkdir(".build/shots", recursive=true, allow_existing=true)
-  sh(build_smoke(), ["--ui-smoke", "--screenshot", ".build/shots"])
+async fn cmd_shots(sub : String) -> Unit {
+  let shots_dir = ".build/shots"
+  let baseline_dir = ".build/shots-baseline"
+  let compare_dir = ".build/shots-compare"
+  if sub != "" && sub != "baseline" && sub != "compare" {
+    fail("unknown shots subcommand '\{sub}' (expected baseline|compare)")
+  }
+  if sub == "compare" && !@fs.exists(baseline_dir) {
+    fail("no baseline in \{baseline_dir}/; run 'moon run dev.mbtx shots baseline' first")
+  }
+  let bin = build_smoke()
+  @fs.remove(shots_dir, recursive=true, allow_missing=true)
+  @fs.mkdir(shots_dir, recursive=true, allow_existing=true)
+  sh(bin, ["--ui-smoke", "--screenshot", shots_dir])
+  sh(bin, ["--state-shots", shots_dir])
+  if sub == "baseline" {
+    @fs.remove(baseline_dir, recursive=true, allow_missing=true)
+    sh("cp", ["-R", shots_dir, baseline_dir])
+    println("Saved shot baseline to \{baseline_dir}/")
+  } else if sub == "compare" {
+    @fs.remove(compare_dir, recursive=true, allow_missing=true)
+    @fs.mkdir(compare_dir, recursive=true, allow_existing=true)
+    sh(bin, ["--compare-shots", baseline_dir, shots_dir, compare_dir])
+  }
 }
 
 ///|
@@ -379,7 +400,7 @@ async fn main {
     "check" => cmd_check()
     "build" => cmd_build(if args.length() >= 3 { args[2] } else { "release" })
     "smoke" => cmd_smoke(if args.length() >= 3 { args[2] } else { "dist/\{app_name}.app" })
-    "shots" => cmd_shots()
+    "shots" => cmd_shots(if args.length() >= 3 { args[2] } else { "" })
     "film" => cmd_film(if args.length() >= 3 { args[2] } else { "all" })
     "install" => cmd_install()
     "uninstall" => cmd_uninstall()

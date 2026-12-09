@@ -8,6 +8,14 @@
 extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Unit = "mbt_sp_compose_all_screens"
 
 ///|
+#borrow(baseline_dir, current_dir, out_dir)
+extern "C" fn cc_sp_compare_shots(
+  baseline_dir : Bytes,
+  current_dir : Bytes,
+  out_dir : Bytes,
+) -> Int32 = "mbt_sp_compare_shots"
+
+///|
 struct MockHost {
   mut renders : Int32
   pasted : Array[String]
@@ -1219,176 +1227,6 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 }
 
 ///|
-fn run_film(app : @AppKit.NSApplication, out_base : String) -> Unit {
-  ignore(
-    app.set_activation_policy(
-      @AppKit.NSApplicationActivationPolicy::accessory(),
-    ),
-  )
-  let panels = @host.Panels::new(app, emit=fn(_out) { () }, offscreen=true)
-  // Shots and films show the shortcut hints, as with the pointer on the card.
-  panels.send_card(@ui.CardMsg::SetHintsVisible(true))
-  let timers = @host.Timers::new()
-  timers.after(0.15, fn() {
-    let base = smoke_base_world()
-    let quote = "pub fn Selection::paste(self, text : String) -> Unit"
-    let drafting = fn(body : String) -> @core.World {
-      {
-        ..base,
-        mode: @core.Drafting(
-          @core.Draft::new(quote~, body~),
-          queue_open=false,
-          view=Capture,
-        ),
-        voice: @core.Ready,
-      }
-    }
-    // Defaults, overlaid with FILM_FPS, FILM_SCALE, FILM_SVG_BURST,
-    // FILM_FORMATS, FILM_MP4_BG, FILM_MP4_CRF (see the mbt-film README).
-    let options = @FilmAppKit.Options::from_env() catch {
-      err => {
-        @sys.sp_eprintln("Film failed: \{err}")
-        @sys.sp_exit(2)
-        @FilmAppKit.Options::default()
-      }
-    }
-    let cam = @FilmAppKit.Camera::new(
-      panels.card_surface(),
-      title="Sendpoint: note, dictate, paste",
-      options~,
-    )
-    // Render `w` and take one frame (hard cut, fade=0.0, no crossfade ghosting).
-    let shoot = fn(name : String, w : @core.World, hold : Double) {
-      panels.render(w)
-      panels.flush()
-      cam.snap(name, hold~, fade=0.0) catch {
-        err => {
-          @sys.sp_eprintln("Film failed: \{err}")
-          @sys.sp_exit(1)
-        }
-      }
-    }
-    let point = fn(testid : String, click : Bool) {
-      cam.point_at(testid, click~) catch {
-        err => {
-          @sys.sp_eprintln("Film failed: \{err}")
-          @sys.sp_exit(1)
-        }
-      }
-    }
-
-    // The editor only exists once the world is rendered.
-    panels.render(drafting(""))
-    panels.flush()
-    point("note-editor", false)
-    shoot("Empty card", drafting(""), 1.4)
-    panels.render(drafting("Restore the clipboard after Cmd+V"))
-    panels.flush()
-    point("note-editor", true)
-    shoot("Typing a note", drafting("Restore the clipboard after Cmd+V"), 1.6)
-    cam.hide_cursor()
-    shoot(
-      "Voice setup downloading",
-      {
-        ..base,
-        voice: @core.Downloading(42),
-        mode: @core.VoiceSetup(@core.Draft::new(quote~, body=""), save=true),
-      },
-      1.4,
-    )
-    shoot(
-      "Voice setup error",
-      {
-        ..base,
-        voice: @core.Unavailable("Microphone access denied"),
-        mode: @core.VoiceSetup(@core.Draft::new(quote="", body=""), save=true),
-      },
-      1.4,
-    )
-    let mut w_rec : @core.World = {
-      ..drafting(""),
-      mode: @core.Recording(
-        @core.Draft::new(quote~, body=""),
-        save=true,
-        latched=true,
-        down_ms=0L,
-      ),
-    }
-    // 2.6 s of simulated time. The app's meter steps at 30 Hz whatever the
-    // video fps; the SVG keeps a few samples of it, the MP4 every frame.
-    cam.burst(
-      2.6,
-      30.0,
-      i => {
-        let lvl = ((i * 37 + i / 3 * 11) % 29).to_double() / 29.0
-        w_rec = @core.step(w_rec, @core.MeterTick(lvl)).0
-      },
-      () => {
-        panels.render(w_rec)
-        panels.flush()
-      },
-    ) catch {
-      err => {
-        @sys.sp_eprintln("Film failed: \{err}")
-        @sys.sp_exit(1)
-      }
-    }
-    shoot(
-      "Transcribing",
-      {
-        ..w_rec,
-        mode: @core.Transcribing(@core.Draft::new(quote~, body=""), save=true),
-      },
-      1.2,
-    )
-    shoot(
-      "Voice preview",
-      {
-        ..drafting(""),
-        mode: @core.VoicePreview(
-          @core.Note::new(
-            body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
-          ),
-          preview_id=1,
-        ),
-      },
-      1.4,
-    )
-    shoot(
-      "Settings",
-      {
-        ..base,
-        voice: @core.Ready,
-        mode: @core.Drafting(
-          @core.Draft::new(quote="", body=""),
-          queue_open=false,
-          view=Settings,
-        ),
-      },
-      1.6,
-    )
-
-    let written = cam.write(out_base) catch {
-      err => {
-        @sys.sp_eprintln("Film failed: \{err}")
-        @sys.sp_exit(1)
-        []
-      }
-    }
-    panels.close()
-    println(
-      "Film: wrote \{written.join(", ")} (\{cam.reel().frames.length()} frames, \{options.fps} fps, \{options.scale}x)",
-    )
-    @sys.sp_exit(0)
-  })
-  timers.after(180.0, fn() {
-    @sys.sp_eprintln("Film timed out")
-    @sys.sp_exit(1)
-  })
-  app.run()
-}
-
-///|
 /// `--frame-pacing`: measure the display-link cadence the card motion is
 /// driven by, on a nearly invisible 8x8 click-through window in the screen
 /// corner (no focus steal), and how evenly a 260ms ease-out card tween
@@ -1761,6 +1599,36 @@ fn main {
       run_integration_smoke(args)
       return
     }
+    if arg == "--state-shots" {
+      let i = args.search(arg).unwrap()
+      guard i + 1 < args.length() else {
+        @sys.sp_eprintln("--state-shots needs an output directory")
+        @sys.sp_exit(2)
+        return
+      }
+      run_states_stage(@AppKit.ns_app(), Shots(args[i + 1]))
+      return
+    }
+    if arg == "--compare-shots" {
+      let i = args.search(arg).unwrap()
+      guard i + 3 < args.length() else {
+        @sys.sp_eprintln(
+          "--compare-shots needs BASELINE_DIR CURRENT_DIR OUT_DIR",
+        )
+        @sys.sp_exit(2)
+        return
+      }
+      @host.mkdir_p(args[i + 3]) catch {
+        _ => ()
+      }
+      let rc = cc_sp_compare_shots(
+        @utf8.encode("\{args[i + 1]}\u{00}"),
+        @utf8.encode("\{args[i + 2]}\u{00}"),
+        @utf8.encode("\{args[i + 3]}\u{00}"),
+      )
+      @sys.sp_exit(rc)
+      return
+    }
     if arg == "--film" || arg == "--film-states" {
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
@@ -1770,7 +1638,7 @@ fn main {
         @sys.sp_exit(2)
         return
       }
-      run_film(@AppKit.ns_app(), args[i + 1])
+      run_states_stage(@AppKit.ns_app(), Film(args[i + 1]))
       return
     }
     if arg == "--film-demo" {
@@ -1791,7 +1659,7 @@ fn main {
     }
   }
   @sys.sp_eprintln(
-    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --film OUT_BASE]",
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --state-shots DIR | --compare-shots BASE CURR OUT | --film OUT_BASE]",
   )
   @sys.sp_exit(2)
 }

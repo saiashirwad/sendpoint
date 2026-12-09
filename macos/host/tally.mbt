@@ -196,7 +196,7 @@ fn make_passthrough_view(rect : @CoreFoundation.CGRect) -> @AppKit.NSView {
 ///|
 fn make_undo_chip_view(
   rect : @CoreFoundation.CGRect,
-  on_undo : () -> Unit,
+  on_undo : (() -> Unit)?,
 ) -> @AppKit.NSView {
   let decl = match tally_undo_chip_decl.val {
     Some(d) => d
@@ -229,7 +229,9 @@ fn make_undo_chip_view(
   }
   view.set_frame(rect)
   view.set_wants_layer(true)
-  tally_undo_handlers[view.as_object()] = on_undo
+  if on_undo is Some(handler) {
+    tally_undo_handlers[view.as_object()] = handler
+  }
   view
 }
 
@@ -341,7 +343,7 @@ fn animate_slips_out(layer : @QuartzCore.CALayer) -> Unit {
 }
 
 ///|
-fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
+pub fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
   let font = @AppKit.NSFont::system_font_of_size(12.5)
   let bg = tally_surface_ns_color()
   let mut i : Int32 = 0
@@ -387,23 +389,265 @@ fn find_slip_index_for_object(
 }
 
 ///|
+/// Embeddable edge-tally view (flush right-edge tab, right-aligned solid or
+/// hollow ticks, and post-paste `⌘Z` undo chip) shared between the floating
+/// `EdgeTally` window and offscreen film stages.
+pub struct TallyView {
+  priv root : @AppKit.NSView
+  /// Clipped container for `tab_bg` so its right-edge hairline is cut flush.
+  priv tab_clip : @AppKit.NSView
+  priv tab_bg : @QuartzCore.CALayer
+  /// Unmasked view holding tick `CALayer`s above `tab_clip` so pop-in scale
+  /// can overshoot past the tab's left edge.
+  priv ticks_view : @AppKit.NSView
+  priv ticks : Array[@QuartzCore.CALayer]
+  priv undo_chip : @AppKit.NSView
+  priv undo_label : @AppKit.NSTextField
+}
+
+///|
+pub fn TallyView::new(on_undo? : () -> Unit) -> TallyView {
+  let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 64.0, 40.0)
+  let root = make_passthrough_view(rect)
+  root.set_autoresizing_mask(
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
+  )
+  let tab_clip = make_passthrough_view(rect)
+  if tab_clip.layer() is Some(layer) {
+    layer.set_masks_to_bounds(true)
+  }
+  let tab_bg = @QuartzCore.CALayer::new()
+  tab_bg.set_background_color(Some(tally_surface_ns_color().cg_color()))
+  tab_bg.set_corner_radius(@core.tally_corner_radius)
+  tab_bg.set_corner_curve(
+    @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
+  )
+  tab_bg.set_masked_corners(
+    @QuartzCore.CACornerMask::layer_min_x_min_y_corner() |
+    @QuartzCore.CACornerMask::layer_min_x_max_y_corner(),
+  )
+  tab_bg.set_border_width(1.0)
+  tab_bg.set_border_color(Some(tally_hairline_cg_color()))
+  tab_bg.set_contents_scale(2.0)
+  if tab_clip.layer() is Some(host) {
+    host.add_sublayer(tab_bg)
+  }
+  root.add_subview(tab_clip)
+
+  let ticks_view = make_passthrough_view(rect)
+  if ticks_view.layer() is Some(layer) {
+    layer.set_masks_to_bounds(false)
+  }
+  root.add_subview(ticks_view)
+
+  let undo_chip = make_undo_chip_view(rect, on_undo)
+  if undo_chip.layer() is Some(layer) {
+    layer.set_background_color(Some(tally_surface_ns_color().cg_color()))
+    layer.set_corner_radius(@core.tally_undo_radius)
+    layer.set_corner_curve(
+      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
+    )
+    layer.set_border_width(1.0)
+    layer.set_border_color(Some(tally_hairline_cg_color()))
+    layer.set_contents_scale(2.0)
+  }
+  let undo_label = @AppKit.NSTextField::label("⌘Z")
+  undo_label
+  .as_nscontrol()
+  .set_font(
+    Some(
+      @AppKit.NSFont::monospaced_system_font_of_size(
+        tally_undo_font_size,
+        weight=0.0,
+      ),
+    ),
+  )
+  undo_label.set_text_color(Some(tally_ink_color(1.0)))
+  undo_label.as_nscontrol().size_to_fit()
+  undo_chip.add_subview(undo_label.as_nsview())
+  undo_chip.set_hidden(true)
+  root.add_subview(undo_chip)
+  { root, tab_clip, tab_bg, ticks_view, ticks: [], undo_chip, undo_label, }
+}
+
+///|
+pub fn TallyView::view(self : TallyView) -> @AppKit.NSView {
+  self.root
+}
+
+///|
+fn TallyView::undo_chip_size(self : TallyView) -> (Double, Double) {
+  let sz = self.undo_label.as_nsview().frame().size
+  // NSTextField::label adds ~2 pt horizontal cell padding per side and
+  // ~1.5 pt vertical line-height lead; subtract them so the visible ink
+  // sits at the spec's 5 × 6 pt padding.
+  let w = ((sz.width - 4.0).max(0.0) + 2.0 * @core.tally_undo_pad_x).round()
+  let h = ((sz.height - 3.0).max(tally_undo_font_size) +
+  2.0 * @core.tally_undo_pad_y).round()
+  (w, h)
+}
+
+///|
+/// Position the tab, ticks, and optional `⌘Z` chip relative to `(origin_x,
+/// origin_y)` for `tally` anchored flush with `screen`'s right edge.
+fn TallyView::layout_in(
+  self : TallyView,
+  tally : @core.Tally,
+  screen~ : @core.PanelFrame,
+  origin_x~ : Double,
+  origin_y~ : Double,
+) -> @core.PanelFrame {
+  let widths = tally.widths()
+  let is_undo = tally.is_undo()
+  let tab = @core.tally_frame(screen, widths.length())
+  let (chip_w, chip_h) = self.undo_chip_size()
+  let mid_y = tab.y + tab.h * 0.5
+  let tab_local = @CoreFoundation.CGRect::new(
+    tab.x - origin_x,
+    tab.y - origin_y,
+    tab.w,
+    tab.h,
+  )
+  self.tab_clip.set_frame(tab_local)
+  self.ticks_view.set_frame(tab_local)
+
+  let chip_x = tab.x - @core.tally_undo_gap - chip_w - origin_x
+  let chip_y = mid_y - chip_h * 0.5 - origin_y
+  self.undo_chip.set_frame(
+    @CoreFoundation.CGRect::new(chip_x, chip_y, chip_w, chip_h),
+  )
+  let lsz = self.undo_label.as_nsview().frame().size
+  self.undo_label
+  .as_nsview()
+  .set_frame(
+    @CoreFoundation.CGRect::new(
+      ((chip_w - lsz.width) * 0.5).round(),
+      ((chip_h - lsz.height) * 0.5).round(),
+      lsz.width,
+      lsz.height,
+    ),
+  )
+  self.undo_chip.set_hidden(!is_undo)
+
+  let fill_cg = tally_ink_color(0.9).cg_color()
+  let outline_cg = dim_ink_color().cg_color()
+  @QuartzCore.CATransaction::without_actions(fn() {
+    // Extend past the right clip edge by the corner radius + hairline width so
+    // the right corners and border are always cut flush (both on screen and in
+    // `cacheDisplayInRect:`, which ignores `CALayer.maskedCorners`).
+    self.tab_bg.set_frame(
+      @CoreFoundation.CGRect::new(
+        0.0,
+        0.0,
+        tab.w + @core.tally_corner_radius + 1.0,
+        tab.h,
+      ),
+    )
+    while self.ticks.length() > widths.length() {
+      if self.ticks.pop() is Some(old) {
+        old.remove_from_superlayer()
+      }
+    }
+    if self.ticks_view.layer() is Some(host) {
+      while self.ticks.length() < widths.length() {
+        let l = @QuartzCore.CALayer::new()
+        l.set_anchor_point(@CoreFoundation.CGPoint::new(1.0, 0.5))
+        l.set_corner_radius(@core.tally_tick_radius)
+        l.set_contents_scale(2.0)
+        host.add_sublayer(l)
+        self.ticks.push(l)
+      }
+    }
+    for i in 0..<widths.length() {
+      let layer = self.ticks[i]
+      let tf = @core.tally_tick_frame(i, widths[i], tab_h=tab.h)
+      layer.set_bounds(@CoreFoundation.CGRect::new(0.0, 0.0, tf.w, tf.h))
+      layer.set_position(
+        @CoreFoundation.CGPoint::new(tf.x + tf.w, tf.y + tf.h * 0.5),
+      )
+      if is_undo {
+        layer.set_background_color(None)
+        layer.set_border_width(1.0)
+        layer.set_border_color(Some(outline_cg))
+      } else {
+        layer.set_background_color(Some(fill_cg))
+        layer.set_border_width(0.0)
+        layer.set_border_color(None)
+      }
+    }
+  })
+  tab
+}
+
+///|
+/// Draw `tally` flush with `screen`'s right edge inside a parent view
+/// (AppKit bottom-left coordinates) with deterministic film-clock `pop_t`
+/// (`0..=1`) on the newest tick and `alpha`.
+pub fn TallyView::update(
+  self : TallyView,
+  tally : @core.Tally,
+  screen~ : @core.PanelFrame,
+  pop_t~ : Double = 1.0,
+  alpha~ : Double = 1.0,
+) -> @core.PanelFrame {
+  let tab = self.layout_in(tally, screen~, origin_x=0.0, origin_y=0.0)
+  let last_idx = self.ticks.length() - 1
+  let is_undo = tally.is_undo()
+  @QuartzCore.CATransaction::without_actions(fn() {
+    for i in 0..<self.ticks.length() {
+      let layer = self.ticks[i]
+      if i == last_idx && !is_undo && pop_t < 1.0 {
+        let e = @core.ease_out(pop_t)
+        let scale = @core.lerp(@core.tally_pop_scale, 1.0, e)
+        let b = layer.bounds()
+        layer.set_bounds(
+          @CoreFoundation.CGRect::new(
+            0.0,
+            0.0,
+            b.size.width * scale,
+            b.size.height * scale,
+          ),
+        )
+        layer.set_corner_radius(@core.tally_tick_radius * scale)
+        layer.set_opacity(@core.lerp(0.1, 1.0, e))
+      } else {
+        layer.set_corner_radius(@core.tally_tick_radius)
+        layer.set_opacity(1.0)
+      }
+    }
+    if self.root.layer() is Some(layer) {
+      layer.set_opacity(alpha)
+    }
+  })
+  self.root.set_hidden(alpha <= 0.001)
+  tab
+}
+
+///|
+pub fn TallyView::hide(self : TallyView) -> Unit {
+  self.undo_chip.set_hidden(true)
+  @QuartzCore.CATransaction::without_actions(fn() {
+    if self.root.layer() is Some(layer) {
+      layer.set_opacity(0.0)
+    }
+  })
+  self.root.set_hidden(true)
+}
+
+///|
+fn TallyView::close(self : TallyView) -> Unit {
+  tally_undo_handlers.remove(self.undo_chip.as_object())
+}
+
+///|
 pub struct EdgeTally {
   priv timers : Timers
   priv emit : (@ui.Out) -> Unit
   priv on_end_edit : () -> Unit
   priv offscreen : Bool
   priv mut win : @AppKit.NSWindow?
-  /// Layer-backed root holding the tab, ticks, and undo chip.
-  priv mut root : @AppKit.NSView?
-  /// Clipped container for `tab_bg` so its right-edge hairline is cut flush.
-  priv mut tab_clip : @AppKit.NSView?
-  priv mut tab_bg : @QuartzCore.CALayer?
-  /// Unmasked view holding tick `CALayer`s above `tab_clip` so pop-in scale
-  /// can overshoot past the tab's left edge.
-  priv mut ticks_view : @AppKit.NSView?
-  priv ticks : Array[@QuartzCore.CALayer]
-  priv mut undo_chip : @AppKit.NSView?
-  priv mut undo_label : @AppKit.NSTextField?
+  priv mut view : TallyView?
   /// Sibling panel hosting `@ui.slips_app` when slips are unfurled.
   priv mut slips_win : @AppKit.NSWindow?
   priv mut slips_surface : @UiAppKit.AppKitSurface?
@@ -455,13 +699,7 @@ pub fn EdgeTally::new(
     on_end_edit,
     offscreen,
     win: None,
-    root: None,
-    tab_clip: None,
-    tab_bg: None,
-    ticks_view: None,
-    ticks: [],
-    undo_chip: None,
-    undo_label: None,
+    view: None,
     slips_win: None,
     slips_surface: None,
     slips_root: None,
@@ -562,80 +800,13 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
   content.set_wants_layer(true)
   win.set_view(view=content)
 
-  let root = @AppKit.NSView::with_frame(rect)
-  root.set_wants_layer(true)
-  root.set_autoresizing_mask(
-    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-  )
-  content.add_subview(root)
-
-  let tab_clip = make_passthrough_view(rect)
-  if tab_clip.layer() is Some(layer) {
-    layer.set_masks_to_bounds(true)
-  }
-  let tab_bg = @QuartzCore.CALayer::new()
-  tab_bg.set_background_color(Some(tally_surface_ns_color().cg_color()))
-  tab_bg.set_corner_radius(@core.tally_corner_radius)
-  tab_bg.set_corner_curve(
-    @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-  )
-  tab_bg.set_masked_corners(
-    @QuartzCore.CACornerMask::layer_min_x_min_y_corner() |
-    @QuartzCore.CACornerMask::layer_min_x_max_y_corner(),
-  )
-  tab_bg.set_border_width(1.0)
-  tab_bg.set_border_color(Some(tally_hairline_cg_color()))
-  tab_bg.set_contents_scale(2.0)
-  if tab_clip.layer() is Some(host) {
-    host.add_sublayer(tab_bg)
-  }
-  root.add_subview(tab_clip)
-
-  let ticks_view = make_passthrough_view(rect)
-  if ticks_view.layer() is Some(layer) {
-    layer.set_masks_to_bounds(false)
-  }
-  root.add_subview(ticks_view)
-
   let emit = self.emit
-  let undo_chip = make_undo_chip_view(rect, fn() {
-    emit(@ui.Core(@core.UndoPaste))
-  })
-  if undo_chip.layer() is Some(layer) {
-    layer.set_background_color(Some(tally_surface_ns_color().cg_color()))
-    layer.set_corner_radius(@core.tally_undo_radius)
-    layer.set_corner_curve(
-      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-    )
-    layer.set_border_width(1.0)
-    layer.set_border_color(Some(tally_hairline_cg_color()))
-    layer.set_contents_scale(2.0)
-  }
-  let undo_label = @AppKit.NSTextField::label("⌘Z")
-  undo_label
-  .as_nscontrol()
-  .set_font(
-    Some(
-      @AppKit.NSFont::monospaced_system_font_of_size(
-        tally_undo_font_size,
-        weight=0.0,
-      ),
-    ),
-  )
-  undo_label.set_text_color(Some(tally_ink_color(1.0)))
-  undo_label.as_nscontrol().size_to_fit()
-  undo_chip.add_subview(undo_label.as_nsview())
-  undo_chip.set_hidden(true)
-  root.add_subview(undo_chip)
+  let view = TallyView::new(on_undo=fn() { emit(@ui.Core(@core.UndoPaste)) })
+  view.root.set_frame(rect)
+  content.add_subview(view.root)
 
   self.win = Some(win)
-  self.root = Some(root)
-  self.tab_clip = Some(tab_clip)
-  self.tab_bg = Some(tab_bg)
-  self.ticks_view = Some(ticks_view)
-  self.undo_chip = Some(undo_chip)
-  self.undo_label = Some(undo_label)
+  self.view = Some(view)
 }
 
 ///|
@@ -871,43 +1042,19 @@ fn EdgeTally::screen_frame(self : EdgeTally) -> @core.PanelFrame {
 }
 
 ///|
-fn EdgeTally::undo_chip_size(self : EdgeTally) -> (Double, Double) {
-  match self.undo_label {
-    Some(label) => {
-      let sz = label.as_nsview().frame().size
-      // NSTextField::label adds ~2 pt horizontal cell padding per side and
-      // ~1.5 pt vertical line-height lead; subtract them so the visible ink
-      // sits at the spec's 5 × 6 pt padding.
-      let w = ((sz.width - 4.0).max(0.0) + 2.0 * @core.tally_undo_pad_x).round()
-      let h = ((sz.height - 3.0).max(tally_undo_font_size) +
-      2.0 * @core.tally_undo_pad_y).round()
-      (w, h)
-    }
-    None => (26.0, 20.0)
-  }
-}
-
-///|
 fn EdgeTally::layout(
   self : EdgeTally,
   tally : @core.Tally,
   screen~ : @core.PanelFrame,
   pop_last~ : Bool,
 ) -> Unit {
-  guard self.win is Some(win) &&
-    self.tab_clip is Some(tab_clip) &&
-    self.tab_bg is Some(tab_bg) &&
-    self.ticks_view is Some(ticks_view) &&
-    self.undo_chip is Some(undo_chip) &&
-    self.undo_label is Some(undo_label) else {
-    return
-  }
+  guard self.win is Some(win) && self.view is Some(view) else { return }
   let widths = tally.widths()
   let is_undo = tally.is_undo()
   self.last_screen = Some(screen)
   let tab = @core.tally_frame(screen, widths.length())
   self.tab_screen_frame = tab
-  let (chip_w, chip_h) = self.undo_chip_size()
+  let (chip_w, chip_h) = view.undo_chip_size()
   let extra_left = if is_undo {
     chip_w + @core.tally_undo_gap + tally_undo_pad_left
   } else {
@@ -930,85 +1077,12 @@ fn EdgeTally::layout(
     display=false,
   )
   win.set_ignores_mouse_events(!is_undo)
-  if self.backdrop is Some((view, b)) {
-    view.set_frame(@CoreFoundation.CGRect::new(b.x - x0, b.y - y0, b.w, b.h))
+  if self.backdrop is Some((bv, b)) {
+    bv.set_frame(@CoreFoundation.CGRect::new(b.x - x0, b.y - y0, b.w, b.h))
   }
-  let tab_local = @CoreFoundation.CGRect::new(
-    tab.x - x0,
-    tab.y - y0,
-    tab.w,
-    tab.h,
-  )
-  tab_clip.set_frame(tab_local)
-  ticks_view.set_frame(tab_local)
-
-  let chip_x = tab.x - @core.tally_undo_gap - chip_w - x0
-  let chip_y = mid_y - chip_h * 0.5 - y0
-  undo_chip.set_frame(
-    @CoreFoundation.CGRect::new(chip_x, chip_y, chip_w, chip_h),
-  )
-  let lsz = undo_label.as_nsview().frame().size
-  undo_label
-  .as_nsview()
-  .set_frame(
-    @CoreFoundation.CGRect::new(
-      ((chip_w - lsz.width) * 0.5).round(),
-      ((chip_h - lsz.height) * 0.5).round(),
-      lsz.width,
-      lsz.height,
-    ),
-  )
-  undo_chip.set_hidden(!is_undo)
-
-  let fill_cg = tally_ink_color(0.9).cg_color()
-  let outline_cg = dim_ink_color().cg_color()
-  @QuartzCore.CATransaction::without_actions(fn() {
-    // Extend past the right clip edge by the corner radius + hairline width so
-    // the right corners and border are always cut flush (both on screen and in
-    // `cacheDisplayInRect:`, which ignores `CALayer.maskedCorners`).
-    tab_bg.set_frame(
-      @CoreFoundation.CGRect::new(
-        0.0,
-        0.0,
-        tab.w + @core.tally_corner_radius + 1.0,
-        tab.h,
-      ),
-    )
-    while self.ticks.length() > widths.length() {
-      if self.ticks.pop() is Some(old) {
-        old.remove_from_superlayer()
-      }
-    }
-    if ticks_view.layer() is Some(host) {
-      while self.ticks.length() < widths.length() {
-        let l = @QuartzCore.CALayer::new()
-        l.set_anchor_point(@CoreFoundation.CGPoint::new(1.0, 0.5))
-        l.set_corner_radius(@core.tally_tick_radius)
-        l.set_contents_scale(2.0)
-        host.add_sublayer(l)
-        self.ticks.push(l)
-      }
-    }
-    for i in 0..<widths.length() {
-      let layer = self.ticks[i]
-      let tf = @core.tally_tick_frame(i, widths[i], tab_h=tab.h)
-      layer.set_bounds(@CoreFoundation.CGRect::new(0.0, 0.0, tf.w, tf.h))
-      layer.set_position(
-        @CoreFoundation.CGPoint::new(tf.x + tf.w, tf.y + tf.h * 0.5),
-      )
-      if is_undo {
-        layer.set_background_color(None)
-        layer.set_border_width(1.0)
-        layer.set_border_color(Some(outline_cg))
-      } else {
-        layer.set_background_color(Some(fill_cg))
-        layer.set_border_width(0.0)
-        layer.set_border_color(None)
-      }
-    }
-  })
-  if pop_last && !self.ticks.is_empty() {
-    pop_tick(self.ticks[self.ticks.length() - 1])
+  ignore(view.layout_in(tally, screen~, origin_x=x0, origin_y=y0))
+  if pop_last && !view.ticks.is_empty() {
+    pop_tick(view.ticks[view.ticks.length() - 1])
   }
 }
 
@@ -1217,10 +1291,10 @@ fn EdgeTally::sync_slips(
 
 ///|
 fn EdgeTally::show(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
-  guard self.win is Some(win) && self.root is Some(root) else { return }
+  guard self.win is Some(win) && self.view is Some(view) else { return }
   self.shown = true
   self.gen += 1
-  guard root.layer() is Some(layer) else { return }
+  guard view.root.layer() is Some(layer) else { return }
   layer.remove_all_animations()
   win.order_front_regardless()
   if self.offscreen || reduce_motion {
@@ -1232,7 +1306,7 @@ fn EdgeTally::show(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
 
 ///|
 fn EdgeTally::hide(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
-  guard self.shown && self.win is Some(win) && self.root is Some(root) else {
+  guard self.shown && self.win is Some(win) && self.view is Some(view) else {
     return
   }
   self.shown = false
@@ -1241,11 +1315,9 @@ fn EdgeTally::hide(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
   self.hide_slips(reduce_motion~)
   self.sync_hover_timer()
   win.set_ignores_mouse_events(true)
-  if self.undo_chip is Some(chip) {
-    chip.set_hidden(true)
-  }
+  view.undo_chip.set_hidden(true)
   if self.offscreen || reduce_motion {
-    if root.layer() is Some(layer) {
+    if view.root.layer() is Some(layer) {
       layer.remove_all_animations()
       @QuartzCore.CATransaction::without_actions(fn() { layer.set_opacity(0.0) })
     }
@@ -1253,7 +1325,7 @@ fn EdgeTally::hide(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
     return
   }
   let gen = self.gen
-  if root.layer() is Some(layer) {
+  if view.root.layer() is Some(layer) {
     fade(layer, layer.opacity(), 0.0, tally_fade_out_s)
   }
   self.timers.after(tally_fade_out_s + 0.02, fn() {
@@ -1324,7 +1396,7 @@ pub fn EdgeTally::stage_backdrop(
   guard self.offscreen else { return }
   self.ensure_window()
   guard self.win is Some(win) &&
-    self.root is Some(root) &&
+    self.view is Some(tv) &&
     win.content_view() is Some(content) else {
     return
   }
@@ -1334,7 +1406,7 @@ pub fn EdgeTally::stage_backdrop(
   content.add_subview_positioned(
     view,
     @AppKit.NSWindowOrderingMode::below(),
-    relative_to=root,
+    relative_to=tv.root,
   )
   self.backdrop = Some((view, rect))
   self.staged_screen = Some(screen)
@@ -1354,13 +1426,15 @@ pub fn EdgeTally::capture_png(self : EdgeTally, path : String) -> Bool {
   guard self.win is Some(win) && win.content_view() is Some(content) else {
     return false
   }
-  if self.root is Some(root) && root.layer() is Some(layer) {
-    layer.remove_all_animations()
-    layer.set_opacity(1.0)
-  }
-  for t in self.ticks {
-    t.remove_all_animations()
-    t.set_opacity(1.0)
+  if self.view is Some(view) {
+    if view.root.layer() is Some(layer) {
+      layer.remove_all_animations()
+      layer.set_opacity(1.0)
+    }
+    for t in view.ticks {
+      t.remove_all_animations()
+      t.set_opacity(1.0)
+    }
   }
   content.layout_subtree_if_needed()
   let bounds = content.bounds()
@@ -1455,8 +1529,8 @@ pub fn EdgeTally::close(self : EdgeTally) -> Unit {
     s.close()
     self.slips_surface = None
   }
-  if self.undo_chip is Some(chip) {
-    tally_undo_handlers.remove(chip.as_object())
+  if self.view is Some(view) {
+    view.close()
   }
   if self.win is Some(w) {
     w.order_out()

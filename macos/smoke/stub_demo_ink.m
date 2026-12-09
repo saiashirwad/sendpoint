@@ -148,234 +148,98 @@ static CGPoint sp_demo_underline_pt(CGFloat t) {
 @end
 
 
-/* ---- Aurora glow + selection margin rail for the staged demo -------------
- * The real app draws the capsule glow (Panels) and the margin rail
- * (SelectionRail) with Core Animation in their own windows, which an
- * offscreen cacheDisplayInRect capture never sees. This view redraws both
- * with Core Graphics from a deterministic film clock: same aurora palette,
- * same "gradient masked by a pill whose soft shadow is the glow" look. */
+/* ---- Selection geometry helper for the staged offscreen films ------------
+ * Queries the staged NSTextView's NSLayoutManager for the exact glyph bounds
+ * and last-line rect of character range [start, start + len), converted into
+ * the stage window's contentView (AppKit bottom-left coordinates). */
 
-@interface SPDemoAuroraView : NSView {
-@public
-  CGRect _glowPill;
-  CGFloat _glowRadius, _glowAlpha, _glowBlur;
-  NSInteger _railStart, _railLen;
-  CGFloat _railAlpha, _railHalo;
-  CGFloat _phase;
-}
-@end
-
-static SPDemoAuroraView *s_demo_aurora = nil;
-
-static CGGradientRef sp_demo_aurora_gradient(void) {
-  static CGGradientRef g = NULL;
-  if (g == NULL) {
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    const CGFloat comps[] = {
-        1.0,   0.416, 0.239, 1.0, /* ember #FF6A3D */
-        1.0,   0.710, 0.278, 1.0, /* amber #FFB547 */
-        0.239, 0.863, 0.592, 1.0, /* mint  #3DDC97 */
-        0.169, 0.765, 0.788, 1.0, /* teal  #2BC3C9 */
-        1.0,   0.416, 0.239, 1.0, /* ember again: seamless loop */
-    };
-    const CGFloat locs[] = {0.0, 0.25, 0.5, 0.75, 1.0};
-    g = CGGradientCreateWithColorComponents(cs, comps, locs, 5);
-    CGColorSpaceRelease(cs);
+static NSTextView *sp_demo_find_stage_text_view(NSView *v) {
+  if ([v isKindOfClass:[NSTextView class]] &&
+      [v.toolTip isEqualToString:@"sp-stage-text"]) {
+    return (NSTextView *)v;
   }
-  return g;
-}
-
-/* Flowing gradient along a..b (the visible span), like aurora.mbt's
- * locations loop from [-1..1] to [0..2]: phase 0..1 over 3.5s. */
-static void sp_demo_flow_fill(CGContextRef ctx, CGPoint a, CGPoint b,
-                              CGFloat phase) {
-  CGFloat dx = b.x - a.x, dy = b.y - a.y;
-  CGPoint s = CGPointMake(a.x + dx * (-1.0 + phase), a.y + dy * (-1.0 + phase));
-  CGPoint e = CGPointMake(a.x + dx * (1.0 + phase), a.y + dy * (1.0 + phase));
-  CGContextDrawLinearGradient(
-      ctx, sp_demo_aurora_gradient(), s, e,
-      kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
-}
-
-static NSTextView *sp_demo_find_text_view(NSView *v) {
-  if ([v isKindOfClass:[NSTextView class]]) return (NSTextView *)v;
   for (NSView *sub in v.subviews) {
-    NSTextView *tv = sp_demo_find_text_view(sub);
+    NSTextView *tv = sp_demo_find_stage_text_view(sub);
     if (tv != nil) return tv;
   }
   return nil;
 }
 
-@implementation SPDemoAuroraView
-
-- (instancetype)initWithFrame:(NSRect)frame {
-  self = [super initWithFrame:frame];
-  if (self) {
-    [self setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-    s_demo_aurora = self;
+static NSWindow *sp_demo_find_stage_window(NSTextView **out_tv) {
+  NSArray<NSWindow *> *wins = [NSApp windows];
+  for (NSInteger i = (NSInteger)wins.count - 1; i >= 0; i--) {
+    NSWindow *w = wins[(NSUInteger)i];
+    if (w.contentView == nil) continue;
+    NSTextView *tv = sp_demo_find_stage_text_view(w.contentView);
+    if (tv != nil) {
+      if (out_tv != NULL) *out_tv = tv;
+      return w;
+    }
   }
-  return self;
+  return nil;
 }
 
-- (BOOL)isFlipped { return YES; }
-- (BOOL)isOpaque { return NO; }
-- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
-
-/* Union of the selected lines (top, bottom, left) in this view's space. */
-- (BOOL)railSpan:(CGFloat *)top bottom:(CGFloat *)bottom left:(CGFloat *)left {
-  if (_railLen <= 0 || self.window == nil) return NO;
-  NSTextView *tv = sp_demo_find_text_view(self.window.contentView);
-  if (tv == nil) return NO;
+int32_t mbt_sp_demo_selection_rects(int32_t start, int32_t len, double *out8) {
+  if (len <= 0 || start < 0 || out8 == NULL) return 0;
+  NSTextView *tv = nil;
+  NSWindow *win = sp_demo_find_stage_window(&tv);
+  if (win == nil || win.contentView == nil || tv == nil) return 0;
+  NSView *cv = win.contentView;
   NSLayoutManager *lm = tv.layoutManager;
   NSTextContainer *tc = tv.textContainer;
-  if (lm == nil || tc == nil) return NO;
+  if (lm == nil || tc == nil) return 0;
   NSUInteger total = tv.textStorage.length;
-  if ((NSUInteger)_railStart >= total) return NO;
-  NSUInteger len = MIN((NSUInteger)_railLen, total - (NSUInteger)_railStart);
-  NSRange gr = [lm glyphRangeForCharacterRange:NSMakeRange((NSUInteger)_railStart, len)
+  if ((NSUInteger)start >= total) return 0;
+  NSUInteger clen = MIN((NSUInteger)len, total - (NSUInteger)start);
+  NSRange gr = [lm glyphRangeForCharacterRange:NSMakeRange((NSUInteger)start, clen)
                           actualCharacterRange:NULL];
   [lm ensureLayoutForGlyphRange:gr];
-  __block CGFloat t = INFINITY, b = -INFINITY, l = INFINITY;
+  __block CGFloat minX = INFINITY, maxX = -INFINITY;
+  __block CGFloat minY = INFINITY, maxY = -INFINITY;
+  __block CGFloat lastMinX = INFINITY, lastMaxX = -INFINITY;
+  __block CGFloat lastMinY = INFINITY, lastMaxY = -INFINITY;
   NSPoint origin = tv.textContainerOrigin;
-  NSTextView *tvb = tv;
-  SPDemoAuroraView *me = self;
   [lm enumerateEnclosingRectsForGlyphRange:gr
                   withinSelectedGlyphRange:gr
                            inTextContainer:tc
                                 usingBlock:^(NSRect r, BOOL *stop) {
                                   (void)stop;
                                   NSRect rr = NSOffsetRect(r, origin.x, origin.y);
-                                  NSRect v = [tvb convertRect:rr toView:me];
-                                  t = MIN(t, NSMinY(v));
-                                  b = MAX(b, NSMaxY(v));
-                                  l = MIN(l, NSMinX(v));
+                                  NSRect v = [tv convertRect:rr toView:cv];
+                                  if (v.size.width <= 0.0 || v.size.height <= 0.0) return;
+                                  minX = MIN(minX, NSMinX(v));
+                                  maxX = MAX(maxX, NSMaxX(v));
+                                  minY = MIN(minY, NSMinY(v));
+                                  maxY = MAX(maxY, NSMaxY(v));
+                                  if (NSMinY(v) < lastMinY - 2.0) {
+                                    lastMinX = NSMinX(v);
+                                    lastMaxX = NSMaxX(v);
+                                    lastMinY = NSMinY(v);
+                                    lastMaxY = NSMaxY(v);
+                                  } else if (fabs(NSMinY(v) - lastMinY) <= 2.0) {
+                                    lastMinX = MIN(lastMinX, NSMinX(v));
+                                    lastMaxX = MAX(lastMaxX, NSMaxX(v));
+                                    lastMinY = MIN(lastMinY, NSMinY(v));
+                                    lastMaxY = MAX(lastMaxY, NSMaxY(v));
+                                  }
                                 }];
-  if (!isfinite(t) || !isfinite(l)) return NO;
-  *top = t;
-  *bottom = b;
-  *left = l;
-  return YES;
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-  (void)dirtyRect;
-  CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-  if (ctx == NULL) return;
-
-  /* 1. Capsule glow: flowing gradient masked by the pill and its soft
-   *    shadow (CA shadowRadius r ~ CG blur 2r). */
-  if (_glowAlpha > 0.003 && _glowPill.size.width > 1.0) {
-    CGRect pill = _glowPill;
-    CGFloat pad = 64.0;
-    CGRect gb = CGRectInset(pill, -pad, -pad);
-    CGFloat r = MIN(_glowRadius, pill.size.height * 0.5);
-    CGPathRef path = CGPathCreateWithRoundedRect(pill, r, r, NULL);
-    CGContextSaveGState(ctx);
-    CGContextSetAlpha(ctx, _glowAlpha);
-    CGContextBeginTransparencyLayerWithRect(ctx, gb, NULL);
-    CGColorRef white = CGColorCreateGenericRGB(1.0, 1.0, 1.0, 1.0);
-    CGContextSetShadowWithColor(ctx, CGSizeZero, _glowBlur * 2.0, white);
-    CGColorRelease(white);
-    CGContextAddPath(ctx, path);
-    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
-    CGContextFillPath(ctx);
-    CGContextSetShadowWithColor(ctx, CGSizeZero, 0.0, NULL);
-    CGContextSetBlendMode(ctx, kCGBlendModeSourceIn);
-    sp_demo_flow_fill(ctx, CGPointMake(CGRectGetMinX(gb), CGRectGetMidY(gb)),
-                      CGPointMake(CGRectGetMaxX(gb), CGRectGetMidY(gb)), _phase);
-    CGContextEndTransparencyLayer(ctx);
-    CGContextRestoreGState(ctx);
-    CGPathRelease(path);
-  }
-
-  /* 2. Margin rail: 2.5px aurora bar 9px left of the selected lines, over a
-   *    7px soft halo; vertical flow with ember at the bottom. */
-  CGFloat top, bottom, left;
-  if (_railAlpha > 0.003 && [self railSpan:&top bottom:&bottom left:&left]) {
-    CGFloat span = MAX(bottom - top, 4.0);
-    CGFloat cx = left - 9.0;
-    CGFloat pad = 14.0;
-    CGPoint up0 = CGPointMake(cx, top + span + pad); /* bottom of the strip */
-    CGPoint up1 = CGPointMake(cx, top - pad);        /* top of the strip */
-    CGContextSaveGState(ctx);
-    CGContextSetAlpha(ctx, _railAlpha);
-    CGContextBeginTransparencyLayer(ctx, NULL);
-    /* halo */
-    CGContextSaveGState(ctx);
-    CGContextSetAlpha(ctx, _railHalo);
-    CGRect halo = CGRectMake(cx - 3.5, top - 2.0, 7.0, span + 4.0);
-    CGPathRef hp = CGPathCreateWithRoundedRect(halo, 3.5, 3.5, NULL);
-    CGContextAddPath(ctx, hp);
-    CGContextClip(ctx);
-    sp_demo_flow_fill(ctx, up0, up1, _phase);
-    CGPathRelease(hp);
-    CGContextRestoreGState(ctx);
-    /* bar */
-    CGContextSaveGState(ctx);
-    CGRect bar = CGRectMake(cx - 1.25, top, 2.5, span);
-    CGPathRef bp = CGPathCreateWithRoundedRect(bar, 1.25, 1.25, NULL);
-    CGContextAddPath(ctx, bp);
-    CGContextClip(ctx);
-    sp_demo_flow_fill(ctx, up0, up1, _phase);
-    CGPathRelease(bp);
-    CGContextRestoreGState(ctx);
-    CGContextEndTransparencyLayer(ctx);
-    CGContextRestoreGState(ctx);
-  }
-}
-
-@end
-
-static NSView *sp_demo_find_tooltip(NSView *v, NSString *tip) {
-  if ([v.toolTip isEqualToString:tip]) return v;
-  for (NSView *sub in v.subviews) {
-    NSView *hit = sp_demo_find_tooltip(sub, tip);
-    if (hit != nil) return hit;
-  }
-  return nil;
-}
-
-/* Put the aurora view inside the stage's "demo-aurora" custom view (tagged
- * by tooltip), which sits above the chat backdrop and below the card. */
-void mbt_sp_demo_aurora_attach(void) {
-  NSWindow *win = [[NSApp windows] lastObject];
-  if (win == nil || win.contentView == nil) return;
-  NSView *host = sp_demo_find_tooltip(win.contentView, @"sp-demo-aurora");
-  if (host == nil) return;
-  [host setToolTip:nil];
-  if (s_demo_aurora != nil) {
-    [s_demo_aurora removeFromSuperview];
-    [s_demo_aurora release];
-    s_demo_aurora = nil;
-  }
-  SPDemoAuroraView *v = [[SPDemoAuroraView alloc] initWithFrame:host.bounds];
-  [host addSubview:v];
-}
-
-void mbt_sp_demo_aurora_update(double gx, double gy, double gw, double gh,
-                               double radius, double glow_alpha,
-                               double glow_blur, int32_t rail_start,
-                               int32_t rail_len, double rail_alpha,
-                               double rail_halo, double phase) {
-  SPDemoAuroraView *v = s_demo_aurora;
-  if (v == nil) return;
-  v->_glowPill = CGRectMake(gx, gy, gw, gh);
-  v->_glowRadius = (CGFloat)radius;
-  v->_glowAlpha = (CGFloat)glow_alpha;
-  v->_glowBlur = (CGFloat)glow_blur;
-  v->_railStart = rail_start;
-  v->_railLen = rail_len;
-  v->_railAlpha = (CGFloat)rail_alpha;
-  v->_railHalo = (CGFloat)rail_halo;
-  v->_phase = (CGFloat)phase;
-  if (v.superview != nil) [v setFrame:v.superview.bounds];
-  [v setNeedsDisplay:YES];
+  if (!isfinite(minX) || !isfinite(lastMinX)) return 0;
+  out8[0] = (double)minX;
+  out8[1] = (double)minY;
+  out8[2] = (double)(maxX - minX);
+  out8[3] = (double)(maxY - minY);
+  out8[4] = (double)lastMinX;
+  out8[5] = (double)lastMinY;
+  out8[6] = (double)(lastMaxX - lastMinX);
+  out8[7] = (double)(lastMaxY - lastMinY);
+  return 1;
 }
 
 static SPDemoInkView *s_demo_ink = nil;
 
 void mbt_sp_demo_ink_attach(void) {
-  NSWindow *win = [[NSApp windows] lastObject];
+  NSWindow *win = sp_demo_find_stage_window(NULL);
+  if (win == nil) win = [[NSApp windows] lastObject];
   if (win == nil || win.contentView == nil) return;
   if (s_demo_ink != nil) {
     [s_demo_ink removeFromSuperview];
@@ -409,14 +273,6 @@ void mbt_sp_demo_ink_update(int32_t active, double ripple_x, double ripple_y,
   }
   [s_demo_ink setNeedsDisplay:YES];
   [s_demo_ink displayIfNeeded];
-}
-
-void mbt_sp_demo_aurora_detach(void) {
-  if (s_demo_aurora != nil) {
-    [s_demo_aurora removeFromSuperview];
-    [s_demo_aurora release];
-    s_demo_aurora = nil;
-  }
 }
 
 void mbt_sp_demo_ink_detach(void) {
@@ -560,6 +416,142 @@ static void sp_render_annotate_hud_shot(const char *out_path) {
   }
 }
 
+static CGContextRef sp_bitmap_ctx(void *data, size_t w, size_t h) {
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx = CGBitmapContextCreate(
+      data, w, h, 8, w * 4, cs,
+      kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+  CGColorSpaceRelease(cs);
+  return ctx;
+}
+
+static NSDictionary *sp_mono_attrs(CGFloat size, NSFontWeight weight,
+                                   NSColor *color) {
+  return @{
+    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:size weight:weight],
+    NSForegroundColorAttributeName : color,
+  };
+}
+
+static CGImageRef sp_load_cgimage(const char *path) {
+  if (path == NULL || path[0] == '\0') return NULL;
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+      kCFAllocatorDefault, (const UInt8 *)path, (CFIndex)strlen(path), false);
+  if (url == NULL) return NULL;
+  CGImageSourceRef src = CGImageSourceCreateWithURL(url, NULL);
+  CFRelease(url);
+  if (src == NULL) return NULL;
+  CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+  CFRelease(src);
+  return img;
+}
+
+static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
+                             size_t n_names, const char *strip_prefix,
+                             const char *out_name, size_t cols,
+                             CGFloat min_col_w) {
+  if (dir_utf8 == NULL || dir_utf8[0] == '\0' || n_names == 0 || cols == 0) {
+    return;
+  }
+  @autoreleasepool {
+    CGImageRef *imgs = (CGImageRef *)calloc(n_names, sizeof(CGImageRef));
+    const char **labels = (const char **)calloc(n_names, sizeof(const char *));
+    CGRect *rects = (CGRect *)calloc(n_names, sizeof(CGRect));
+    CGPoint *lpts = (CGPoint *)calloc(n_names, sizeof(CGPoint));
+    CGFloat *colY = (CGFloat *)calloc(cols, sizeof(CGFloat));
+    if (!imgs || !labels || !rects || !lpts || !colY) {
+      free(imgs);
+      free(labels);
+      free(rects);
+      free(lpts);
+      free(colY);
+      return;
+    }
+
+    size_t count = 0;
+    CGFloat colW = min_col_w;
+    for (size_t i = 0; i < n_names; i++) {
+      char path[1024];
+      snprintf(path, sizeof(path), "%s/%s", dir_utf8, names[i]);
+      CGImageRef img = sp_load_cgimage(path);
+      if (img != NULL) {
+        CGFloat w = (CGFloat)CGImageGetWidth(img);
+        if (w > colW) colW = w;
+        imgs[count] = img;
+        labels[count] = names[i];
+        count++;
+      }
+    }
+
+    if (count > 0) {
+      const CGFloat pad = 48.0;
+      const CGFloat labelH = 34.0;
+      for (size_t c = 0; c < cols; c++) colY[c] = pad;
+      for (size_t i = 0; i < count; i++) {
+        size_t c = i % cols;
+        CGFloat w = (CGFloat)CGImageGetWidth(imgs[i]);
+        CGFloat h = (CGFloat)CGImageGetHeight(imgs[i]);
+        CGFloat x = pad + (CGFloat)c * (colW + pad);
+        CGFloat y = colY[c];
+        rects[i] = CGRectMake(x, y + labelH, w, h);
+        lpts[i] = CGPointMake(x, y);
+        colY[c] = y + labelH + h + pad;
+      }
+
+      CGFloat maxY = 0.0;
+      for (size_t c = 0; c < cols; c++) {
+        if (colY[c] > maxY) maxY = colY[c];
+      }
+      size_t totalW = (size_t)(cols * colW + (cols + 1) * pad);
+      size_t totalH = (size_t)maxY;
+      CGContextRef ctx = sp_bitmap_ctx(NULL, totalW, totalH);
+      if (ctx != NULL) {
+        CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
+        CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
+        NSGraphicsContext *nsCtx =
+            [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:nsCtx];
+        NSDictionary *attrs = sp_mono_attrs(
+            22.0, NSFontWeightSemibold, [NSColor colorWithWhite:0.72 alpha:1.0]);
+        NSString *prefix =
+            strip_prefix ? [NSString stringWithUTF8String:strip_prefix] : nil;
+        for (size_t i = 0; i < count; i++) {
+          CGRect r = rects[i];
+          CGRect cgRect = CGRectMake(r.origin.x, (CGFloat)totalH - r.origin.y - r.size.height,
+                                     r.size.width, r.size.height);
+          CGContextDrawImage(ctx, cgRect, imgs[i]);
+          NSString *lbl = [NSString stringWithUTF8String:labels[i]];
+          if (prefix != nil && [lbl hasPrefix:prefix]) {
+            lbl = [lbl substringFromIndex:prefix.length];
+          }
+          if ([lbl hasSuffix:@".png"]) {
+            lbl = [lbl substringToIndex:lbl.length - 4];
+          }
+          [lbl drawAtPoint:NSMakePoint(lpts[i].x + 4.0, (CGFloat)totalH - lpts[i].y - 28.0)
+              withAttributes:attrs];
+        }
+        [NSGraphicsContext restoreGraphicsState];
+        CGImageRef sheet = CGBitmapContextCreateImage(ctx);
+        CGContextRelease(ctx);
+        if (sheet != NULL) {
+          char outPath[1024];
+          snprintf(outPath, sizeof(outPath), "%s/%s", dir_utf8, out_name);
+          sp_sheet_write_png(sheet, outPath);
+          CGImageRelease(sheet);
+        }
+      }
+      for (size_t i = 0; i < count; i++) CGImageRelease(imgs[i]);
+    }
+
+    free(imgs);
+    free(labels);
+    free(rects);
+    free(lpts);
+    free(colY);
+  }
+}
+
 void mbt_sp_compose_all_screens(const char *dir_utf8) {
   if (dir_utf8 == NULL || dir_utf8[0] == '\0') return;
   @autoreleasepool {
@@ -591,88 +583,330 @@ void mbt_sp_compose_all_screens(const char *dir_utf8) {
       "card-settings.png",
       "card-settings-recording.png",
     };
-    const size_t nNames = sizeof(kNames) / sizeof(kNames[0]);
-    CGImageRef imgs[24];
-    const char *labels[24];
-    size_t count = 0;
+    sp_compose_sheet(dir_utf8, kNames, sizeof(kNames) / sizeof(kNames[0]),
+                     "card-", "all-screens.png", 2, 1140.0);
+  }
+}
 
-    for (size_t i = 0; i < nNames && count < 24; i++) {
-      char path[1024];
-      snprintf(path, sizeof(path), "%s/%s", dir_utf8, kNames[i]);
-      CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-          kCFAllocatorDefault, (const UInt8 *)path, (CFIndex)strlen(path), false);
-      if (url == NULL) continue;
-      CGImageSourceRef src = CGImageSourceCreateWithURL(url, NULL);
-      CFRelease(url);
-      if (src == NULL) continue;
-      CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
-      CFRelease(src);
-      if (img != NULL) {
-        imgs[count] = img;
-        labels[count] = kNames[i];
-        count++;
+void mbt_sp_compose_all_states(const char *dir_utf8) {
+  if (dir_utf8 == NULL || dir_utf8[0] == '\0') return;
+  static const char *const kStateNames[] = {
+    "state-01-note-beside-passage.png",
+    "state-02-voice-recording.png",
+    "state-03-voice-transcribing.png",
+    "state-04-voice-transcript.png",
+    "state-05-edge-tally.png",
+    "state-06-slips.png",
+    "state-07-tally-undo.png",
+    "state-08-pointer-note.png",
+    "state-09-fallback-voice-pill.png",
+    "state-10-voice-download.png",
+    "state-11-mic-denied.png",
+    "state-12-settings.png",
+  };
+  sp_compose_sheet(dir_utf8, kStateNames,
+                   sizeof(kStateNames) / sizeof(kStateNames[0]), NULL,
+                   "all-states.png", 2, 1360.0);
+}
+
+static uint8_t *sp_copy_rgba(CGImageRef img, size_t *out_w, size_t *out_h) {
+  size_t w = CGImageGetWidth(img);
+  size_t h = CGImageGetHeight(img);
+  *out_w = w;
+  *out_h = h;
+  if (w == 0 || h == 0) return NULL;
+  uint8_t *buf = (uint8_t *)calloc(w * h, 4);
+  if (buf == NULL) return NULL;
+  CGContextRef ctx = sp_bitmap_ctx(buf, w, h);
+  if (ctx == NULL) {
+    free(buf);
+    return NULL;
+  }
+  CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h), img);
+  CGContextRelease(ctx);
+  return buf;
+}
+
+static size_t sp_diff_pixels(CGImageRef a, CGImageRef b, size_t *aw_out,
+                             size_t *ah_out, size_t *bw_out, size_t *bh_out) {
+  size_t aw = 0, ah = 0, bw = 0, bh = 0;
+  uint8_t *pa = sp_copy_rgba(a, &aw, &ah);
+  uint8_t *pb = sp_copy_rgba(b, &bw, &bh);
+  *aw_out = aw;
+  *ah_out = ah;
+  *bw_out = bw;
+  *bh_out = bh;
+  if (pa == NULL || pb == NULL) {
+    free(pa);
+    free(pb);
+    return 1;
+  }
+  size_t maxW = aw > bw ? aw : bw;
+  size_t maxH = ah > bh ? ah : bh;
+  size_t diff = 0;
+  for (size_t y = 0; y < maxH; y++) {
+    for (size_t x = 0; x < maxW; x++) {
+      if (x >= aw || y >= ah || x >= bw || y >= bh) {
+        diff++;
+      } else {
+        size_t ia = (y * aw + x) * 4;
+        size_t ib = (y * bw + x) * 4;
+        if (pa[ia] != pb[ib] || pa[ia + 1] != pb[ib + 1] ||
+            pa[ia + 2] != pb[ib + 2] || pa[ia + 3] != pb[ib + 3]) {
+          diff++;
+        }
       }
     }
-    if (count == 0) return;
+  }
+  free(pa);
+  free(pb);
+  return diff;
+}
 
-    const size_t cols = 2;
-    const CGFloat pad = 48.0;
-    const CGFloat labelH = 34.0;
-    const CGFloat colW = 1140.0;
-    CGFloat colY[2] = {pad, pad};
-    CGRect rects[24];
-    CGPoint lpts[24];
+static CGImageRef sp_render_compare_pair(NSString *name, CGImageRef baseImg,
+                                         CGImageRef currImg, size_t bw,
+                                         size_t bh, size_t cw, size_t ch,
+                                         size_t diff_px) {
+  const CGFloat pad = 28.0;
+  const CGFloat gap = 28.0;
+  const CGFloat titleH = 34.0;
+  const CGFloat subH = 26.0;
+  CGFloat maxH = (CGFloat)(bh > ch ? bh : ch);
+  size_t totalW = (size_t)(pad + (CGFloat)bw + gap + (CGFloat)cw + pad);
+  size_t totalH = (size_t)(pad + titleH + subH + maxH + pad);
+  if (totalW < 420) totalW = 420;
 
-    for (size_t i = 0; i < count; i++) {
-      size_t c = i % cols;
-      CGFloat w = (CGFloat)CGImageGetWidth(imgs[i]);
-      CGFloat h = (CGFloat)CGImageGetHeight(imgs[i]);
-      CGFloat x = pad + (CGFloat)c * (colW + pad);
-      CGFloat y = colY[c];
-      rects[i] = CGRectMake(x, y + labelH, w, h);
-      lpts[i] = CGPointMake(x, y);
-      colY[c] = y + labelH + h + pad;
+  CGContextRef ctx = sp_bitmap_ctx(NULL, totalW, totalH);
+  if (ctx == NULL) return NULL;
+
+  CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
+  CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
+
+  CGFloat imgTop = pad + titleH + subH;
+  CGRect baseRect = CGRectMake(pad, (CGFloat)totalH - imgTop - (CGFloat)bh,
+                               (CGFloat)bw, (CGFloat)bh);
+  CGRect currRect = CGRectMake(pad + (CGFloat)bw + gap,
+                               (CGFloat)totalH - imgTop - (CGFloat)ch,
+                               (CGFloat)cw, (CGFloat)ch);
+  CGContextDrawImage(ctx, baseRect, baseImg);
+  CGContextDrawImage(ctx, currRect, currImg);
+
+  CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.14);
+  CGContextSetLineWidth(ctx, 1.0);
+  CGContextStrokeRect(ctx, CGRectInset(baseRect, -0.5, -0.5));
+  CGContextStrokeRect(ctx, CGRectInset(currRect, -0.5, -0.5));
+
+  NSGraphicsContext *nsCtx =
+      [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+  [NSGraphicsContext saveGraphicsState];
+  [NSGraphicsContext setCurrentContext:nsCtx];
+
+  NSString *stem = [name hasSuffix:@".png"]
+                       ? [name substringToIndex:name.length - 4]
+                       : name;
+  NSString *delta = (bw != cw || bh != ch)
+                        ? [NSString stringWithFormat:@"%zux%zu -> %zux%zu (%zu px)",
+                                                     bw, bh, cw, ch, diff_px]
+                        : [NSString stringWithFormat:@"%zu px changed", diff_px];
+  NSColor *dimInk = [NSColor colorWithSRGBRed:156.0 / 255.0
+                                        green:156.0 / 255.0
+                                         blue:152.0 / 255.0
+                                        alpha:1.0];
+  NSDictionary *titleAttrs = sp_mono_attrs(
+      20.0, NSFontWeightSemibold,
+      [NSColor colorWithSRGBRed:242.0 / 255.0
+                          green:242.0 / 255.0
+                           blue:240.0 / 255.0
+                          alpha:1.0]);
+  NSDictionary *metaAttrs = sp_mono_attrs(16.0, NSFontWeightRegular, dimInk);
+  NSDictionary *baseLblAttrs = sp_mono_attrs(16.0, NSFontWeightMedium, dimInk);
+  NSDictionary *currLblAttrs = sp_mono_attrs(
+      16.0, NSFontWeightSemibold,
+      [NSColor colorWithSRGBRed:1.0 green:106.0 / 255.0 blue:61.0 / 255.0 alpha:1.0]);
+
+  CGFloat titleY = (CGFloat)totalH - pad - 24.0;
+  [stem drawAtPoint:NSMakePoint(pad, titleY) withAttributes:titleAttrs];
+  NSSize stemSz = [stem sizeWithAttributes:titleAttrs];
+  [delta drawAtPoint:NSMakePoint(pad + stemSz.width + 14.0, titleY + 2.0)
+      withAttributes:metaAttrs];
+
+  CGFloat subY = (CGFloat)totalH - (pad + titleH) - 20.0;
+  [@"baseline" drawAtPoint:NSMakePoint(pad, subY) withAttributes:baseLblAttrs];
+  [@"current" drawAtPoint:NSMakePoint(pad + (CGFloat)bw + gap, subY)
+      withAttributes:currLblAttrs];
+
+  [NSGraphicsContext restoreGraphicsState];
+  CGImageRef out = CGBitmapContextCreateImage(ctx);
+  CGContextRelease(ctx);
+  return out;
+}
+
+static bool sp_is_comparable_shot(NSString *name) {
+  if (![name hasSuffix:@".png"]) return false;
+  if ([name isEqualToString:@"all-screens.png"]) return false;
+  if ([name isEqualToString:@"all-states.png"]) return false;
+  return true;
+}
+
+int32_t mbt_sp_compare_shots(const char *baseline_utf8,
+                             const char *current_utf8,
+                             const char *out_utf8) {
+  if (!baseline_utf8 || !current_utf8 || !out_utf8) return 1;
+  @autoreleasepool {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *baseDir = [NSString stringWithUTF8String:baseline_utf8];
+    NSString *currDir = [NSString stringWithUTF8String:current_utf8];
+    NSString *outDir = [NSString stringWithUTF8String:out_utf8];
+
+    NSError *err = nil;
+    NSArray<NSString *> *baseList =
+        [fm contentsOfDirectoryAtPath:baseDir error:&err];
+    if (baseList == nil) {
+      fprintf(stderr, "Cannot read baseline directory %s: %s\n", baseline_utf8,
+              err ? err.localizedDescription.UTF8String : "unknown error");
+      return 1;
+    }
+    NSArray<NSString *> *currList =
+        [fm contentsOfDirectoryAtPath:currDir error:&err];
+    if (currList == nil) {
+      fprintf(stderr, "Cannot read current directory %s: %s\n", current_utf8,
+              err ? err.localizedDescription.UTF8String : "unknown error");
+      return 1;
     }
 
-    size_t totalW = (size_t)(cols * colW + (cols + 1) * pad);
-    size_t totalH = (size_t)(colY[0] > colY[1] ? colY[0] : colY[1]);
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(
-        NULL, totalW, totalH, 8, totalW * 4, cs,
-        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-    CGColorSpaceRelease(cs);
-    if (ctx != NULL) {
-      CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
-      CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
-      NSGraphicsContext *nsCtx =
-          [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
-      [NSGraphicsContext saveGraphicsState];
-      [NSGraphicsContext setCurrentContext:nsCtx];
-      NSDictionary *attrs = @{
-        NSFontAttributeName : [NSFont monospacedSystemFontOfSize:22.0 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName : [NSColor colorWithWhite:0.72 alpha:1.0],
-      };
-      for (size_t i = 0; i < count; i++) {
-        CGRect r = rects[i];
-        CGRect cgRect = CGRectMake(r.origin.x, (CGFloat)totalH - r.origin.y - r.size.height,
-                                   r.size.width, r.size.height);
-        CGContextDrawImage(ctx, cgRect, imgs[i]);
-        NSString *raw = [NSString stringWithUTF8String:labels[i]];
-        NSString *lbl = [[raw stringByReplacingOccurrencesOfString:@"card-" withString:@""]
-            stringByReplacingOccurrencesOfString:@".png" withString:@""];
-        [lbl drawAtPoint:NSMakePoint(lpts[i].x + 4.0, (CGFloat)totalH - lpts[i].y - 28.0)
-            withAttributes:attrs];
-      }
-      [NSGraphicsContext restoreGraphicsState];
-      CGImageRef sheet = CGBitmapContextCreateImage(ctx);
-      CGContextRelease(ctx);
-      if (sheet != NULL) {
-        char outPath[1024];
-        snprintf(outPath, sizeof(outPath), "%s/all-screens.png", dir_utf8);
-        sp_sheet_write_png(sheet, outPath);
-        CGImageRelease(sheet);
+    NSMutableSet<NSString *> *baseSet = [NSMutableSet set];
+    NSMutableSet<NSString *> *currSet = [NSMutableSet set];
+    NSMutableSet<NSString *> *allSet = [NSMutableSet set];
+    for (NSString *f in baseList) {
+      if (sp_is_comparable_shot(f)) {
+        [baseSet addObject:f];
+        [allSet addObject:f];
       }
     }
-    for (size_t i = 0; i < count; i++) CGImageRelease(imgs[i]);
+    for (NSString *f in currList) {
+      if (sp_is_comparable_shot(f)) {
+        [currSet addObject:f];
+        [allSet addObject:f];
+      }
+    }
+
+    NSArray<NSString *> *sorted =
+        [[allSet allObjects] sortedArrayUsingSelector:@selector(compare:)];
+
+    NSMutableArray<NSString *> *changedLines = [NSMutableArray array];
+    NSMutableArray<NSString *> *newNames = [NSMutableArray array];
+    NSMutableArray<NSString *> *missingNames = [NSMutableArray array];
+    size_t unchanged = 0;
+
+    size_t cap = sorted.count > 0 ? sorted.count : 1;
+    CGImageRef *pairImgs = (CGImageRef *)calloc(cap, sizeof(CGImageRef));
+    size_t pairCount = 0;
+
+    for (NSString *name in sorted) {
+      BOOL inBase = [baseSet containsObject:name];
+      BOOL inCurr = [currSet containsObject:name];
+      if (!inBase) {
+        [newNames addObject:name];
+        continue;
+      }
+      if (!inCurr) {
+        [missingNames addObject:name];
+        continue;
+      }
+      NSString *bp = [baseDir stringByAppendingPathComponent:name];
+      NSString *cp = [currDir stringByAppendingPathComponent:name];
+      CGImageRef bi = sp_load_cgimage(bp.UTF8String);
+      CGImageRef ci = sp_load_cgimage(cp.UTF8String);
+      if (bi == NULL || ci == NULL) {
+        if (bi) CGImageRelease(bi);
+        if (ci) CGImageRelease(ci);
+        [changedLines addObject:[NSString stringWithFormat:@"  %@ (unreadable)", name]];
+        continue;
+      }
+      size_t bw = 0, bh = 0, cw = 0, ch = 0;
+      size_t diff_px = sp_diff_pixels(bi, ci, &bw, &bh, &cw, &ch);
+      if (bw == cw && bh == ch && diff_px == 0) {
+        unchanged++;
+      } else {
+        CGImageRef pair =
+            sp_render_compare_pair(name, bi, ci, bw, bh, cw, ch, diff_px);
+        NSString *outPath = [outDir stringByAppendingPathComponent:name];
+        if (pair != NULL) {
+          sp_sheet_write_png(pair, outPath.UTF8String);
+          if (pairImgs != NULL) pairImgs[pairCount++] = pair;
+          else CGImageRelease(pair);
+        }
+        NSString *delta = (bw != cw || bh != ch)
+                              ? [NSString stringWithFormat:@"%zux%zu -> %zux%zu, %zu px",
+                                                           bw, bh, cw, ch, diff_px]
+                              : [NSString stringWithFormat:@"%zu px", diff_px];
+        [changedLines addObject:[NSString stringWithFormat:@"  %@ (%@) -> %@",
+                                                           name, delta, outPath]];
+      }
+      CGImageRelease(bi);
+      CGImageRelease(ci);
+    }
+
+    NSString *sheetPath = [outDir stringByAppendingPathComponent:@"all-changes.png"];
+    if (pairCount > 0 && pairImgs != NULL) {
+      const CGFloat gap = 16.0;
+      size_t sheetW = 0;
+      size_t sheetH = (size_t)gap;
+      for (size_t i = 0; i < pairCount; i++) {
+        size_t w = CGImageGetWidth(pairImgs[i]);
+        size_t h = CGImageGetHeight(pairImgs[i]);
+        if (w > sheetW) sheetW = w;
+        sheetH += h + (size_t)gap;
+      }
+      CGContextRef ctx = sp_bitmap_ctx(NULL, sheetW, sheetH);
+      if (ctx != NULL) {
+        CGContextSetRGBFillColor(ctx, 0.04, 0.04, 0.05, 1.0);
+        CGContextFillRect(ctx, CGRectMake(0, 0, sheetW, sheetH));
+        CGFloat y = gap;
+        for (size_t i = 0; i < pairCount; i++) {
+          CGFloat w = (CGFloat)CGImageGetWidth(pairImgs[i]);
+          CGFloat h = (CGFloat)CGImageGetHeight(pairImgs[i]);
+          CGContextDrawImage(
+              ctx, CGRectMake(0.0, (CGFloat)sheetH - y - h, w, h), pairImgs[i]);
+          if (i + 1 < pairCount) {
+            CGFloat lineY = (CGFloat)sheetH - (y + h + gap * 0.5);
+            CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.10);
+            CGContextFillRect(ctx, CGRectMake(28.0, lineY, (CGFloat)sheetW - 56.0, 1.0));
+          }
+          y += h + gap;
+        }
+        CGImageRef sheet = CGBitmapContextCreateImage(ctx);
+        CGContextRelease(ctx);
+        if (sheet != NULL) {
+          sp_sheet_write_png(sheet, sheetPath.UTF8String);
+          CGImageRelease(sheet);
+        }
+      }
+    }
+    if (pairImgs != NULL) {
+      for (size_t i = 0; i < pairCount; i++) CGImageRelease(pairImgs[i]);
+      free(pairImgs);
+    }
+
+    printf("Shot comparison: %zu changed, %zu new, %zu missing (%zu unchanged)\n",
+           (size_t)changedLines.count, (size_t)newNames.count,
+           (size_t)missingNames.count, unchanged);
+    if (changedLines.count > 0) {
+      printf("Changed:\n");
+      for (NSString *line in changedLines) printf("%s\n", line.UTF8String);
+      if (pairCount > 0) {
+        printf("Changed pairs sheet: %s\n", sheetPath.UTF8String);
+      }
+    }
+    if (newNames.count > 0) {
+      printf("New:\n");
+      for (NSString *n in newNames) printf("  %s\n", n.UTF8String);
+    }
+    if (missingNames.count > 0) {
+      printf("Missing:\n");
+      for (NSString *m in missingNames) printf("  %s\n", m.UTF8String);
+    }
+    fflush(stdout);
+    return 0;
   }
 }

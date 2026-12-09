@@ -43,16 +43,192 @@ fn ember_color() -> @AppKit.NSColor {
 }
 
 ///|
+/// Embeddable voice underline view (waveform / flat dash / progress bar +
+/// right-hand label) shared between the floating `PassageUnderline` window and
+/// offscreen film stages.
+pub struct UnderlineView {
+  priv ink : @AppKit.NSView
+  /// The waveform, or the flat line / progress track.
+  priv track : @QuartzCore.CAShapeLayer
+  /// The travelling dash while transcribing, the fill of the progress bar.
+  priv run : @QuartzCore.CAShapeLayer
+  priv label : @AppKit.NSTextField
+  priv mut state : @core.Underline?
+  priv mut width : Double
+}
+
+///|
+pub fn UnderlineView::new() -> UnderlineView {
+  let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
+  let ink = make_passthrough_view(rect)
+  ink.set_autoresizing_mask(
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
+  )
+  let track = line_layer()
+  let run = line_layer()
+  if ink.layer() is Some(host) {
+    host.add_sublayer(track.as_calayer())
+    host.add_sublayer(run.as_calayer())
+  }
+  let label = @AppKit.NSTextField::label("")
+  label
+  .as_nscontrol()
+  .set_font(
+    Some(
+      @AppKit.NSFont::monospaced_system_font_of_size(
+        underline_label_size,
+        weight=0.0,
+      ),
+    ),
+  )
+  ink.add_subview(label.as_nsview())
+  { ink, track, run, label, state: None, width: 0.0, }
+}
+
+///|
+pub fn UnderlineView::view(self : UnderlineView) -> @AppKit.NSView {
+  self.ink
+}
+
+///|
+fn underline_same_kind(a : @core.Underline?, b : @core.Underline) -> Bool {
+  match (a, b) {
+    (Some(Wave(_, ..)), Wave(_, ..))
+    | (Some(Flat), Flat)
+    | (Some(Progress(_)), Progress(_))
+    | (Some(NothingHeard), NothingHeard) => true
+    _ => false
+  }
+}
+
+///|
+/// Update the line layers and label text for `state` at `width`; returns true
+/// when the label text or width changed (caller should relayout).
+fn UnderlineView::apply_state(
+  self : UnderlineView,
+  state : @core.Underline,
+  width : Double,
+  reduce_motion~ : Bool,
+  animate_dash~ : Bool = true,
+) -> Bool {
+  let same_kind = underline_same_kind(self.state, state)
+  let resized = width != self.width
+  self.state = Some(state)
+  self.width = width
+  @QuartzCore.CATransaction::without_actions(fn() {
+    match state {
+      Wave(levels, ..) => set_steps(self.track, @core.wave_path(levels, width~))
+      _ => if !same_kind || resized { set_steps(self.track, flat_steps(width)) }
+    }
+    if !same_kind || resized {
+      self.track
+      .as_calayer()
+      .set_opacity(if state is Wave(_, ..) { 1.0 } else { underline_dim_alpha })
+      set_steps(self.run, flat_steps(width))
+      self.run.as_calayer().remove_all_animations()
+      self.run.set_stroke_start(0.0)
+      self.run.set_stroke_end(state.fill())
+      let dash = state is Flat && !reduce_motion
+      self.run.as_calayer().set_hidden(!(dash || state is Progress(_)))
+      if dash && animate_dash {
+        run_dash(self.run, width)
+      }
+      self.label.set_text_color(
+        Some(if state is Wave(_, ..) { ember_color() } else { dim_ink_color() }),
+      )
+    } else if state is Progress(_) {
+      self.run.set_stroke_end(state.fill())
+    }
+  })
+  let text = state.label()
+  let changed = self.label.text() != text || !same_kind || resized
+  if changed {
+    self.label.set_text(text)
+    self.label.as_nscontrol().size_to_fit()
+  }
+  changed
+}
+
+///|
+fn UnderlineView::layout_in(
+  self : UnderlineView,
+  line : @core.PanelFrame,
+  origin_x~ : Double,
+  origin_y~ : Double,
+) -> Unit {
+  let amp = @core.underline_amp
+  let width = @core.underline_width(line.w)
+  let centre = line.y - @core.underline_gap
+  let lsize = self.label.as_nsview().frame().size
+  let band = @CoreFoundation.CGRect::new(
+    line.x - origin_x,
+    centre - amp - origin_y,
+    width,
+    2.0 * amp,
+  )
+  @QuartzCore.CATransaction::without_actions(fn() {
+    self.track.as_calayer().set_frame(band)
+    self.run.as_calayer().set_frame(band)
+  })
+  self.label
+  .as_nsview()
+  .set_frame(
+    @CoreFoundation.CGRect::new(
+      line.x + width + @core.underline_label_gap - origin_x,
+      centre - lsize.height * 0.5 - origin_y + 1.0, // optical centre on the line
+      lsize.width,
+      lsize.height,
+    ),
+  )
+}
+
+///|
+/// Draw `state` under `line` inside a parent view (AppKit bottom-left
+/// coordinates) with deterministic film-clock `dash_phase` and `alpha`.
+pub fn UnderlineView::update(
+  self : UnderlineView,
+  state : @core.Underline,
+  line : @core.PanelFrame,
+  dash_phase~ : Double = 0.33,
+  alpha~ : Double = 1.0,
+) -> Unit {
+  let width = @core.underline_width(line.w)
+  ignore(
+    self.apply_state(state, width, reduce_motion=false, animate_dash=false),
+  )
+  self.layout_in(line, origin_x=0.0, origin_y=0.0)
+  @QuartzCore.CATransaction::without_actions(fn() {
+    if state is Flat {
+      let f = @core.underline_dash / width
+      let p = dash_phase - dash_phase.floor()
+      self.run.set_stroke_start(@core.lerp(-f, 1.0, p).max(0.0).min(1.0))
+      self.run.set_stroke_end(@core.lerp(0.0, 1.0 + f, p).max(0.0).min(1.0))
+    }
+    if self.ink.layer() is Some(layer) {
+      layer.set_opacity(alpha)
+    }
+  })
+  self.ink.set_hidden(alpha <= 0.001)
+}
+
+///|
+pub fn UnderlineView::hide(self : UnderlineView) -> Unit {
+  self.state = None
+  self.width = 0.0
+  @QuartzCore.CATransaction::without_actions(fn() {
+    if self.ink.layer() is Some(layer) {
+      layer.set_opacity(0.0)
+    }
+  })
+  self.ink.set_hidden(true)
+}
+
+///|
 pub struct PassageUnderline {
   priv timers : Timers
   priv mut win : @AppKit.NSWindow?
-  /// Layer-backed view holding the line layers and the label.
-  priv mut ink : @AppKit.NSView?
-  /// The waveform, or the flat line / progress track.
-  priv mut track : @QuartzCore.CAShapeLayer?
-  /// The travelling dash while transcribing, the fill of the progress bar.
-  priv mut run : @QuartzCore.CAShapeLayer?
-  priv mut label : @AppKit.NSTextField?
+  priv mut view : UnderlineView?
   /// Offscreen shots only: a stand-in page drawn under the line, and its
   /// rect in screen points.
   priv mut backdrop : (@AppKit.NSView, @core.PanelFrame)?
@@ -69,10 +245,7 @@ pub fn PassageUnderline::new(timers : Timers) -> PassageUnderline {
   {
     timers,
     win: None,
-    ink: None,
-    track: None,
-    run: None,
-    label: None,
+    view: None,
     backdrop: None,
     state: None,
     line: { x: 0.0, y: 0.0, w: 0.0, h: 0.0, },
@@ -121,36 +294,11 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
   let content = @AppKit.NSView::with_frame(rect)
   content.set_wants_layer(true)
   win.set_view(view=content)
-  let ink = @AppKit.NSView::with_frame(rect)
-  ink.set_wants_layer(true)
-  ink.set_autoresizing_mask(
-    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-  )
-  content.add_subview(ink)
-  let track = line_layer()
-  let run = line_layer()
-  if ink.layer() is Some(host) {
-    host.add_sublayer(track.as_calayer())
-    host.add_sublayer(run.as_calayer())
-  }
-  let label = @AppKit.NSTextField::label("")
-  label
-  .as_nscontrol()
-  .set_font(
-    Some(
-      @AppKit.NSFont::monospaced_system_font_of_size(
-        underline_label_size,
-        weight=0.0,
-      ),
-    ),
-  )
-  ink.add_subview(label.as_nsview())
+  let view = UnderlineView::new()
+  view.ink.set_frame(rect)
+  content.add_subview(view.ink)
   self.win = Some(win)
-  self.ink = Some(ink)
-  self.track = Some(track)
-  self.run = Some(run)
-  self.label = Some(label)
+  self.view = Some(view)
 }
 
 ///|
@@ -251,54 +399,13 @@ pub fn PassageUnderline::set(
   reduce_motion~ : Bool,
 ) -> Unit {
   self.ensure_window()
-  guard self.track is Some(track) &&
-    self.run is Some(run) &&
-    self.label is Some(label) else {
-    return
-  }
-  let prev = self.state
-  let prev_width = @core.underline_width(self.line.w)
+  guard self.view is Some(view) else { return }
   let moved = line != self.line
   self.state = Some(state)
   self.line = line
   let width = @core.underline_width(line.w)
-  let resized = width != prev_width
-  let same_kind = match (prev, state) {
-    (Some(Wave(_, ..)), Wave(_, ..))
-    | (Some(Flat), Flat)
-    | (Some(Progress(_)), Progress(_))
-    | (Some(NothingHeard), NothingHeard) => true
-    _ => false
-  }
-  @QuartzCore.CATransaction::without_actions(fn() {
-    match state {
-      Wave(levels, ..) => set_steps(track, @core.wave_path(levels, width~))
-      _ => if !same_kind || resized { set_steps(track, flat_steps(width)) }
-    }
-    if !same_kind || resized {
-      track
-      .as_calayer()
-      .set_opacity(if state is Wave(_, ..) { 1.0 } else { underline_dim_alpha })
-      set_steps(run, flat_steps(width))
-      run.as_calayer().remove_all_animations()
-      run.set_stroke_start(0.0)
-      run.set_stroke_end(state.fill())
-      let dash = state is Flat && !reduce_motion
-      run.as_calayer().set_hidden(!(dash || state is Progress(_)))
-      if dash {
-        run_dash(run, width)
-      }
-      label.set_text_color(
-        Some(if state is Wave(_, ..) { ember_color() } else { dim_ink_color() }),
-      )
-    } else if state is Progress(_) {
-      run.set_stroke_end(state.fill())
-    }
-  })
-  let text = state.label()
-  if label.text() != text || !same_kind || moved {
-    label.set_text(text)
-    label.as_nscontrol().size_to_fit()
+  let changed = view.apply_state(state, width, reduce_motion~)
+  if changed || moved {
     self.layout()
   }
   if !self.shown {
@@ -322,17 +429,12 @@ pub fn PassageUnderline::move_to(
 ///|
 /// Put the overlay around the line and its label (and the staged backdrop).
 fn PassageUnderline::layout(self : PassageUnderline) -> Unit {
-  guard self.win is Some(win) &&
-    self.track is Some(track) &&
-    self.run is Some(run) &&
-    self.label is Some(label) else {
-    return
-  }
+  guard self.win is Some(win) && self.view is Some(view) else { return }
   let amp = @core.underline_amp
   let width = @core.underline_width(self.line.w)
   let centre = self.line.y - @core.underline_gap
-  let lsize = label.as_nsview().frame().size
-  let lw = if label.text().is_empty() { 0.0 } else { lsize.width }
+  let lsize = view.label.as_nsview().frame().size
+  let lw = if view.label.text().is_empty() { 0.0 } else { lsize.width }
   let mut x0 = self.line.x - underline_pad
   let mut y0 = centre - amp - underline_pad
   let mut x1 = self.line.x +
@@ -351,37 +453,18 @@ fn PassageUnderline::layout(self : PassageUnderline) -> Unit {
     @CoreFoundation.CGRect::new(x0, y0, x1 - x0, y1 - y0),
     display=false,
   )
-  if self.backdrop is Some((view, b)) {
-    view.set_frame(@CoreFoundation.CGRect::new(b.x - x0, b.y - y0, b.w, b.h))
+  if self.backdrop is Some((bv, b)) {
+    bv.set_frame(@CoreFoundation.CGRect::new(b.x - x0, b.y - y0, b.w, b.h))
   }
-  let band = @CoreFoundation.CGRect::new(
-    self.line.x - x0,
-    centre - amp - y0,
-    width,
-    2.0 * amp,
-  )
-  @QuartzCore.CATransaction::without_actions(fn() {
-    track.as_calayer().set_frame(band)
-    run.as_calayer().set_frame(band)
-  })
-  label
-  .as_nsview()
-  .set_frame(
-    @CoreFoundation.CGRect::new(
-      self.line.x + width + @core.underline_label_gap - x0,
-      centre - lsize.height * 0.5 - y0 + 1.0, // optical centre on the line
-      lsize.width,
-      lsize.height,
-    ),
-  )
+  view.layout_in(self.line, origin_x=x0, origin_y=y0)
 }
 
 ///|
 fn PassageUnderline::show(self : PassageUnderline) -> Unit {
-  guard self.win is Some(win) && self.ink is Some(ink) else { return }
+  guard self.win is Some(win) && self.view is Some(view) else { return }
   self.shown = true
   self.gen += 1
-  guard ink.layer() is Some(layer) else { return }
+  guard view.ink.layer() is Some(layer) else { return }
   layer.remove_all_animations()
   win.order_front_regardless()
   fade(layer, 0.0, 1.0, underline_fade_in_s)
@@ -390,14 +473,15 @@ fn PassageUnderline::show(self : PassageUnderline) -> Unit {
 ///|
 /// Fade the line out over `s` seconds, then order the overlay out.
 fn PassageUnderline::fade_out(self : PassageUnderline, s : Double) -> Unit {
-  guard self.shown && self.win is Some(win) && self.ink is Some(ink) else {
+  guard self.shown && self.win is Some(win) && self.view is Some(view) else {
     return
   }
   self.shown = false
   self.state = None
+  view.state = None
   self.gen += 1
   let gen = self.gen
-  if ink.layer() is Some(layer) {
+  if view.ink.layer() is Some(layer) {
     fade(layer, layer.opacity(), 0.0, s)
   }
   self.timers.after(s + 0.02, fn() { if self.gen == gen { win.order_out() } })
@@ -417,10 +501,10 @@ pub fn PassageUnderline::nothing_heard(
   reduce_motion~ : Bool,
   done : () -> Unit,
 ) -> Unit {
-  guard self.shown && self.track is Some(track) else { return }
+  guard self.shown && self.view is Some(view) else { return }
   self.set(NothingHeard, self.line, reduce_motion~)
   if !reduce_motion {
-    shake(track.as_calayer())
+    shake(view.track.as_calayer())
   }
   let gen = self.gen
   let fade_s = @core.nothing_heard_fade_ms / 1000.0
@@ -443,7 +527,7 @@ pub fn PassageUnderline::stage_backdrop(
 ) -> Unit {
   self.ensure_window()
   guard self.win is Some(win) &&
-    self.ink is Some(ink) &&
+    self.view is Some(uv) &&
     win.content_view() is Some(content) else {
     return
   }
@@ -453,7 +537,7 @@ pub fn PassageUnderline::stage_backdrop(
   content.add_subview_positioned(
     view,
     @AppKit.NSWindowOrderingMode::below(),
-    relative_to=ink,
+    relative_to=uv.ink,
   )
   self.backdrop = Some((view, rect))
   self.layout()
@@ -468,7 +552,7 @@ pub fn PassageUnderline::capture_png(
   guard self.win is Some(win) && win.content_view() is Some(content) else {
     return false
   }
-  if self.ink is Some(ink) && ink.layer() is Some(layer) {
+  if self.view is Some(view) && view.ink.layer() is Some(layer) {
     // Captures skip running animations: show the line at rest.
     layer.remove_all_animations()
     layer.set_opacity(1.0)
@@ -494,6 +578,9 @@ pub fn PassageUnderline::capture_png(
 pub fn PassageUnderline::close(self : PassageUnderline) -> Unit {
   self.shown = false
   self.state = None
+  if self.view is Some(view) {
+    view.state = None
+  }
   self.gen += 1
   if self.win is Some(w) {
     w.order_out()
