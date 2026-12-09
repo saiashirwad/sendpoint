@@ -8,6 +8,14 @@
 extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Unit = "mbt_sp_compose_all_screens"
 
 ///|
+#borrow(baseline_dir, current_dir, out_dir)
+extern "C" fn cc_sp_compare_shots(
+  baseline_dir : Bytes,
+  current_dir : Bytes,
+  out_dir : Bytes,
+) -> Int32 = "mbt_sp_compare_shots"
+
+///|
 struct MockHost {
   mut renders : Int32
   pasted : Array[String]
@@ -1591,6 +1599,36 @@ fn main {
       run_integration_smoke(args)
       return
     }
+    if arg == "--state-shots" {
+      let i = args.search(arg).unwrap()
+      guard i + 1 < args.length() else {
+        @sys.sp_eprintln("--state-shots needs an output directory")
+        @sys.sp_exit(2)
+        return
+      }
+      run_states_stage(@AppKit.ns_app(), Shots(args[i + 1]))
+      return
+    }
+    if arg == "--compare-shots" {
+      let i = args.search(arg).unwrap()
+      guard i + 3 < args.length() else {
+        @sys.sp_eprintln(
+          "--compare-shots needs BASELINE_DIR CURRENT_DIR OUT_DIR",
+        )
+        @sys.sp_exit(2)
+        return
+      }
+      @host.mkdir_p(args[i + 3]) catch {
+        _ => ()
+      }
+      let rc = cc_sp_compare_shots(
+        @utf8.encode("\{args[i + 1]}\u{00}"),
+        @utf8.encode("\{args[i + 2]}\u{00}"),
+        @utf8.encode("\{args[i + 3]}\u{00}"),
+      )
+      @sys.sp_exit(rc)
+      return
+    }
     if arg == "--film" || arg == "--film-states" {
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
@@ -1600,7 +1638,7 @@ fn main {
         @sys.sp_exit(2)
         return
       }
-      run_film_states(@AppKit.ns_app(), args[i + 1])
+      run_states_stage(@AppKit.ns_app(), Film(args[i + 1]))
       return
     }
     if arg == "--film-demo" {
@@ -1621,7 +1659,7 @@ fn main {
     }
   }
   @sys.sp_eprintln(
-    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --film OUT_BASE]",
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --state-shots DIR | --compare-shots BASE CURR OUT | --film OUT_BASE]",
   )
   @sys.sp_exit(2)
 }

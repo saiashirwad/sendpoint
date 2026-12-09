@@ -57,7 +57,10 @@ Applies to the typing state (`Drafting`, capture view, queue closed).
   column, so the bracket stays clear of it. Otherwise as built in slice one (`@core.pin_for_passage`,
   `@core.card_by_passage`), following the passage. With no selection it sits
   at the bottom centre; with a selection but no bounds, under the pointer,
-  where it keeps a one-line dim mono excerpt above the editor.
+  where it keeps a one-line dim mono excerpt above the editor. When an app
+  reports only rough (approximate) element bounds, the note sits beside that
+  rectangle and keeps the one-line dim mono excerpt (at `config.width`) until
+  exact bounds arrive.
 
 ### 3. Voice (recording, transcribing, preview)
 
@@ -73,14 +76,19 @@ Beside a passage, the recording capsule is gone:
   dash travels along it. No text.
 - **Preview:** the transcript appears in the note under the passage,
   read-only, for the existing preview duration, with a dim `␣ edit` at the
-  right. Space edits it, as today.
+  right. Space edits it, as today. If anchored only to rough (approximate)
+  bounds, the transcript note keeps the one-line dim mono excerpt above the
+  text until exact bounds arrive.
 - **Nothing heard:** the line shakes (the existing shake) and fades; a dim
   `nothing heard` label sits where the timer was. No pill.
 - **Voice model download:** the line is the progress bar, filling left to
   right, with `voice model · 64%` where the timer goes. The note stays
   available to type instead.
 
-With no passage bounds (no selection, or the pointer fallback) the existing
+Usable approximate bounds (`@core.approx_underline_usable`) also draw the
+underline and move it to the exact line once exact bounds arrive. With no
+usable passage bounds (no selection, pointer fallback, or unusable approximate
+bounds such as off-screen, degenerate, or page-sized frames), the existing
 capsule stays as the fallback, without the aurora glow.
 
 ### 4. The tally (kept notes)

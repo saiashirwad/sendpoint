@@ -198,7 +198,25 @@ fn states_view(m : StatesModel) -> @Ui.ViewNode[StatesMsg, @Ui.NoEnv] {
 }
 
 ///|
-fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
+#borrow(dir)
+extern "C" fn cc_sp_compose_all_states(dir : Bytes) -> Unit = "mbt_sp_compose_all_states"
+
+///|
+enum StatesStageMode {
+  Film(String)
+  Shots(String)
+}
+
+///|
+fn run_states_stage(
+  app : @AppKit.NSApplication,
+  mode : StatesStageMode,
+) -> Unit {
+  if mode is Shots(dir) {
+    @host.mkdir_p(dir) catch {
+      _ => ()
+    }
+  }
   let win = make_stage_window(app, width=states_w, height=states_h)
   let surface = @UiAppKit.AppKitSurface::new(win)
   let doc_tvs : Map[Int32, (@AppKit.NSView, @AppKit.NSTextView)] = Map([])
@@ -254,12 +272,56 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
-    let (options, cam) = open_stage_camera(
-      surface,
-      title="Sendpoint: Margin states",
-      label="states",
-    )
+    let film_ctx : (@FilmAppKit.Options, @FilmAppKit.Camera)? = match mode {
+      Film(_) =>
+        Some(
+          open_stage_camera(
+            surface,
+            title="Sendpoint: Margin states",
+            label="states",
+          ),
+        )
+      Shots(_) => None
+    }
     let fail = fn(err : Error) { film_fail("states", err) }
+
+    let shot = fn(slug : String) {
+      if mode is Shots(dir) {
+        win.display_if_needed()
+        let path = "\{dir}/\{slug}.png"
+        if !surface.capture_window_png(path) {
+          @sys.sp_eprintln("State shots failed: capture \{path}")
+          @sys.sp_exit(1)
+        }
+      }
+    }
+    let snap = fn(slug : String, label : String, hold : Double) {
+      match film_ctx {
+        Some((_, cam)) =>
+          cam.snap(label, hold~, fade=0.0) catch {
+            err => fail(err)
+          }
+        None => shot(slug)
+      }
+    }
+    let tick = fn(fps : Int32) {
+      if film_ctx is Some((_, cam)) {
+        win.display_if_needed()
+        cam.tick(fps~) catch {
+          err => fail(err)
+        }
+      }
+    }
+    let point_xy = fn(x : Double, y : Double) {
+      if film_ctx is Some((_, cam)) {
+        cam.point_xy(x, y)
+      }
+    }
+    let hide_cursor = fn() {
+      if film_ctx is Some((_, cam)) {
+        cam.hide_cursor()
+      }
+    }
 
     let apply_model = fn(m : StatesModel) {
       root.send(Set(m))
@@ -375,9 +437,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       passage_bounds,
       tail=(passage_bounds.y - f_note.y).max(0.0),
     )
-    cam.snap("Note beside passage", hold=1.5, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-01-note-beside-passage", "Note beside passage", 1.5)
 
     // 2. Recording underline (animated live waveform + ember timer)
     apply_model({
@@ -401,6 +461,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
     let rec_fps = 30.0
     let rec_secs = 1.8
     let rec_frames = (rec_secs * rec_fps + 0.5).floor().to_int()
+    let rec_shot_frame = 42
     let rec_ticks : Ref[Int32] = { val: 0, }
     for f in 0..<rec_frames {
       let el = (f + 1).to_double() * 1000.0 / rec_fps
@@ -410,12 +471,15 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
         elapsed_ms=el,
         phrases=rec_phrases,
       )
-      if @core.underline_for(w_rec.mode, w_rec.voice, w_rec.meter) is Some(u) {
-        underline_view.update(u, passage_last_line)
-      }
-      win.display_if_needed()
-      cam.tick(fps=rec_fps.to_int()) catch {
-        err => fail(err)
+      if film_ctx is Some(_) || f == rec_shot_frame {
+        if @core.underline_for(w_rec.mode, w_rec.voice, w_rec.meter) is Some(u) {
+          underline_view.update(u, passage_last_line)
+        }
+        if film_ctx is Some(_) {
+          tick(rec_fps.to_int())
+        } else {
+          shot("state-02-voice-recording")
+        }
       }
     }
 
@@ -429,12 +493,16 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
     })
     bracket_view.update(passage_bounds)
     let trans_frames = 27
+    let trans_shot_frame = 9
     for f in 0..<trans_frames {
-      let phase = f.to_double() / trans_frames.to_double()
-      underline_view.update(@core.Flat, passage_last_line, dash_phase=phase)
-      win.display_if_needed()
-      cam.tick(fps=30) catch {
-        err => fail(err)
+      if film_ctx is Some(_) || f == trans_shot_frame {
+        let phase = f.to_double() / trans_frames.to_double()
+        underline_view.update(@core.Flat, passage_last_line, dash_phase=phase)
+        if film_ctx is Some(_) {
+          tick(30)
+        } else {
+          shot("state-03-voice-transcribing")
+        }
       }
     }
 
@@ -466,9 +534,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       passage_bounds,
       tail=(passage_bounds.y - f_prev.y).max(0.0),
     )
-    cam.snap("Voice transcript", hold=1.5, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-04-voice-transcript", "Voice transcript", 1.5)
 
     // 5. Edge tally (solid ticks on the right edge, newest tick pops in)
     bracket_view.hide()
@@ -479,17 +545,16 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       step_label: step_tag(5),
     })
     let tally_solid = @core.tally_for(w_three).unwrap()
-    for f in 0..<10 {
-      let t = (f + 1).to_double() / 10.0
-      ignore(tally_view.update(tally_solid, screen=viewport, pop_t=t))
-      win.display_if_needed()
-      cam.tick(fps=30) catch {
-        err => fail(err)
+    if film_ctx is Some(_) {
+      for f in 0..<10 {
+        let t = (f + 1).to_double() / 10.0
+        ignore(tally_view.update(tally_solid, screen=viewport, pop_t=t))
+        tick(30)
       }
+    } else {
+      ignore(tally_view.update(tally_solid, screen=viewport, pop_t=1.0))
     }
-    cam.snap("Edge tally", hold=1.1, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-05-edge-tally", "Edge tally", 1.1)
 
     // 6. Edge tally · Slips unfurled (real `@ui.slips_view`, slip 0 hovered)
     let tab_frame = tally_view.update(tally_solid, screen=viewport)
@@ -501,14 +566,12 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       slips: Some((w_three, slips_lay)),
       hovered_slip: Some(0),
     })
-    cam.point_xy(
+    point_xy(
       slips_lay.frame.x + slips_lay.frame.w - 34.0,
       states_h - (slips_lay.frame.y + slips_lay.frame.h) + 22.0,
     )
-    cam.snap("Slips unfurled", hold=1.6, fade=0.0) catch {
-      err => fail(err)
-    }
-    cam.hide_cursor()
+    snap("state-06-slips", "Slips unfurled", 1.6)
+    hide_cursor()
 
     // 7. Hollow ticks with `⌘Z` undo chip after paste
     let (w_pasted, _) = @core.step(w_three, @core.Paste(target_editable=true))
@@ -521,9 +584,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       ignore(tally_view.update(t_undo, screen=viewport))
     }
     win.display_if_needed()
-    cam.snap("Hollow ticks with ⌘Z undo", hold=1.5, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-07-tally-undo", "Hollow ticks with ⌘Z undo", 1.5)
 
     // 8. Pointer-fallback note (no selection bounds: excerpt above editor)
     tally_view.hide()
@@ -549,11 +610,9 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       false,
       Some(170.0),
     )
-    cam.point_xy(f_ptr.x + 12.0, states_h - (f_ptr.y + f_ptr.h) - 10.0)
-    cam.snap("Pointer fallback note", hold=1.5, fade=0.0) catch {
-      err => fail(err)
-    }
-    cam.hide_cursor()
+    point_xy(f_ptr.x + 12.0, states_h - (f_ptr.y + f_ptr.h) - 10.0)
+    snap("state-08-pointer-note", "Pointer fallback note", 1.5)
+    hide_cursor()
 
     // 9. Fallback voice pill (no passage bounds: 232x44 capsule, no glow)
     let mut w_pill : @core.World = {
@@ -582,9 +641,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
         None,
       ),
     )
-    cam.snap("Fallback voice pill", hold=1.4, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-09-fallback-voice-pill", "Fallback voice pill", 1.4)
 
     // 10. Voice model download beside passage (progress underline + "Type instead…" note)
     let w_dl : @core.World = {
@@ -611,17 +668,16 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
       passage_bounds,
       tail=(passage_bounds.y - f_dl.y).max(0.0),
     )
-    for f in 0..<14 {
-      let pct = 36 + (f + 1) * 2
-      underline_view.update(@core.Progress(Some(pct)), passage_last_line)
-      win.display_if_needed()
-      cam.tick(fps=30) catch {
-        err => fail(err)
+    if film_ctx is Some(_) {
+      for f in 0..<14 {
+        let pct = 36 + (f + 1) * 2
+        underline_view.update(@core.Progress(Some(pct)), passage_last_line)
+        tick(30)
       }
+    } else {
+      underline_view.update(@core.Progress(Some(64)), passage_last_line)
     }
-    cam.snap("Voice model download", hold=1.1, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-10-voice-download", "Voice model download", 1.1)
 
     // 11. Microphone denied (fallback setup card with Open Mic Settings + Retry)
     bracket_view.hide()
@@ -644,9 +700,7 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
         None,
       ),
     )
-    cam.snap("Microphone denied", hold=1.5, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-11-mic-denied", "Microphone denied", 1.5)
 
     // 12. Settings
     let w_settings : @core.World = {
@@ -665,11 +719,29 @@ fn run_film_states(app : @AppKit.NSApplication, out_base : String) -> Unit {
         None,
       ),
     )
-    cam.snap("Settings", hold=1.6, fade=0.0) catch {
-      err => fail(err)
-    }
+    snap("state-12-settings", "Settings", 1.6)
 
-    finish_stage_film(cam, options~, out_base~, label="states", editors~, win~)
+    match (mode, film_ctx) {
+      (Film(out_base), Some((options, cam))) =>
+        finish_stage_film(
+          cam,
+          options~,
+          out_base~,
+          label="states",
+          editors~,
+          win~,
+        )
+      (Shots(dir), _) => {
+        cc_sp_compose_all_states(@utf8.encode("\{dir}\u{00}"))
+        for _, ed in editors {
+          ed.destroy()
+        }
+        win.close()
+        println("All states sheet: \{dir}/all-states.png")
+        @sys.sp_exit(0)
+      }
+      _ => @sys.sp_exit(1)
+    }
   })
   timers.after(180.0, fn() {
     @sys.sp_eprintln("Film states timed out")
