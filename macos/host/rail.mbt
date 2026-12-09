@@ -144,8 +144,16 @@ pub fn reset_rail_query_counts() -> Unit {
 }
 
 ///|
+fn to_appkit_frame_with_h(
+  r : @core.AxRect,
+  screen_h : Double,
+) -> @core.PanelFrame {
+  { x: r.x, y: screen_h - r.y - r.h, w: r.w, h: r.h, }
+}
+
+///|
 fn to_appkit_frame(r : @core.AxRect) -> @core.PanelFrame {
-  { x: r.x, y: primary_screen_height() - r.y - r.h, w: r.w, h: r.h, }
+  to_appkit_frame_with_h(r, primary_screen_height())
 }
 
 ///|
@@ -222,6 +230,23 @@ pub fn SelectionRail::bounds(self : SelectionRail) -> @core.PanelFrame? {
 /// The passage's last (lowest) line in AppKit screen points (y up).
 pub fn SelectionRail::last_line(self : SelectionRail) -> @core.PanelFrame? {
   self.geometry.map(fn(g) { to_appkit_frame(g.last_line) })
+}
+
+///|
+/// Snapshot `(bounds, last_line, last_line_source_h, approximate)` in AppKit
+/// screen points with a single primary-screen height lookup.
+fn SelectionRail::snapshot(
+  self : SelectionRail,
+) -> (@core.PanelFrame, @core.PanelFrame, Double, Bool)? {
+  self.geometry.map(fn(g) {
+    let h = primary_screen_height()
+    (
+      to_appkit_frame_with_h(g.bounds, h),
+      to_appkit_frame_with_h(g.last_line, h),
+      g.last_line_source_h,
+      g.approximate,
+    )
+  })
 }
 
 ///|

@@ -195,6 +195,46 @@ fn visible_frame_at(pt : @CoreFoundation.CGPoint) -> @core.PanelFrame {
 }
 
 ///|
+/// Visible frames of all connected displays in AppKit screen points (y up).
+fn visible_screen_frames() -> Array[@core.PanelFrame] {
+  let screens = @AppKit.NSScreen::screens()
+  let frames : Array[@core.PanelFrame] = []
+  for i in 0..<screens.len() {
+    let sc_opt : @AppKit.NSScreen? = screens.get_as(i)
+    if sc_opt is Some(sc) {
+      let vf = sc.visible_frame()
+      frames.push({
+        x: vf.origin.x,
+        y: vf.origin.y,
+        w: vf.size.width,
+        h: vf.size.height,
+      })
+    }
+  }
+  if frames.is_empty() {
+    frames.push({ x: 0.0, y: 0.0, w: 1440.0, h: 900.0, })
+  }
+  frames
+}
+
+///|
+/// Whether `last_line` (derived from an element `source_h` tall) is usable for
+/// drawing the voice underline: exact geometry always is; approximate geometry
+/// must pass `@core.approx_underline_usable`.
+fn underline_usable_for(
+  last_line : @core.PanelFrame,
+  source_h : Double,
+  approximate : Bool,
+) -> Bool {
+  !approximate ||
+  @core.approx_underline_usable(
+    last_line~,
+    source_h~,
+    screens=visible_screen_frames(),
+  )
+}
+
+///|
 /// Bottom centre of the screen under the pointer.
 fn bottom_centre_frame(width : Double, height : Double) -> @core.PanelFrame {
   let vf = visible_frame_at(@AppKit.NSEvent::mouse_location())
@@ -301,7 +341,8 @@ pub struct Panels {
   /// the app reports none.
   priv mut passage : @core.PanelFrame?
   /// How the note is anchored on screen; single source of truth for
-  /// `beside_passage` (exact geometry only).
+  /// `beside_passage` (exact geometry only) and `uses_underline` (exact or
+  /// usable approximate geometry).
   priv mut passage_tie : @core.PassageTie
   /// Last world rendered, reused once when a follow poll upgrades approximate
   /// or pointer geometry to exact bounds.
@@ -336,10 +377,17 @@ pub fn panel_corner_radius(height : Double) -> Double {
 }
 
 ///|
-/// Card width for `world`; `passage_w` is the width of the passage the card
-/// sits beside, if any.
-pub fn card_width_for_world(world : @core.World, passage_w : Double?) -> Double {
-  if @ui.shows_note(world, passage_w is Some(_)) {
+/// Card width for `world` given the tied passage (if any) and its `tie`.
+pub fn card_width_for_world(
+  world : @core.World,
+  passage : @core.PanelFrame?,
+  tie : @core.PassageTie,
+) -> Double {
+  if @ui.shows_note(world, tie.uses_underline()) {
+    let passage_w = match passage {
+      Some(p) if tie.beside_passage() => Some(p.w)
+      _ => None
+    }
     return @ui.note_width(world.config, passage_w)
   }
   match world.mode {
@@ -373,12 +421,14 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
 /// Card height for `world`; `note_text_h` is the note editor's text height.
 pub fn card_height_for_world(
   world : @core.World,
-  quote_hidden : Bool,
+  tie : @core.PassageTie,
   note_text_h : Double,
 ) -> Double {
-  if @ui.shows_note(world, quote_hidden) {
+  let quote_hidden = tie.beside_passage()
+  if @ui.shows_note(world, tie.uses_underline()) {
     let quote = match world.mode {
-      Drafting(d, ..) => d.quote
+      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote
+      VoicePreview(note, ..) => note.quote
       _ => ""
     }
     return @ui.note_height(
@@ -403,7 +453,14 @@ pub fn card_height_for_world(
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
     VoiceSetup(d, ..) =>
-      (if d.quote.is_empty() || quote_hidden { 0.0 } else { 24.0 + gap }, 64.0)
+      (
+        if @ui.note_shows_excerpt(d.quote, quote_hidden) {
+          24.0 + gap
+        } else {
+          0.0
+        },
+        64.0,
+      )
     _ => (0.0, (world.config.lines.to_double() * line_h).max(64.0))
   }
   pad + quote_row + body + gap + footer
@@ -1182,24 +1239,27 @@ fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
 /// Decide what the card for `mode` is tied to: the selected passage where
 /// the app reports its bounds (exact or approximate), the pointer where it
 /// reports a selection but no bounds, nothing (bottom centre) when the note
-/// has no quote. Only exact geometry sets `beside_passage`.
+/// has no quote. Only exact geometry sets `beside_passage`; exact and usable
+/// approximate geometry set `uses_underline`.
 fn Panels::tie_card(self : Panels, mode : @core.Mode) -> Unit {
   let has_quote = self.rail is Some(_) && rail_wanted(mode)
-  let bounds = match self.rail {
-    Some(rail) if has_quote => rail.bounds()
+  let snap = match self.rail {
+    Some(rail) if has_quote => rail.snapshot()
     _ => None
   }
-  let approximate = match self.rail {
-    Some(rail) => rail.is_approximate()
-    None => false
+  let (bounds, approximate, underline_usable) = match snap {
+    Some((b, line, source_h, approximate)) =>
+      (Some(b), approximate, underline_usable_for(line, source_h, approximate))
+    None => (None, false, false)
   }
   self.passage_tie = @core.PassageTie::classify(
     has_quote~,
     has_geometry=bounds is Some(_),
     approximate~,
+    underline_usable~,
   )
   self.passage = match self.passage_tie {
-    Exact | Approximate => bounds
+    Exact | Approximate(..) => bounds
     Pointer => Some(pointer_passage())
     Free => None
   }
@@ -1229,6 +1289,7 @@ pub fn Panels::stage_passage(
     has_quote=true,
     has_geometry=passage_w is Some(_),
     approximate~,
+    underline_usable=last_line is Some(_),
   )
   self.passage = passage_w.map(w => { x: 0.0, y: 0.0, w, h: 20.0, })
   self.staged_line = last_line
@@ -1363,9 +1424,10 @@ pub fn Panels::card_shown(self : Panels) -> Bool {
 
 ///|
 /// The last line of the passage the note is tied to, in AppKit screen
-/// points, when exact passage geometry is available.
+/// points, when the tie uses the voice underline (exact geometry, or usable
+/// approximate geometry).
 fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
-  guard self.passage_tie.beside_passage() else { return None }
+  guard self.passage_tie.uses_underline() else { return None }
   match self.rail {
     Some(rail) => rail.last_line()
     None => self.staged_line
@@ -1441,21 +1503,29 @@ fn Panels::follow_passage(self : Panels) -> Unit {
     self.follow_skip -= 1
     return
   }
-  let was_exact = self.passage_tie.beside_passage()
+  let prev_tie = self.passage_tie
   let t0 = @QuartzCore.ca_current_media_time()
   let moved = rail.refresh()
   let cost = @QuartzCore.ca_current_media_time() - t0
   // Slow apps are asked less often: Accessibility stays under ~5% of the
   // main thread.
   self.follow_skip = @core.follow_skip_ticks(cost, period_s=follow_period_s)
-  if moved && rail.bounds() is Some(b) {
-    let now_exact = !rail.is_approximate()
-    if !was_exact && now_exact {
-      // One-time upgrade from approximate or pointer geometry to exact bounds:
-      // re-anchor the note and bracket at the exact position and flip
-      // `beside_passage` on once.
+  if moved && rail.snapshot() is Some((b, line, source_h, approximate)) {
+    let next_tie = @core.PassageTie::classify(
+      has_quote=!(prev_tie is Free),
+      has_geometry=true,
+      approximate~,
+      underline_usable=underline_usable_for(line, source_h, approximate),
+    )
+    if next_tie != prev_tie {
+      // One-time upgrade from approximate or pointer geometry to exact bounds
+      // (or approximate usability change while scrolling): re-anchor the note
+      // and bracket, then re-render. When the underline is already showing and
+      // stays enabled (Approximate(underline=true) -> Exact), render moves the
+      // underline directly without flashing the capsule or restarting the
+      // waveform.
       let old_pin = self.pin
-      self.passage_tie = @core.Exact
+      self.passage_tie = next_tie
       self.passage = Some(b)
       self.pin = @core.pin_for_passage(
         b,
@@ -1470,12 +1540,18 @@ fn Panels::follow_passage(self : Panels) -> Unit {
       if self.last_world is Some(w) {
         self.render(w)
       }
+      if self.underline.state() is Some(NothingHeard) &&
+        self.passage_tie.uses_underline() {
+        self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
+      }
       self.sync_bracket()
     } else {
       self.passage = Some(b)
-      self.rehome(continuous=false)
+      if self.on_screen {
+        self.rehome(continuous=false)
+      }
       self.sync_bracket()
-      if self.passage_tie.beside_passage() && rail.last_line() is Some(line) {
+      if self.passage_tie.uses_underline() {
         self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
       }
     }
@@ -1633,17 +1709,13 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     self.ensure_frames()
     return
   }
-  let beside = self.passage_tie.beside_passage()
-  self.card_root.send(@ui.CardMsg::SetBesidePassage(beside))
-  let note = @ui.shows_note(world, beside)
+  let tie = self.passage_tie
+  self.card_root.send(@ui.CardMsg::SetPassageTie(tie))
+  let note = @ui.shows_note(world, tie.uses_underline())
   self.note_shape = note
-  let passage_w = match self.passage {
-    Some(p) if beside => Some(p.w)
-    _ => None
-  }
   let text_h = self.note_text_h.val
-  let target_w = card_width_for_world(world, passage_w)
-  let target_h = card_height_for_world(world, beside, text_h)
+  let target_w = card_width_for_world(world, self.passage, tie)
+  let target_h = card_height_for_world(world, tie, text_h)
   let target_opacity = world.config.opacity
   let geom_changed = target_w != self.card_w || target_h != self.card_h
   if target_opacity != self.applied_opacity {
@@ -1737,7 +1809,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   // body set from outside, such as a transcript to edit): size again to it.
   if note &&
     self.note_text_h.val != text_h &&
-    card_height_for_world(world, beside, self.note_text_h.val) != target_h {
+    card_height_for_world(world, tie, self.note_text_h.val) != target_h {
     self.render(world)
   }
 }

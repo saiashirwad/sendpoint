@@ -314,9 +314,9 @@ fn stage_card_frame(
   note_text_h~ : Double,
   fallback_y~ : (Double) -> Double,
 ) -> @core.PanelFrame {
-  let beside = passage is Some(_)
-  let w = @host.card_width_for_world(world, passage.map(fn(p) { p.w }))
-  let h = @host.card_height_for_world(world, beside, note_text_h)
+  let tie : @core.PassageTie = if passage is Some(_) { Exact } else { Free }
+  let w = @host.card_width_for_world(world, passage, tie)
+  let h = @host.card_height_for_world(world, tie, note_text_h)
   match passage {
     Some(p) => {
       let pin = @core.pin_for_passage(
@@ -758,13 +758,14 @@ fn[M] stage_card_layer(
   alpha~ : Double,
   map_msg : (@ui.CardMsg) -> M,
 ) -> @Ui.ViewNode[M, @Ui.NoEnv] {
+  let tie : @core.PassageTie = if beside_passage { Exact } else { Free }
   let card_m : @ui.CardModel = {
     ..@ui.CardModel::new(world),
     hints: @UiNative.AnimValue::new(1.0),
-    beside_passage,
+    passage_tie: tie,
   }
   let card_node = @ui.card_view(card_m).map(map_msg)
-  let radius = if @ui.shows_note(world, beside_passage) {
+  let radius = if @ui.shows_note(world, tie.uses_underline()) {
     @ui.note_radius
   } else {
     @host.panel_corner_radius(frame.h)

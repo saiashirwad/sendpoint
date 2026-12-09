@@ -103,6 +103,7 @@ pub(all) enum NativeEvent {
 pub(all) struct SelectionGeometry {
   bounds : @core.AxRect
   last_line : @core.AxRect
+  last_line_source_h : Double
   approximate : Bool
 }
 

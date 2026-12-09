@@ -91,11 +91,11 @@ test "card_app unified panel headless tests" {
   assert_eq(host.text_of(host.node_by_testid("note-return").unwrap()), "↩")
 
   // Beside the passage itself, the card does not repeat the quote.
-  root.send(@ui.CardMsg::SetBesidePassage(true))
+  root.send(@ui.CardMsg::SetPassageTie(@core.Exact))
   root.flush()
   assert_true(host.node_by_testid("excerpt-chip") is None)
   assert_true(host.node_by_testid("note-editor") is Some(_))
-  root.send(@ui.CardMsg::SetBesidePassage(false))
+  root.send(@ui.CardMsg::SetPassageTie(@core.Pointer))
   root.flush()
   assert_true(host.node_by_testid("excerpt-chip") is Some(_))
 
@@ -464,11 +464,25 @@ test "beside a passage, preview and voice setup are the note" {
   assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
   assert_true(host.node_by_testid("note-editor") is None)
 
-  // Beside the passage: the transcript in the read-only note, `␣ edit` at
-  // the right, no quote, no footer.
-  assert_true(@ui.shows_note(preview, true))
-  root.send(@ui.CardMsg::SetBesidePassage(true))
+  // Approximate with usable underline: preview uses the slim note while
+  // keeping the copied-quote excerpt; upgrading to Exact hides the excerpt.
+  root.send(@ui.CardMsg::SetPassageTie(@core.Approximate(underline=true)))
   root.send(@ui.CardMsg::SyncWorld(preview))
+  root.flush()
+  assert_true(host.node_by_testid("voice-preview-banner") is None)
+  assert_eq(
+    host.text_of(host.node_by_testid("excerpt-text").unwrap()),
+    "the passage",
+  )
+  assert_eq(
+    host.text_of(host.node_by_testid("voice-preview-hint").unwrap()),
+    "␣ edit",
+  )
+
+  // Beside the passage (Exact): the transcript in the read-only note,
+  // `␣ edit` at the right, no quote, no footer.
+  assert_true(@ui.shows_note(preview, true))
+  root.send(@ui.CardMsg::SetPassageTie(@core.Exact))
   root.flush()
   assert_true(host.node_by_testid("voice-preview-banner") is None)
   assert_true(host.node_by_testid("excerpt-chip") is None)
@@ -486,7 +500,9 @@ test "beside a passage, preview and voice setup are the note" {
     !@ui.shows_note({ ..base, mode: VoicePreview(shot, preview_id=1), }, true),
   )
 
-  // The voice model download: an empty note to type into instead.
+  // The voice model download: an empty note to type into instead (without
+  // excerpt for Exact, with excerpt for usable Approximate; Unavailable keeps
+  // the fallback card).
   assert_true(@ui.shows_note(setup, true))
   assert_true(
     !@ui.shows_note({ ..setup, voice: Unavailable("Microphone denied"), }, true),
@@ -496,6 +512,29 @@ test "beside a passage, preview and voice setup are the note" {
   assert_true(host.node_by_testid("voice-setup-body") is None)
   assert_eq(props.get("placeholder"), Some(Str("Type instead…")))
   assert_eq(props.get("editable"), Some(Bool(true)))
+
+  root.send(@ui.CardMsg::SetPassageTie(@core.Approximate(underline=true)))
+  root.flush()
+  assert_true(host.node_by_testid("voice-setup-body") is None)
+  assert_true(host.node_by_testid("note-editor") is Some(_))
+  assert_eq(
+    host.text_of(host.node_by_testid("excerpt-text").unwrap()),
+    "the passage",
+  )
+
+  root.send(
+    @ui.CardMsg::SyncWorld({ ..setup, voice: Unavailable("Mic denied"), }),
+  )
+  root.flush()
+  assert_true(host.node_by_testid("voice-setup-body") is Some(_))
+  assert_true(host.node_by_testid("excerpt-chip") is Some(_))
+
+  // Unusable approximate keeps fallback preview capsule.
+  root.send(@ui.CardMsg::SetPassageTie(@core.Approximate(underline=false)))
+  root.send(@ui.CardMsg::SyncWorld(preview))
+  root.flush()
+  assert_true(host.node_by_testid("voice-preview-banner") is Some(_))
+  assert_true(host.node_by_testid("note-editor") is None)
   root.dispose()
 }
 
@@ -508,7 +547,7 @@ test "typing into the voice setup note types instead" {
   }
   let m0 = {
     ..@ui.CardModel::new(@core.World::default()),
-    beside_passage: true,
+    passage_tie: @core.Exact,
   }
   let (m1, _) = @ui.update_model(m0, SyncWorld(setup))
   // Entering the setup note focuses its editor; progress updates do not.
@@ -522,10 +561,31 @@ test "typing into the voice setup note types instead" {
   assert_eq(outs, [Core(EditVoiceSetup), Core(Edit("h"))])
   // At the pointer the setup card has no editor to focus.
   let (m3, _) = @ui.update_model(
-    { ..m0, beside_passage: false, },
+    { ..m0, passage_tie: @core.Pointer, },
     SyncWorld(setup),
   )
   assert_eq(m3.focus_seq, m0.focus_seq)
+
+  // Usable approximate tie focuses the setup note editor; upgrading to Exact
+  // keeps the note mounted without re-bumping focus_seq.
+  let approx_m0 = {
+    ..@ui.CardModel::new(@core.World::default()),
+    passage_tie: @core.Approximate(underline=true),
+  }
+  let (approx_m1, _) = @ui.update_model(approx_m0, SyncWorld(setup))
+  assert_eq(approx_m1.focus_seq, approx_m0.focus_seq + 1)
+  let (approx_m2, _) = @ui.update_model(approx_m1, SetPassageTie(@core.Exact))
+  assert_eq(approx_m2.focus_seq, approx_m1.focus_seq)
+
+  // Pointer -> usable approximate -> Exact while already in VoiceSetup focuses
+  // the editor once on transition from fallback card to slim note.
+  let (up1, _) = @ui.update_model(
+    m3,
+    SetPassageTie(@core.Approximate(underline=true)),
+  )
+  assert_eq(up1.focus_seq, m3.focus_seq + 1)
+  let (up2, _) = @ui.update_model(up1, SetPassageTie(@core.Exact))
+  assert_eq(up2.focus_seq, up1.focus_seq)
 }
 
 ///|

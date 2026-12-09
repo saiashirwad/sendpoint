@@ -478,6 +478,7 @@ fn PassageUnderline::fade_out(self : PassageUnderline, s : Double) -> Unit {
   }
   self.shown = false
   self.state = None
+  view.state = None
   self.gen += 1
   let gen = self.gen
   if view.ink.layer() is Some(layer) {
@@ -577,6 +578,9 @@ pub fn PassageUnderline::capture_png(
 pub fn PassageUnderline::close(self : PassageUnderline) -> Unit {
   self.shown = false
   self.state = None
+  if self.view is Some(view) {
+    view.state = None
+  }
   self.gen += 1
   if self.win is Some(w) {
     w.order_out()

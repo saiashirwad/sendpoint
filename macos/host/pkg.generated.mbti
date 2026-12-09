@@ -11,9 +11,9 @@ import {
 }
 
 // Values
-pub fn card_height_for_world(@core.World, Bool, Double) -> Double
+pub fn card_height_for_world(@core.World, @core.PassageTie, Double) -> Double
 
-pub fn card_width_for_world(@core.World, Double?) -> Double
+pub fn card_width_for_world(@core.World, @core.PanelFrame?, @core.PassageTie) -> Double
 
 pub fn copy_selection_fallback(Double, (String) -> Unit, Timers) -> Unit
 
