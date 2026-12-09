@@ -6,13 +6,15 @@ package "texoport/sendpoint/macos/smoke"
 // Errors
 
 // Types and methods
-type CardTween
-
 type MockHost
 
 type StageModel
 
 type StageMsg
+
+type StatesModel
+
+type StatesMsg
 
 // Type aliases
 

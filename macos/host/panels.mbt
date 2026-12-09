@@ -204,17 +204,17 @@ fn bottom_centre_frame(width : Double, height : Double) -> @core.PanelFrame {
 ///|
 /// Height kept clear when choosing below or above a passage: the typing
 /// card, so a recording capsule that becomes one never runs off screen.
-let passage_reserve_h : Double = 170.0
+pub let passage_reserve_h : Double = 170.0
 
 ///|
 /// Left padding of the text in cards other than the note; the card shifts
 /// left by this much so its text starts under the passage's first column.
-let passage_inset : Double = 18.0
+pub let passage_inset : Double = 18.0
 
 ///|
 /// How far left of the passage's first column the note starts: just enough
 /// to frame the text while staying clear of the bracket 9 pt out.
-let note_inset : Double = 2.0
+pub let note_inset : Double = 2.0
 
 ///|
 /// How often a passage-tied card re-reads where its passage is.
@@ -324,7 +324,7 @@ pub struct Panels {
 let canvas_margin : Double = 72.0
 
 ///|
-fn panel_corner_radius(height : Double) -> Double {
+pub fn panel_corner_radius(height : Double) -> Double {
   if height <= 44.0 {
     height / 2.0
   } else if height <= 88.0 {
@@ -338,7 +338,7 @@ fn panel_corner_radius(height : Double) -> Double {
 ///|
 /// Card width for `world`; `passage_w` is the width of the passage the card
 /// sits beside, if any.
-fn card_width_for_world(world : @core.World, passage_w : Double?) -> Double {
+pub fn card_width_for_world(world : @core.World, passage_w : Double?) -> Double {
   if @ui.shows_note(world, passage_w is Some(_)) {
     return @ui.note_width(world.config, passage_w)
   }
@@ -371,7 +371,7 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
 
 ///|
 /// Card height for `world`; `note_text_h` is the note editor's text height.
-fn card_height_for_world(
+pub fn card_height_for_world(
   world : @core.World,
   quote_hidden : Bool,
   note_text_h : Double,
@@ -1511,7 +1511,7 @@ fn Panels::sync_follow(self : Panels) -> Unit {
 
 ///|
 /// Modes whose card is about the captured selection (the rail stays).
-fn rail_wanted(mode : @core.Mode) -> Bool {
+pub fn rail_wanted(mode : @core.Mode) -> Bool {
   match mode {
     Recording(d, ..)
     | Transcribing(d, ..)

@@ -11,6 +11,10 @@ import {
 }
 
 // Values
+pub fn card_height_for_world(@core.World, Bool, Double) -> Double
+
+pub fn card_width_for_world(@core.World, Double?) -> Double
+
 pub fn copy_selection_fallback(Double, (String) -> Unit, Timers) -> Unit
 
 pub fn copy_text_to_clipboard(String) -> Unit
@@ -25,6 +29,8 @@ pub fn mkdir_p(String) -> Unit raise IoError
 
 pub fn mkdtemp(String) -> String raise IoError
 
+pub let note_inset : Double
+
 pub fn now_ms() -> Int64
 
 pub fn open_accessibility_settings() -> Unit
@@ -33,9 +39,21 @@ pub fn open_in_editor(String) -> Unit
 
 pub fn open_microphone_settings() -> Unit
 
+pub fn panel_corner_radius(Double) -> Double
+
+pub let passage_inset : Double
+
+pub let passage_reserve_h : Double
+
 pub fn paste_text_with_restore(String, Timers) -> Unit
 
+pub let rail_fade_in_s : Double
+
+pub let rail_fade_out_s : Double
+
 pub fn rail_query_counts() -> (Int32, Int32)
+
+pub fn rail_wanted(@core.Mode) -> Bool
 
 pub fn read_text_file(String) -> String?
 
@@ -46,6 +64,8 @@ pub fn rm_rf(String) -> Unit
 pub fn setup_edit_menu(@AppKit.NSApplication) -> Unit
 
 pub fn stack_path(String, @core.StackId) -> String
+
+pub fn unbezel_slip_fields(@UiAppKit.AppKitSurface) -> Unit
 
 pub fn write_text_atomic(String, String) -> Unit raise IoError
 
@@ -76,6 +96,14 @@ pub fn[H] AppController::save_config(Self[H]) -> Unit
 pub fn[H] AppController::save_stacks(Self[H]) -> Unit
 pub fn[H : Host] AppController::send(Self[H], @core.Event) -> Unit
 pub fn[H] AppController::stack_path_in(Self[H], @core.StackId) -> String
+
+pub struct BracketView {
+  // private fields
+}
+pub fn BracketView::hide(Self) -> Unit
+pub fn BracketView::new() -> Self
+pub fn BracketView::update(Self, @core.PanelFrame, tail? : Double, alpha? : Double) -> Unit
+pub fn BracketView::view(Self) -> @AppKit.NSView
 
 pub struct EdgeTally {
   // private fields
@@ -182,6 +210,14 @@ pub struct StatusMenu {
 pub fn StatusMenu::new(on_event~ : (@core.Event) -> Unit, on_quit~ : () -> Unit) -> Self
 pub fn StatusMenu::render(Self, @core.World) -> Unit
 
+pub struct TallyView {
+  // private fields
+}
+pub fn TallyView::hide(Self) -> Unit
+pub fn TallyView::new(on_undo? : () -> Unit) -> Self
+pub fn TallyView::update(Self, @core.Tally, screen~ : @core.PanelFrame, pop_t? : Double, alpha? : Double) -> @core.PanelFrame
+pub fn TallyView::view(Self) -> @AppKit.NSView
+
 pub struct Timers {
   // private fields
 }
@@ -189,6 +225,14 @@ pub fn Timers::after(Self, Double, () -> Unit) -> Unit
 pub fn Timers::every(Self, Double, (@Foundation.NSTimer) -> Unit) -> @Foundation.NSTimer
 pub fn Timers::invalidate_all(Self) -> Unit
 pub fn Timers::new() -> Self
+
+pub struct UnderlineView {
+  // private fields
+}
+pub fn UnderlineView::hide(Self) -> Unit
+pub fn UnderlineView::new() -> Self
+pub fn UnderlineView::update(Self, @core.Underline, @core.PanelFrame, dash_phase? : Double, alpha? : Double) -> Unit
+pub fn UnderlineView::view(Self) -> @AppKit.NSView
 
 // Type aliases
 

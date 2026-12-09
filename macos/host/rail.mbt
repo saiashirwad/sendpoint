@@ -17,10 +17,69 @@ let rail_width : Double = 2.5
 let rail_pad : Double = 14.0
 
 ///|
-let rail_fade_in_s : Double = 0.2
+pub let rail_fade_in_s : Double = 0.2
 
 ///|
-let rail_fade_out_s : Double = 0.16
+pub let rail_fade_out_s : Double = 0.16
+
+///|
+/// Embeddable ember bracket view (2.5 pt rounded bar, 9 pt left of the
+/// passage's first column) shared with offscreen film stages.
+pub struct BracketView {
+  priv root : @AppKit.NSView
+  priv bar : @QuartzCore.CALayer
+}
+
+///|
+pub fn BracketView::new() -> BracketView {
+  let root = make_passthrough_view(
+    @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0),
+  )
+  root.set_autoresizing_mask(
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
+  )
+  let bar = @QuartzCore.CALayer::new()
+  bar.set_background_color(Some(ember_color().cg_color()))
+  bar.set_corner_radius(rail_width * 0.5)
+  bar.set_contents_scale(2.0)
+  bar.set_opacity(0.0)
+  if root.layer() is Some(host) {
+    host.add_sublayer(bar)
+  }
+  { root, bar, }
+}
+
+///|
+pub fn BracketView::view(self : BracketView) -> @AppKit.NSView {
+  self.root
+}
+
+///|
+/// Place the ember bracket beside `passage` (AppKit bottom-left coordinates
+/// inside the parent view), running `tail` points on below `passage` at
+/// `alpha`.
+pub fn BracketView::update(
+  self : BracketView,
+  passage : @core.PanelFrame,
+  tail~ : Double = 0.0,
+  alpha~ : Double = 1.0,
+) -> Unit {
+  let span = (passage.h + tail).max(4.0)
+  let x = passage.x - rail_gap - rail_width * 0.5
+  let y = passage.y - tail
+  @QuartzCore.CATransaction::without_actions(fn() {
+    self.bar.set_frame(@CoreFoundation.CGRect::new(x, y, rail_width, span))
+    self.bar.set_opacity(alpha)
+  })
+  self.root.set_hidden(alpha <= 0.001)
+}
+
+///|
+pub fn BracketView::hide(self : BracketView) -> Unit {
+  @QuartzCore.CATransaction::without_actions(fn() { self.bar.set_opacity(0.0) })
+  self.root.set_hidden(true)
+}
 
 ///|
 pub struct SelectionRail {

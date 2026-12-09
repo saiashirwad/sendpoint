@@ -255,6 +255,17 @@ fn text_height(text_view : @AppKit.NSTextView) -> Double {
 }
 
 ///|
+fn NoteEditor::sync_height(self : NoteEditor, max_h : Double) -> Unit {
+  let th = text_height(self.text_view)
+  if th <= max_h + 1.0 {
+    self.text_view
+    .as_nsview()
+    .scroll_point(@CoreFoundation.CGPoint::new(0.0, 0.0))
+  }
+  (self.on_height)(th)
+}
+
+///|
 pub fn NoteEditor::layout_fill(self : NoteEditor) -> Unit {
   let b = self.container.bounds()
   let w = b.size.width
@@ -274,7 +285,7 @@ pub fn NoteEditor::layout_fill(self : NoteEditor) -> Unit {
       ph_h,
     ),
   )
-  (self.on_height)(text_height(self.text_view))
+  self.sync_height(h)
 }
 
 ///|
@@ -295,7 +306,7 @@ pub fn NoteEditor::set_value(self : NoteEditor, value : String) -> Unit {
   }
   self.text_view.set_typing_attributes(self.typing_attrs)
   self.suppress_change.val = false
-  (self.on_height)(text_height(self.text_view))
+  self.sync_height(self.container.bounds().size.height)
 }
 
 ///|
