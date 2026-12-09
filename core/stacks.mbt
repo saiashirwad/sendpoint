@@ -42,38 +42,14 @@ pub fn StackId::all() -> ReadOnlyArray[StackId] {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct Frame {
-  path : String
-  elapsed : String
-  label : String
-}
-
-///|
-pub fn Frame::new(
-  path~ : String,
-  elapsed~ : String = "",
-  label~ : String = "",
-) -> Frame {
-  { path, elapsed, label, }
-}
-
-///|
-#derive(Eq, Debug)
 pub(all) struct Note {
   quote : String
   body : String
-  frames : Array[Frame]
-  contact_sheet : String
 }
 
 ///|
-pub fn Note::new(
-  quote~ : String = "",
-  body~ : String = "",
-  frames~ : Array[Frame] = [],
-  contact_sheet~ : String = "",
-) -> Note {
-  { quote, body, frames, contact_sheet, }
+pub fn Note::new(quote~ : String = "", body~ : String = "") -> Note {
+  { quote, body, }
 }
 
 ///|

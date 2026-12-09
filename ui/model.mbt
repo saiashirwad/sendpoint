@@ -52,9 +52,7 @@ pub(all) enum CardMsg {
   ToggleSettings
   RequestClear
   EditNote(Int32, String)
-  DeleteNoteFrame(Int32, Int32)
   DeleteNote(Int32)
-  OpenAttachment(String)
   EditVoicePreview
   RetryVoice
   EditVoiceSetup
@@ -82,6 +80,5 @@ pub(all) enum CardMsg {
 pub(all) enum Out {
   Core(@core.Event)
   OpenMicSettings
-  OpenFile(String)
   RecordingShortcut(@core.Action?)
 }

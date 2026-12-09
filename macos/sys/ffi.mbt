@@ -7,9 +7,6 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
-  AnnotateDone(String)
-  AnnotateCancel
-  AnnotateError(String)
 }
 
 ///|
@@ -103,9 +100,6 @@ fn decode_native_event(
     2 => Some(KeyProblem(text))
     3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
     4 => Some(SpeechFinal(take=arg1, text~))
-    5 => Some(AnnotateDone(text))
-    6 => Some(AnnotateCancel)
-    7 => Some(AnnotateError(text))
     _ => None
   }
 }
@@ -268,21 +262,6 @@ pub fn sp_speech_cancel() -> Unit {
 ///|
 pub fn sp_speech_level() -> Double {
   cc_sp_speech_level()
-}
-
-///|
-pub fn sp_annotate_begin() -> Unit {
-  annotate_begin_impl()
-}
-
-///|
-pub fn sp_annotate_key(down : Bool) -> Unit {
-  annotate_key_impl(down)
-}
-
-///|
-pub fn sp_annotate_end() -> Unit {
-  annotate_end_impl()
 }
 
 ///|

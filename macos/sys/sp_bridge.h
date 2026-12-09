@@ -9,9 +9,6 @@ enum {
   SP_EVT_KEY_PROBLEM = 2,
   SP_EVT_VOICE_STATE = 3,
   SP_EVT_SPEECH_FINAL = 4,
-  SP_EVT_ANNOTATE_DONE = 5,
-  SP_EVT_ANNOTATE_CANCEL = 6,
-  SP_EVT_ANNOTATE_ERROR = 7,
 };
 
 void sp_evt_push(int32_t kind, int32_t arg1, int32_t arg2, const char *text);

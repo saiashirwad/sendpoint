@@ -45,7 +45,6 @@ test "format_config and parse_config round-trip" {
       #|note = "ctrl+cmd+n"
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
-      #|annotate = "shift+cmd+s"
       #|clear = ""
       #|
       #|[voice]
@@ -122,14 +121,7 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
     (cfg.keys, cfg.voice_model, warnings),
     content=(
       #|(
-      #|  <FixedArray:
-      #|    [
-      #|      Some({ code: 40, mods: Mods(256) }),
-      #|      None,
-      #|      None,
-      #|      Some({ code: 1, mods: Mods(768) }),
-      #|      None,
-      #|    ]>,
+      #|  <FixedArray: [Some({ code: 40, mods: Mods(256) }), None, None, None]>,
       #|  "parakeet-unified-en-0.6b-int8",
       #|  [
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
@@ -142,20 +134,13 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
 }
 
 ///|
-test "stack_document and parse_stack_document round-trip with typed frames" {
+test "stack_document and parse_stack_document round-trip" {
   let notes : Array[@core.Note] = [
     @core.Note::new(
       quote="line one\n\n  indented",
       body="thought\n\nsecond paragraph",
     ),
-    @core.Note::new(
-      body="Check alignment",
-      frames=[
-        @core.Frame::new(path="/tmp/f1.png", elapsed="0:00", label="start"),
-        @core.Frame::new(path="/tmp/f2.png", elapsed="0:02", label="marked"),
-      ],
-      contact_sheet="/tmp/sheet.png",
-    ),
+    @core.Note::new(body="Check alignment"),
     @core.Note::new(quote="just a quote"),
   ]
   let doc = @core.stack_document(name="Queue", notes~)
@@ -175,10 +160,6 @@ test "stack_document and parse_stack_document round-trip with typed frames" {
       #|---
       #|
       #|Check alignment
-      #|
-      #|Contact sheet: /tmp/sheet.png
-      #|- #1 (0:00) [start] — /tmp/f1.png
-      #|- #2 (0:02) [marked] — /tmp/f2.png
       #|
       #|---
       #|
@@ -204,7 +185,7 @@ test "stack_document lossless round-trip for --- placeholder and leading >" {
 }
 
 ///|
-test "parse_stack_document migrates legacy prompt comments and image markers" {
+test "parse_stack_document migrates legacy prompt comments" {
   let legacy =
     #|# Reading notes
     #|<!-- sendpoint-prompt: Keep it short -->
@@ -217,14 +198,10 @@ test "parse_stack_document migrates legacy prompt comments and image markers" {
     #|
     #|Fix padding
     #|
-    #|![Annotation](/tmp/shot.png)
-    #|
   let parsed = @core.parse_stack_document(legacy)
   assert_eq(parsed, [
     @core.Note::new(quote="quoted line", body="body text"),
-    @core.Note::new(body="Fix padding", frames=[
-      @core.Frame::new(path="/tmp/shot.png"),
-    ]),
+    @core.Note::new(body="Fix padding"),
   ])
 }
 

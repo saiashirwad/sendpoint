@@ -393,8 +393,7 @@ pub fn card_width_for_world(
   match world.mode {
     Notice(text, ..) =>
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
-    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      @ui.capsule_width
+    Recording(_, ..) | Transcribing(_, ..) => @ui.capsule_width
     VoicePreview(note, ..) => @ui.preview_capsule_size(note).0
     _ => world.config.width
   }
@@ -409,8 +408,6 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
     Idle
     | Recording(_, ..)
     | Transcribing(_, ..)
-    | Annotating(..)
-    | AnnotateTranscribing(..)
     | VoicePreview(_, ..)
     | PasteToast(_, ..)
     | Notice(_, ..) => false
@@ -439,8 +436,7 @@ pub fn card_height_for_world(
   }
   match world.mode {
     Notice(_, ..) => return 36.0
-    Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..) =>
-      return @ui.capsule_height
+    Recording(_, ..) | Transcribing(_, ..) => return @ui.capsule_height
     VoicePreview(note, ..) => return @ui.preview_capsule_size(note).1
     _ => ()
   }
@@ -448,7 +444,7 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 6.0 * 52.0 + 5.0 + gap + footer
+    return pad + 5.0 * 52.0 + 5.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
@@ -1002,7 +998,7 @@ fn Panels::finish_tweens(self : Panels) -> Unit {
 
 ///|
 fn is_live_voice(mode : @core.Mode) -> Bool {
-  mode is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..))
+  mode is (Recording(_, ..) | Transcribing(_, ..))
 }
 
 ///|

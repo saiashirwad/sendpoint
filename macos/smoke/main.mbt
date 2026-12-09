@@ -21,13 +21,10 @@ struct MockHost {
   pasted : Array[String]
   copied : Array[String]
   mut editable_focused : Bool
-  opened : Array[String]
   mut bound : Bool
   started : Array[Int32]
   stopped_quotes : Array[(Int32, String)]
   mut cancelled : Bool
-  mut annotate_started : Int32
-  mut annotate_ended : Int32
   reloaded_models : Array[String]
 }
 
@@ -38,13 +35,10 @@ fn MockHost::new() -> MockHost {
     pasted: [],
     copied: [],
     editable_focused: true,
-    opened: [],
     bound: false,
     started: [],
     stopped_quotes: [],
     cancelled: false,
-    annotate_started: 0,
-    annotate_ended: 0,
     reloaded_models: [],
   }
 }
@@ -70,21 +64,6 @@ impl @host.Host for MockHost with fn mic_cancel(self) {
 }
 
 ///|
-impl @host.Host for MockHost with fn annotate_begin(self) {
-  self.annotate_started += 1
-}
-
-///|
-impl @host.Host for MockHost with fn annotate_key(_self, _down) {
-  ()
-}
-
-///|
-impl @host.Host for MockHost with fn annotate_end(self) {
-  self.annotate_ended += 1
-}
-
-///|
 impl @host.Host for MockHost with fn reload_voice_model(self, model) {
   self.reloaded_models.push(model)
 }
@@ -102,11 +81,6 @@ impl @host.Host for MockHost with fn copy_text(self, text) {
 ///|
 impl @host.Host for MockHost with fn is_editable_focused(self) -> Bool {
   self.editable_focused
-}
-
-///|
-impl @host.Host for MockHost with fn open_file(self, path) {
-  self.opened.push(path)
 }
 
 ///|
@@ -199,7 +173,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
 
   // 3. Typing note persists to disk
   ctrl.on_key(0, true, fn() { selection_val.val }, fn() { () })
-  ctrl.send(@core.Edit("Typed annotation"))
+  ctrl.send(@core.Edit("Typed note"))
   ctrl.send(@core.Commit)
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
@@ -271,24 +245,19 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "mic stop receives late quote context",
   )
-  ctrl.send(@core.Final(take=take1, "Spoken annotation"))
+  ctrl.send(@core.Final(take=take1, "Spoken note"))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
-    [@core.Note::new(quote="Fallback speech quote", body="Spoken annotation")],
+    [@core.Note::new(quote="Fallback speech quote", body="Spoken note")],
     root,
     "final speech persisted with quote",
   )
   ctrl.send(@core.EditVoicePreview)
-  ctrl.send(@core.Edit("Spoken annotation fixed"))
+  ctrl.send(@core.Edit("Spoken note fixed"))
   ctrl.send(@core.Commit)
   smoke_require(
     ctrl.world.stack(sid(0)).notes ==
-    [
-      @core.Note::new(
-        quote="Fallback speech quote",
-        body="Spoken annotation fixed",
-      ),
-    ],
+    [@core.Note::new(quote="Fallback speech quote", body="Spoken note fixed")],
     root,
     "EditVoicePreview updates saved note without duplicating",
   )
@@ -319,38 +288,6 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "cancelled speech ignored",
   )
-
-  // 7b. Screen annotation: hotkey starts overlay + mic, cancel cleans up,
-  // finish transcribes and persists markdown image note.
-  ctrl.on_key(3, true, fn() { selection_val.val }, fn() { () }, ts_ms=3000L)
-  smoke_require(
-    mock.annotate_started == 1 &&
-    ctrl.world.mode == @core.Annotating(recording=true),
-    root,
-    "annotate hotkey starts overlay and mic",
-  )
-  ctrl.send(@core.Cancel)
-  smoke_require(
-    mock.annotate_ended == 1 && ctrl.world.mode == @core.Idle,
-    root,
-    "annotate cancel closes overlay",
-  )
-  ctrl.send(@core.AnnotateStart)
-  let take3 = ctrl.world.take
-  ctrl.send(@core.AnnotateFinish(image_path="/tmp/smoke-shot.png"))
-  ctrl.send(@core.Final(take=take3, "Check alignment"))
-  smoke_require(
-    ctrl.world.stack(sid(0)).notes.length() == 2 &&
-    ctrl.world.stack(sid(0)).notes[1] ==
-    @core.Note::new(body="Check alignment", frames=[
-      @core.Frame::new(path="/tmp/smoke-shot.png"),
-    ]) &&
-    ctrl.world.mode is @core.VoicePreview(_, ..),
-    root,
-    "annotate finish + speech persists typed frame and shows VoicePreview",
-  )
-  ctrl.send(@core.DeleteNote(index=1))
-  ctrl.send(@core.Cancel)
 
   // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
   let expected_note_opt : @core.Shortcut? = Some(
@@ -634,27 +571,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         body="Don't put tokens in localStorage. Use an HttpOnly cookie.",
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
-      @core.Note::new(
-        body="Check spacing under the footer.",
-        frames=[
-          @core.Frame::new(
-            path="\{shot_dir}/card-drafting.png",
-            elapsed="0:00",
-            label="start",
-          ),
-          @core.Frame::new(
-            path="\{shot_dir}/card-drafting.png",
-            elapsed="0:02",
-            label="marked",
-          ),
-          @core.Frame::new(
-            path="\{shot_dir}/card-drafting.png",
-            elapsed="0:04",
-            label="marked",
-          ),
-        ],
-        contact_sheet="\{shot_dir}/card-drafting.png",
-      ),
+      @core.Note::new(body="Check spacing under the footer."),
     ]
     let (slips_page, slips_rect, slips_screen) = tally_slips_backdrop()
     panels.stage_tally_backdrop(slips_page, slips_rect, screen=slips_screen)
@@ -705,8 +622,6 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ss.node_by_testid("slip-body-0") is None ||
       ss.node_by_testid("slip-body-1") is None ||
       ss.node_by_testid("slip-body-2") is None ||
-      ss.node_by_testid("slip-thumb-2-0") is None ||
-      ss.node_by_testid("slip-thumb-2-2") is None ||
       ss.node_by_testid("slips-clear-btn") is None ||
       ss.node_by_testid("slip-delete-0") is Some(_) {
       @sys.sp_eprintln("UI smoke failed: slips list does not match notes")

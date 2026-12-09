@@ -14,26 +14,6 @@ let agent_proposal_text : String =
   #|3. Move rate limiting into an in-memory map per worker process to avoid a Redis round-trip.
 
 ///|
-extern "C" fn cc_sp_demo_ink_attach() -> Unit = "mbt_sp_demo_ink_attach"
-
-///|
-extern "C" fn cc_sp_demo_ink_update(
-  active : Int32,
-  ripple_x : Double,
-  ripple_y : Double,
-  ripple_t : Double,
-  circle_prog : Double,
-  circle_alpha : Double,
-  underline_prog : Double,
-  underline_alpha : Double,
-  arrow_prog : Double,
-  arrow_alpha : Double,
-) -> Unit = "mbt_sp_demo_ink_update"
-
-///|
-extern "C" fn cc_sp_demo_ink_detach() -> Unit = "mbt_sp_demo_ink_detach"
-
-///|
 #borrow(out)
 extern "C" fn cc_sp_demo_selection_rects(
   start : Int32,
@@ -275,10 +255,6 @@ struct StageModel {
   sel_len : Int32
   pasted_reply : String
   key_hud : String
-  ann_status : String
-  /// ⌥ held: the annotate overlay is in draw mode.
-  ann_draw : Bool
-  ann_strokes : Bool
 }
 
 ///|
@@ -296,13 +272,6 @@ let stage_h : Double = 520.0
 ///|
 /// Gap between a bottom-centre fallback card/HUD and the stage's bottom edge.
 let card_bottom : Double = 24.0
-
-///|
-/// Annotate HUD pill (matches SPAnnotateHudView: 436x40, fully rounded).
-let hud_w : Double = 436.0
-
-///|
-let hud_h : Double = 40.0
 
 ///|
 /// Compute the resting card frame for `world` inside `screen`, beside
@@ -662,91 +631,6 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// One quiet annotate-HUD text button (SPAnnotateHudView::drawPillButton):
-/// no chrome, a soft white fill only while active.
-fn stage_hud_button(
-  label : String,
-  width : Double,
-  active : Bool,
-) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
-  @UiNative.hstack(
-    width~,
-    height=22.0,
-    align=Center,
-    justify=Center,
-    class=if active { "bg-[#FFFFFF1A] rounded-[11px]" } else { "" },
-    [
-      stage_text(
-        label,
-        12.0,
-        if active {
-          "text-[#F2F2F0]"
-        } else {
-          "text-[#BEBEBA]"
-        },
-        weight=Medium,
-      ),
-    ],
-  )
-}
-
-///|
-/// The live-annotate overlay: coral frame border plus the plain graphite HUD
-/// capsule.
-fn stage_annotate_overlay(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
-  let border_cls = if m.ann_draw {
-    "border-2 border-[#FF453AC7]"
-  } else {
-    "border-2 border-[#FF453A6B]"
-  }
-  let buttons : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = [
-    stage_text(m.ann_status, 12.0, "text-[#F2F2F0F2]", weight=Medium),
-    @UiNative.spacer(grow=true),
-  ]
-  if m.ann_strokes {
-    buttons.push(stage_hud_button("Clear", 50.0, false))
-    buttons.push(@UiNative.vstack(width=2.0, []))
-  }
-  buttons.push(stage_hud_button("⌥ Draw", 64.0, m.ann_draw))
-  buttons.push(@UiNative.vstack(width=2.0, []))
-  buttons.push(stage_hud_button("Freeze", 60.0, false))
-  buttons.push(@UiNative.vstack(width=14.0, []))
-  buttons.push(
-    @UiNative.hstack(width=74.0, height=22.0, spacing=6.0, align=Center, [
-      @UiNative.hstack(width=36.0, align=Center, justify=Center, [
-        stage_text("⇧⌘S", 11.0, "text-[#8E8E8A]", weight=Medium),
-      ]),
-      stage_text("Done", 12.0, "text-[#F2F2F0F2]", weight=Medium),
-    ]),
-  )
-  buttons.push(@UiNative.vstack(width=8.0, []))
-  buttons.push(
-    @UiNative.hstack(width=18.0, height=22.0, align=Center, justify=Center, [
-      stage_text("×", 14.0, "text-[#8E8E93]"),
-    ]),
-  )
-  @UiNative.zstack(align=Stretch, grow=true, class=border_cls, [
-    @UiNative.vstack(
-      grow=true,
-      align=Center,
-      justify=End,
-      padding=@UiNative.Insets::make(bottom=card_bottom),
-      [
-        @UiNative.hstack(
-          width=hud_w,
-          height=hud_h,
-          align=Center,
-          padding=@UiNative.Insets::make(left=20.0, right=14.0),
-          class="bg-[#1C1C1EF5] rounded-[20px] border border-[#FFFFFF1A]",
-          testid="annotate-hud",
-          buttons,
-        ),
-      ],
-    ),
-  ])
-}
-
-///|
 /// Host the real `@ui.card_view` inside a `#1C1C1E` surface with exact Margin
 /// corner radius and 1 pt 10% white hairline, positioned at `frame` (AppKit
 /// bottom-left coordinates inside a canvas `canvas_h` tall).
@@ -794,9 +678,6 @@ fn stage_view(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
   let layers : Array[@Ui.ViewNode[StageMsg, @Ui.NoEnv]] = [
     stage_chat_backdrop(m),
   ]
-  if m.world.mode is @core.Annotating(..) {
-    layers.push(stage_annotate_overlay(m))
-  }
   if m.card is Some(card_world) && m.card_alpha > 0.01 {
     layers.push(
       stage_card_layer(
@@ -1020,9 +901,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     sel_len: 0,
     pasted_reply: "",
     key_hud: "",
-    ann_status: "",
-    ann_draw: false,
-    ann_strokes: false,
   }
   let comp : @Ui.UiComp[Unit, StageModel, StageMsg, @Ui.NoEnv] = @UiNative.component(
     "DemoStage",
@@ -1040,7 +918,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
   root.relayout()
 
   let (bracket_view, underline_view, tally_view) = attach_stage_overlays(win)
-  cc_sp_demo_ink_attach()
 
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
@@ -1497,94 +1374,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     set_sel(0, 0)
     hold("Second tick kept", 0.3)
 
-    // 7. Live screen annotation (⇧⌘S) while talking: click ripple, hold ⌥
-    //    to draw a circle, an underline and an arrow, then ⇧⌘S to finish.
-    set_world(@core.step(st.val.world, @core.AnnotateStart).0)
-    cam.point_xy(200.0, 162.0)
-    set_hud("⇧⌘S")
-    st.val = { ..st.val, ann_status: "0:00 · 1 frame", }
-    play_at(0.35, 24.0, _ => ())
-
-    // 7a. Click on item #2: expanding click ripple (frame #2)
-    set_hud("")
-    st.val = { ..st.val, ann_status: "0:01 · 2 frames", }
-    play_at(0.4, 24.0, t => {
-      cc_sp_demo_ink_update(1, 200.0, 162.0, t, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    })
-
-    // 7b. Hold ⌥ to draw: freehand circle around "up to 3 times"
-    set_hud("⌥")
-    st.val = { ..st.val, ann_status: "0:02 · 3 frames", ann_draw: true, }
-    play_at(0.85, 24.0, t => {
-      let angle = -3.14159265 * 0.85 + t * (2.0 * 3.14159265 * 1.06)
-      let rx = 58.0 + 3.0 * @math.sin(angle * 2.0)
-      let ry = 14.5 + 1.5 * @math.cos(angle * 3.0)
-      cam.point_xy(288.0 + rx * @math.cos(angle), 162.0 + ry * @math.sin(angle))
-      cc_sp_demo_ink_update(1, 0.0, 0.0, 0.0, t, 1.0, 0.0, 0.0, 0.0, 0.0)
-      if t > 0.5 && !st.val.ann_strokes {
-        st.val = { ..st.val, ann_strokes: true, }
-      }
-    })
-
-    // 7c. Circle fades while the underline goes under "in-memory map"
-    set_hud("")
-    st.val = { ..st.val, ann_status: "0:03 · 3 frames", }
-    play_at(0.65, 24.0, t => {
-      cam.point_xy(216.0 + 130.0 * t, 195.0 - 2.5 * @math.sin(t * 3.14159265))
-      cc_sp_demo_ink_update(
-        1,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
-        (1.0 - t) * (1.0 - t),
-        t,
-        1.0,
-        0.0,
-        0.0,
-      )
-    })
-
-    // 7d. Arrow pointing at "in-memory map" (frame #4)
-    st.val = { ..st.val, ann_status: "0:04 · 4 frames", }
-    play_at(0.5, 24.0, t => {
-      cam.point_xy(418.0 + (352.0 - 418.0) * t, 228.0 + (194.0 - 228.0) * t)
-      cc_sp_demo_ink_update(1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, t, 1.0)
-    })
-
-    // 7e. Tap ⇧⌘S to finish: fallback transcribing + preview capsules (no glow),
-    //     tick #3 pops into the right-edge tally.
-    cam.hide_cursor()
-    set_hud("⇧⌘S")
-    st.val = { ..st.val, ann_draw: false, }
-    play_at(0.3, 24.0, _ => ())
-    cc_sp_demo_ink_update(0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    set_hud("")
-    st.val = { ..st.val, ann_status: "", ann_strokes: false, }
-    set_world(
-      @core.step(
-        st.val.world,
-        @core.AnnotateFinish(
-          image_path="Contact sheet: ~/Library/Caches/Sendpoint/attachments/contact-sheet.png\n- #1 (0:00) [start] — .../frame-01.png\n- #2 (0:01) [clicked] — .../frame-02.png\n- #3 (0:02) [marked] — .../frame-03.png\n- #4 (0:04) [marked] — .../frame-04.png",
-        ),
-      ).0,
-    )
-    play_at(0.5, 15.0, _ => ())
-    set_world(
-      @core.step(
-        st.val.world,
-        @core.Final(
-          take=st.val.world.take,
-          "Cap retries at 2 and keep Redis for rate limiting.",
-        ),
-      ).0,
-    )
-    play(0.32, _ => ())
-    hold("Annotated voice transcript", 0.9)
-    set_world(@core.step(st.val.world, @core.Cancel).0)
-    play(0.22, _ => ())
-
-    // 8. Click the reply box and paste all 3 stacked notes at once (⌃⌘V):
+    // 8. Click the reply box and paste all stacked notes at once (⌃⌘V):
     //    Markdown fills the composer; right-edge ticks turn hollow with `⌘Z`.
     draw(frame_ms)
     cam.point_at("chat-composer", click=true) catch {
@@ -1610,7 +1400,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     set_hud("")
     hold("Undo window active", 1.3)
 
-    cc_sp_demo_ink_detach()
     finish_stage_film(cam, options~, out_base~, label="demo", editors~, win~)
   })
   timers.after(180.0, fn() {

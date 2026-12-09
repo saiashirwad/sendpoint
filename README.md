@@ -8,7 +8,6 @@ A small macOS tool for reading and responding to long text — especially AI age
 
 - `⌃⌘N` — Type a note directly under the selected passage, bracketed with it on the left (`↩` saves, `Esc` cancels)
 - `⌘E` — Speak over your current selection (tap to latch, hold to talk); your voice draws a live underline under the passage and previews the transcript in a note below it (`Space` to edit)
-- `⇧⌘S` — Live screen annotation while speaking (tap to start/stop, hold `⌥` + drag to draw over live apps; saves keyframes + contact sheet)
 - **Kept notes** appear as ticks on the right edge of the screen; hover the ticks (or press `↑` in a note) to unfurl, edit, or delete notes
 - `⌃⌘V` — Paste the stack as Markdown and clear it; ticks turn hollow with a `⌘Z` chip to undo
 - `⌘,` — Settings (shortcuts and voice model)

@@ -11,137 +11,13 @@ let legacy_prompt_prefix : String = "<!-- sendpoint-prompt: "
 let legacy_prompt_suffix : String = " -->"
 
 ///|
-/// Parse a screen-annotation payload (single path, `![Annotation](path)`, or
-/// multi-frame `Contact sheet: ...` + `- #N (elapsed) [label] — path` lines)
-/// into `(frames, contact_sheet)`.
-pub fn parse_annotation_payload(payload : String) -> (Array[Frame], String) {
-  let raw = trimmed(payload)
-  guard !raw.is_empty() else { return ([], "") }
-  let cs_marker = "Contact sheet:"
-  let img_marker = "![Annotation]("
-  let frame_marker = "![Frame]("
-  if raw[:].has_prefix(cs_marker) || raw[:].contains("\n- #") {
-    let lines : Array[StringView] = raw[:].split("\n").collect()
-    let mut cs_path = ""
-    let frames : Array[Frame] = []
-    let dash_sep = " — "
-    for ln_raw in lines {
-      let ln = ln_raw.trim()
-      if ln.has_prefix(cs_marker) {
-        cs_path = ln.clamped_view(start=cs_marker.length()).trim().to_owned()
-      } else if ln.has_prefix("- #") {
-        if ln.find(dash_sep) is Some(d_idx) {
-          let fpath = ln
-            .clamped_view(start=d_idx + dash_sep.length())
-            .trim()
-            .to_owned()
-          let meta = ln.clamped_view(start=0, end=d_idx)
-          let elapsed = match (meta.find("("), meta.find(")")) {
-            (Some(a), Some(b)) if b > a + 1 =>
-              meta.clamped_view(start=a + 1, end=b).trim().to_owned()
-            _ => ""
-          }
-          let label = match (meta.find("["), meta.find("]")) {
-            (Some(a), Some(b)) if b > a + 1 =>
-              meta.clamped_view(start=a + 1, end=b).trim().to_owned()
-            _ => ""
-          }
-          if !fpath.is_empty() {
-            frames.push({ path: fpath, elapsed, label, })
-          }
-        }
-      }
-    }
-    if frames.is_empty() && !cs_path.is_empty() {
-      frames.push(Frame::new(path=cs_path))
-    }
-    return (frames, cs_path)
-  }
-  if raw[:].has_prefix(img_marker) {
-    let after = raw[:].clamped_view(start=img_marker.length())
-    let path = match after.find(")") {
-      Some(end_idx) =>
-        after.clamped_view(start=0, end=end_idx).trim().to_owned()
-      None => ""
-    }
-    if !path.is_empty() {
-      return ([Frame::new(path~)], "")
-    }
-    return ([], "")
-  }
-  if raw[:].has_prefix(frame_marker) {
-    let after = raw[:].clamped_view(start=frame_marker.length())
-    let path = match after.find(")") {
-      Some(end_idx) =>
-        after.clamped_view(start=0, end=end_idx).trim().to_owned()
-      None => ""
-    }
-    if !path.is_empty() {
-      return ([Frame::new(path~)], "")
-    }
-    return ([], "")
-  }
-  if !raw.contains("\n") {
-    return ([Frame::new(path=raw)], "")
-  }
-  ([], "")
-}
-
-///|
-fn split_legacy_body_attachments(
-  body : String,
-) -> (String, Array[Frame], String) {
-  let markers = ["Contact sheet:", "![Annotation](", "![Frame]("]
-  for marker in markers {
-    if body[:].find(marker) is Some(idx) {
-      let prose = body[:].clamped_view(start=0, end=idx).trim().to_owned()
-      let suffix = body[:].clamped_view(start=idx).trim().to_owned()
-      let (frames, cs) = parse_annotation_payload(suffix)
-      return (prose, frames, cs)
-    }
-  }
-  (body, [], "")
-}
-
-///|
-fn format_frames_markdown(
-  frames : Array[Frame],
-  contact_sheet : String,
-) -> String {
-  guard !frames.is_empty() else { return "" }
-  if frames.length() == 1 && contact_sheet.is_empty() {
-    return "![Annotation](\{frames[0].path})"
-  }
-  let lines : Array[String] = []
-  if !contact_sheet.is_empty() {
-    lines.push("Contact sheet: \{contact_sheet}")
-  }
-  for i in 0..<frames.length() {
-    let f = frames[i]
-    let meta = if !f.elapsed.is_empty() && !f.label.is_empty() {
-      " (\{f.elapsed}) [\{f.label}]"
-    } else if !f.elapsed.is_empty() {
-      " (\{f.elapsed})"
-    } else if !f.label.is_empty() {
-      " [\{f.label}]"
-    } else {
-      ""
-    }
-    lines.push("- #\{i + 1}\{meta} — \{f.path}")
-  }
-  lines.join("\n")
-}
-
-///|
 /// Format notes for pasting/exporting as clean Markdown.
 pub fn compose(notes : Array[Note]) -> String {
   notes
   .map(fn(note) {
-    let parts = [
-      blockquote(note.quote),
-      note.body,
-      format_frames_markdown(note.frames, note.contact_sheet),
-    ].filter(fn(s) { !s.is_empty() })
+    let parts = [blockquote(note.quote), note.body].filter(fn(s) {
+      !s.is_empty()
+    })
     parts.join("\n\n")
   })
   .join("\n\n---\n\n")
@@ -220,8 +96,7 @@ fn compose_for_storage(notes : Array[Note]) -> String {
   .map(fn(note) {
     let has_quote = !note.quote.is_empty()
     let escaped_body = escape_body_for_storage(note.body, has_quote)
-    let frames_md = format_frames_markdown(note.frames, note.contact_sheet)
-    let parts = [blockquote(note.quote), escaped_body, frames_md].filter(fn(s) {
+    let parts = [blockquote(note.quote), escaped_body].filter(fn(s) {
       !s.is_empty()
     })
     parts.join("\n\n")
@@ -244,7 +119,7 @@ pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String {
 ///|
 /// Parse notes from a Markdown queue document.
 /// Compatible with legacy files (ignoring `<!-- sendpoint-prompt: ... -->`
-/// comments and extracting frame attachments into typed `Note.frames`).
+/// comments).
 pub fn parse_stack_document(text : StringView) -> Array[Note] {
   let lines : Array[StringView] = text.split("\n").collect()
   let mut idx = 0
@@ -311,10 +186,9 @@ fn parse_note(lines : Array[StringView]) -> Note? {
   } else {
     unescape_body_from_storage(raw_body, has_quote)
   }
-  let (prose, frames, contact_sheet) = split_legacy_body_attachments(unescaped)
-  if quote.is_empty() && prose.is_empty() && frames.is_empty() {
+  if quote.is_empty() && unescaped.is_empty() {
     None
   } else {
-    Some({ quote, body: prose, frames, contact_sheet, })
+    Some({ quote, body: unescaped, })
   }
 }

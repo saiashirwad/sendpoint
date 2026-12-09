@@ -8,14 +8,10 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String) -> Unit
   fn mic_cancel(Self) -> Unit
-  fn annotate_begin(Self) -> Unit
-  fn annotate_key(Self, Bool) -> Unit
-  fn annotate_end(Self) -> Unit
   fn reload_voice_model(Self, String) -> Unit
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
-  fn open_file(Self, String) -> Unit
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
@@ -82,21 +78,6 @@ pub impl Host for LiveHost with fn mic_cancel(_self) {
 }
 
 ///|
-pub impl Host for LiveHost with fn annotate_begin(_self) {
-  @sys.sp_annotate_begin()
-}
-
-///|
-pub impl Host for LiveHost with fn annotate_key(_self, down) {
-  @sys.sp_annotate_key(down)
-}
-
-///|
-pub impl Host for LiveHost with fn annotate_end(_self) {
-  @sys.sp_annotate_end()
-}
-
-///|
 pub impl Host for LiveHost with fn reload_voice_model(_self, model) {
   @sys.sp_speech_load_model(model)
 }
@@ -114,11 +95,6 @@ pub impl Host for LiveHost with fn copy_text(_self, text) {
 ///|
 pub impl Host for LiveHost with fn is_editable_focused(_self) -> Bool {
   @sys.sp_ax_is_editable_focused()
-}
-
-///|
-pub impl Host for LiveHost with fn open_file(_self, path) {
-  open_in_editor(path)
 }
 
 ///|

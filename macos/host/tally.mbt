@@ -658,10 +658,6 @@ pub struct EdgeTally {
   ]?
   priv mut slips_root_view : @AppKit.NSView?
   priv slips_layout_size : Ref[(Double, Double)]
-  priv slips_thumbs : Map[
-    Int32,
-    (@AppKit.NSView, @AppKit.NSImageView, Ref[String]),
-  ]
   priv slips_subs : Array[@Objc2Runtime.Subscription]
   priv mut slips_key_monitor : @Foundation.NSObject?
   priv mut slips_shown : Bool
@@ -705,7 +701,6 @@ pub fn EdgeTally::new(
     slips_root: None,
     slips_root_view: None,
     slips_layout_size: { val: (@core.slips_width, 64.0), },
-    slips_thumbs: Map([]),
     slips_subs: [],
     slips_key_monitor: None,
     slips_shown: false,
@@ -782,13 +777,6 @@ pub fn EdgeTally::flush_slips(self : EdgeTally) -> Unit {
   root.flush()
   unbezel_slip_fields(surface)
   root.relayout()
-  for _, pair in self.slips_thumbs {
-    let (c, iv, _) = pair
-    let b = c.bounds()
-    if b.size.width > 0.0 && b.size.height > 0.0 {
-      iv.as_nsview().set_frame(b)
-    }
-  }
 }
 
 ///|
@@ -841,77 +829,6 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
       @AppKit.NSAutoresizingMaskOptions::view_not_sizable(),
     )
   }
-  let ops = surface.host_ops()
-  let thumbs = self.slips_thumbs
-  surface.define_view(
-    "attachment-thumb",
-    @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() {
-        let id = (ops.create_node)(
-          @UiNative.NativeKind::Custom("attachment-thumb"),
-        )
-        if surface.view_of(id) is Some(container) {
-          let iv = @AppKit.NSImageView::alloc().init_with_frame(
-            @CoreFoundation.CGRect::new(0.0, 0.0, 100.0, 62.0),
-          )
-          let sizable = @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-            @AppKit.NSAutoresizingMaskOptions::view_height_sizable()
-          iv.as_nsview().set_autoresizing_mask(sizable)
-          iv.set_image_scaling(
-            @AppKit.NSImageScaling::scale_proportionally_up_or_down(),
-          )
-          iv.as_nsview().set_corner_radius(6.0)
-          iv
-          .as_nsview()
-          .set_background_rgba(20.0 / 255.0, 20.0 / 255.0, 22.0 / 255.0, 1.0)
-          if iv.as_nsview().layer() is Some(layer) {
-            layer.set_masks_to_bounds(true)
-            layer.set_border_width(1.0)
-            layer.set_border_color(
-              Some(
-                @AppKit.NSColor::color_with_srgb_red(
-                  1.0,
-                  green=1.0,
-                  blue=1.0,
-                  alpha=0.12,
-                ).cg_color(),
-              ),
-            )
-          }
-          container.add_subview(iv.as_nsview())
-          thumbs[id] = (container, iv, { val: "", })
-        }
-        id
-      },
-      set_prop=fn(id, prop) {
-        guard thumbs.get(id) is Some((container, iv, last_path)) else { return }
-        let b = container.bounds()
-        if b.size.width > 0.0 && b.size.height > 0.0 {
-          iv.as_nsview().set_frame(b)
-        }
-        match prop {
-          CustomProp("path", Str(path)) =>
-            if path != last_path.val {
-              last_path.val = path
-              let img = @AppKit.NSImage::init_with_contents_of_file(
-                @AppKit.NSImage::alloc(),
-                path,
-              )
-              iv.set_image(img)
-            }
-          _ => ()
-        }
-      },
-      measure_leaf=fn(_id, aw, ah) { (aw.unwrap_or(100.0), ah.unwrap_or(62.0)) },
-      destroy=fn(id) {
-        if thumbs.get(id) is Some((_, iv, _)) {
-          thumbs.remove(id)
-          iv.as_nsview().remove_from_superview()
-        }
-      },
-    ),
-  )
-
   let base = surface.host_ops()
   let layout_size = self.slips_layout_size
   let root_ops = @UiNativeReconciler.HostOps::make(

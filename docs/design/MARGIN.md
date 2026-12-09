@@ -103,8 +103,7 @@ no undo is pending.
 - **Reviewing:** pointer over the tab (or `↑` in the note, or the menu's
   review item) unfurls slips to the left: 262 pt wide, one per note, each
   with a one-line dim mono excerpt and the body. Click the body to edit in
-  place; `×` appears on hover to delete. Annotation frames show as the
-  thumbnail row they have today. Leaving closes the slips unless one is
+  place; `×` appears on hover to delete. Leaving closes the slips unless one is
   being edited. This replaces the queue drawer.
 - **Pasting:** ticks become hollow outlines with a `⌘Z` chip to their left
   for the existing undo window. Clicking the chip or pressing `⌘Z` undoes.
@@ -128,7 +127,6 @@ gets awkward. Do not.
 ## Out of scope for now
 
 - Settings stays the plain list it is.
-- Screen annotation and its bar are unchanged.
 - Ghostty reports a selection but not where it is, so it uses the pointer
   fallback until Ghostty exposes bounds through Accessibility.
 - No streaming transcript: the engine only emits a final result.

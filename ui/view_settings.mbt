@@ -120,13 +120,6 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ),
       hairline(),
       key_row(
-        @core.Annotate,
-        "Annotate screen",
-        "Tap to start/stop, hold ⌥ + drag to draw",
-        "shortcut-rec-annotate",
-      ),
-      hairline(),
-      key_row(
         @core.Clear,
         "Clear notes",
         "Empties the current queue",

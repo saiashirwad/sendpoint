@@ -247,13 +247,13 @@ pub(all) enum PanelTransition {
 ///|
 /// Whether the card window is hidden in `mode`.
 pub fn mode_hides_card(mode : Mode) -> Bool {
-  mode is (Idle | Annotating(..) | PasteToast(_, ..))
+  mode is (Idle | PasteToast(_, ..))
 }
 
 ///|
 /// Modes that end a note (or are not one): the selection snapshot is dropped.
 pub fn mode_ends_note(mode : Mode) -> Bool {
-  mode is (Idle | PasteToast(_, ..) | Notice(_, ..) | Annotating(..))
+  mode is (Idle | PasteToast(_, ..) | Notice(_, ..))
 }
 
 ///|
@@ -303,7 +303,7 @@ pub fn classify_transition(
       Dismiss
     }
   } else if next is Notice(_, ..) &&
-    prev is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
+    prev is (Recording(_, ..) | Transcribing(_, ..)) {
     ShakeThenMorph
   } else {
     Morph

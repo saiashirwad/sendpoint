@@ -122,26 +122,6 @@ pub fn rm_rf(path : String) -> Unit {
 }
 
 ///|
-pub fn open_in_editor(path : String) -> Unit {
-  guard !path.is_empty() else { return }
-  let ws = @AppKit.NSWorkspace::shared_workspace()
-  let file_url = @Foundation.NSURL::file_url_with_path(path)
-  let app_url = ws
-    .url_for_application_to_open_url(file_url)
-    .unwrap_or(
-      @Foundation.NSURL::file_url_with_path("/System/Applications/TextEdit.app"),
-    )
-  let urls = @Foundation.NSArrayOf::from_array([file_url])
-  let cfg = @AppKit.NSWorkspaceOpenConfiguration::configuration()
-  ws.open_urls_with_application_at_url_configuration(urls, app_url, cfg, fn(
-    _app,
-    _err,
-  ) {
-    ()
-  })
-}
-
-///|
 pub fn open_accessibility_settings() -> Unit {
   if @Foundation.NSURL::url_with_string(
       "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",

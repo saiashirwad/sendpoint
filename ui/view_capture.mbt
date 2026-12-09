@@ -109,18 +109,7 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 ///|
 /// Wrapped transcript lines shown in the saved voice preview.
 fn preview_lines(note : @core.Note) -> Array[String] {
-  let display = if !note.body.is_empty() {
-    note.body
-  } else if !note.frames.is_empty() {
-    let n = note.frames.length()
-    if n == 1 {
-      "1 frame saved"
-    } else {
-      "\{n} frames saved"
-    }
-  } else {
-    "Saved"
-  }
+  let display = if !note.body.is_empty() { note.body } else { "Saved" }
   wrap_excerpt_lines(display, preview_chars_per_line, preview_max_lines)
 }
 
@@ -269,8 +258,7 @@ fn voice_setup_card_view(
 
 ///|
 fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  if m.world.mode
-    is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
+  if m.world.mode is (Recording(_, ..) | Transcribing(_, ..)) {
     return capsule_view(m)
   }
   if shows_note(m.world, m.passage_tie.uses_underline()) {

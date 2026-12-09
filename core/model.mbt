@@ -10,8 +10,6 @@ pub(all) struct Draft {
   quote : String
   detached_quote : String
   body : String
-  frames : Array[Frame]
-  contact_sheet : String
 }
 
 ///|
@@ -19,17 +17,13 @@ pub fn Draft::new(
   quote~ : String,
   body~ : String = "",
   detached_quote~ : String = "",
-  frames~ : Array[Frame] = [],
-  contact_sheet~ : String = "",
 ) -> Draft {
-  { quote, detached_quote, body, frames, contact_sheet, }
+  { quote, detached_quote, body, }
 }
 
 ///|
 pub fn Draft::has_content(self : Draft) -> Bool {
-  !trimmed(self.quote).is_empty() ||
-  !trimmed(self.body).is_empty() ||
-  !self.frames.is_empty()
+  !trimmed(self.quote).is_empty() || !trimmed(self.body).is_empty()
 }
 
 ///|
@@ -55,8 +49,6 @@ pub(all) enum Mode {
   VoiceSetup(Draft, save~ : Bool)
   Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
   Transcribing(Draft, save~ : Bool)
-  Annotating(recording~ : Bool)
-  AnnotateTranscribing(image_path~ : String)
   VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
@@ -72,9 +64,7 @@ pub fn Mode::is_resting(self : Mode) -> Bool {
     Drafting(_, ..)
     | VoiceSetup(_, ..)
     | Recording(_, ..)
-    | Transcribing(_, ..)
-    | Annotating(..)
-    | AnnotateTranscribing(..) => false
+    | Transcribing(_, ..) => false
   }
 }
 
@@ -180,10 +170,6 @@ pub fn World::with_active_stack(self : World, f : (Stack) -> Stack) -> World {
 pub(all) enum Event {
   Capture(selection~ : String)
   SpeakDown(selection~ : String, now_ms~ : Int64)
-  AnnotateStart
-  AnnotateKey(down~ : Bool)
-  AnnotateFinish(image_path~ : String)
-  AnnotateError(String)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
@@ -200,7 +186,6 @@ pub(all) enum Event {
   CloseOverlay
   EditNote(index~ : Int32, body~ : String)
   DetachNoteExcerpt(index~ : Int32)
-  DeleteNoteFrame(note_index~ : Int32, frame_index~ : Int32)
   DeleteNote(index~ : Int32)
   Paste(target_editable~ : Bool)
   UndoPaste
@@ -224,9 +209,6 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String)
   MicCancel
-  AnnotateBegin
-  AnnotateKeyEvent(down~ : Bool)
-  AnnotateEnd
   ReloadVoiceModel(String)
   PasteText(String)
   CopyText(String)

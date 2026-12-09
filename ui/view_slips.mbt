@@ -10,86 +10,8 @@ let slip_surface_class : String = "bg-[#1C1C1E] rounded-[8px] border border-[#FF
 let slip_editing_class : String = "bg-[#1C1C1E] rounded-[8px] border border-[#FFFFFF59]"
 
 ///|
-/// Annotation frame thumbnail row inside a slip, sized to fit `slip_text_width`.
-fn slip_frames_row(
-  idx : Int32,
-  frames : Array[@core.Frame],
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let total = frames.length()
-  let (shown, tile_w, tile_h, gap) = @core.slip_frame_tile_spec(total)
-  let tiles : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  for j in 0..<shown {
-    let frame = frames[j]
-    let caption = if !frame.elapsed.is_empty() {
-      "#\{j + 1} · \{frame.elapsed}"
-    } else {
-      "#\{j + 1}"
-    }
-    tiles.push(
-      @UiNative.vstack(spacing=3.0, align=Start, width=tile_w, [
-        @UiNative.pressable(
-          on_press=OpenAttachment(frame.path),
-          testid="slip-frame-open-\{idx}-\{j}",
-          [
-            @UiNative.custom_view(
-              "attachment-thumb",
-              width=tile_w,
-              height=tile_h,
-              testid="slip-thumb-\{idx}-\{j}",
-              props=[("path", @Ui.PropValue::Str(frame.path))],
-            ),
-          ],
-        ),
-        @UiNative.hstack(width=tile_w, height=14.0, align=Center, [
-          @UiNative.label(
-            caption,
-            font_size=9.5,
-            flex_shrink=1.0,
-            class="text-[9.5px] text-[\{ink_dim}]",
-          ),
-          @UiNative.spacer(grow=true),
-          @UiNative.pressable(
-            on_press=DeleteNoteFrame(idx, j),
-            width=14.0,
-            height=14.0,
-            align=Center,
-            justify=Center,
-            testid="slip-frame-delete-\{idx}-\{j}",
-            [ink_text("×", 11.0, ink_dim)],
-          ),
-        ]),
-      ]),
-    )
-  }
-  if total > shown {
-    tiles.push(
-      @UiNative.hstack(
-        width=34.0,
-        height=tile_h,
-        align=Center,
-        justify=Center,
-        class=control_pill_class,
-        [ink_text("+\{total - shown}", 11.0, ink_dim, weight=Medium)],
-      ),
-    )
-  }
-  let frame_word = if total == 1 { "frame" } else { "frames" }
-  @UiNative.vstack(
-    spacing=4.0,
-    align=Start,
-    width=@core.slip_text_width,
-    padding=@UiNative.Insets::make(top=6.0),
-    testid="slip-attachment-\{idx}",
-    [
-      @UiNative.hstack(spacing=gap, align=Start, tiles),
-      ink_text("\{total} \{frame_word}", 10.5, ink_dim, weight=Medium),
-    ],
-  )
-}
-
-///|
 /// One slip card for note `idx`: optional truncated mono excerpt, editable
-/// wrapping body, optional annotation thumbnails, and hover-only top-right `×`.
+/// wrapping body, and hover-only top-right `×`.
 fn slip_item(
   m : CardModel,
   idx : Int32,
@@ -121,20 +43,13 @@ fn slip_item(
     @UiNative.text_field(
       value=note.body,
       on_edit=fn(s) { EditNote(idx, s) },
-      placeholder=if note.frames.is_empty() {
-        "(empty note)"
-      } else {
-        "Add a caption…"
-      },
+      placeholder="(empty note)",
       width=@core.slip_text_width,
       height=body_h,
       class="text-[12.5px] font-normal text-[\{ink_primary}]",
       testid="slip-body-\{idx}",
     ),
   )
-  if !note.frames.is_empty() {
-    content.push(slip_frames_row(idx, note.frames))
-  }
   let is_hovered = m.hovered_slip == Some(idx)
   let is_editing = m.editing_slip == Some(idx)
   let close_slot : @Ui.ViewNode[CardMsg, @Ui.NoEnv] = if is_hovered {

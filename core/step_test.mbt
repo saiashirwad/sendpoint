@@ -177,8 +177,6 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
       down_ms=0L,
     ),
     @core.Transcribing(@core.Draft::new(quote="q"), save=true),
-    @core.Annotating(recording=false),
-    @core.AnnotateTranscribing(image_path="/tmp/a.png"),
     @core.PasteToast(
       { stack: stack_id(0), notes: [expected_note], cleared: false, },
       toast_id=1,
@@ -381,61 +379,6 @@ test "Clear shows undoable PasteToast and UndoPaste restores cleared notes" {
   assert_eq(w3.stack(stack_id(0)).notes, [@core.Note::new(body="note 1")])
   assert_eq(w3.mode, @core.Idle)
   assert_eq(fx3, [@core.Save])
-}
-
-///|
-test "AnnotateFinish + speech lands in VoicePreview with typed frames and supports EditVoicePreview" {
-  let payload = "Contact sheet: /tmp/sheet.png\n- #1 (0:00) [start] — /tmp/f1.png\n- #2 (0:02) [marked] — /tmp/f2.png"
-  let (w1, fx1) = run([
-    @core.AnnotateStart,
-    @core.AnnotateFinish(image_path=payload),
-    @core.Final(take=1, "Align footer pill"),
-  ])
-  let expected_frames = [
-    @core.Frame::new(path="/tmp/f1.png", elapsed="0:00", label="start"),
-    @core.Frame::new(path="/tmp/f2.png", elapsed="0:02", label="marked"),
-  ]
-  let expected_note = @core.Note::new(
-    body="Align footer pill",
-    frames=expected_frames,
-    contact_sheet="/tmp/sheet.png",
-  )
-  assert_eq(w1.mode, @core.VoicePreview(expected_note, preview_id=1))
-  assert_eq(w1.stack(stack_id(0)).notes, [expected_note])
-  assert_eq(fx1[fx1.length() - 2], @core.Save)
-  assert_eq(fx1[fx1.length() - 1], @core.ExpirePreview(1))
-
-  // EditVoicePreview preserves frames when fixing typo
-  let (w2, _) = run(
-    [
-      @core.EditVoicePreview,
-      @core.Edit("Align footer pill cleanly"),
-      @core.Commit,
-    ],
-    start=w1,
-  )
-  assert_eq(w2.stack(stack_id(0)).notes, [
-    @core.Note::new(
-      body="Align footer pill cleanly",
-      frames=expected_frames,
-      contact_sheet="/tmp/sheet.png",
-    ),
-  ])
-
-  // DeleteNoteFrame removes individual frame without deleting spoken note
-  let (w3, _) = run(
-    [@core.DeleteNoteFrame(note_index=0, frame_index=0)],
-    start=w2,
-  )
-  assert_eq(w3.stack(stack_id(0)).notes, [
-    @core.Note::new(
-      body="Align footer pill cleanly",
-      frames=[
-        @core.Frame::new(path="/tmp/f2.png", elapsed="0:02", label="marked"),
-      ],
-      contact_sheet="",
-    ),
-  ])
 }
 
 ///|

@@ -54,9 +54,6 @@ fn main {
         ctrl.send(@core.VoiceChanged(v))
       }
       SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))
-      AnnotateDone(path) => ctrl.send(@core.AnnotateFinish(image_path=path))
-      AnnotateCancel => ctrl.send(@core.Cancel)
-      AnnotateError(msg) => ctrl.send(@core.AnnotateError(msg))
     }
   })
 

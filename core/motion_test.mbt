@@ -188,16 +188,8 @@ test "classifier maps mode changes to beats" {
   }
   assert_eq(classify(@core.Idle, @core.Idle, 0, 0), @core.Stay)
   assert_eq(classify(@core.Idle, rec, 0, 0), @core.Summon)
-  assert_eq(
-    classify(@core.Annotating(recording=false), draft_mode(), 0, 0),
-    @core.Summon,
-  )
   assert_eq(classify(draft_mode(), @core.Idle, 2, 2), @core.Dismiss)
   assert_eq(classify(draft_mode(), @core.Idle, 2, 3), @core.CollapseToDeck)
-  assert_eq(
-    classify(draft_mode(), @core.Annotating(recording=true), 0, 0),
-    @core.Dismiss,
-  )
   assert_eq(classify(rec, notice, 0, 0), @core.ShakeThenMorph)
   assert_eq(classify(trans, notice, 0, 0), @core.ShakeThenMorph)
   assert_eq(classify(draft_mode(), notice, 0, 0), @core.Morph)
@@ -239,9 +231,6 @@ test "note_starts decides selection capture purely from true mode transitions" {
   assert_true(@core.note_starts(prev=@core.Idle, next=draft_mode()))
   assert_true(@core.note_starts(prev=toast, next=rec))
   assert_true(@core.note_starts(prev=notice, next=draft_mode()))
-  assert_true(
-    @core.note_starts(prev=@core.Annotating(recording=true), next=rec),
-  )
   // Continuing the same note (e.g. MeterTick re-renders, Recording -> Transcribing
   // -> VoicePreview -> Drafting) never starts a new note.
   assert_false(@core.note_starts(prev=rec, next=rec))

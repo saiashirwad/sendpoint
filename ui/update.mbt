@@ -62,17 +62,7 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     ToggleSettings => (m, [Core(@core.ToggleSettings)])
     RequestClear => (m, [Core(@core.Clear)])
     EditNote(idx, body) => (m, [Core(@core.EditNote(index=idx, body~))])
-    DeleteNoteFrame(note_idx, frame_idx) =>
-      (
-        m,
-        [
-          Core(
-            @core.DeleteNoteFrame(note_index=note_idx, frame_index=frame_idx),
-          ),
-        ],
-      )
     DeleteNote(idx) => (m, [Core(@core.DeleteNote(index=idx))])
-    OpenAttachment(path) => (m, [Out::OpenFile(path)])
     EditVoicePreview => (m, [Core(@core.EditVoicePreview)])
     RetryVoice => (m, [Core(@core.RetryVoice)])
     EditVoiceSetup => (m, [Core(@core.EditVoiceSetup)])

@@ -107,11 +107,7 @@ fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
     15 => @core.EditNote(index=pos_mod(n, 5) - 1, body=text)
     16 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
     17 => @core.DetachNoteExcerpt(index=pos_mod(n, 5) - 1)
-    18 =>
-      @core.DeleteNoteFrame(
-        note_index=pos_mod(n, 5) - 1,
-        frame_index=pos_mod(n, 3) - 1,
-      )
+    18 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
     19 => @core.Paste(target_editable=n % 2 == 0)
     20 => @core.UndoPaste
     21 => @core.Clear

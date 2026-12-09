@@ -28,30 +28,11 @@ test "card_app unified panel headless tests" {
       measure_leaf=fn(_node, _aw, _ah) { (150.0, 50.0) },
     ),
   )
-  let thumb_node = host.alloc_custom_node("attachment-thumb")
-  host.define_view(
-    "attachment-thumb",
-    @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { thumb_node },
-      set_prop=fn(_node, _prop) { () },
-      measure_leaf=fn(_node, aw, ah) {
-        (aw.unwrap_or(100.0), ah.unwrap_or(62.0))
-      },
-    ),
-  )
-
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
   // 1. Drafting with empty quote: the note is the editor alone, no footer.
   let world_empty = @core.World::default().with_stack(sid(0), fn(s) {
-    {
-      ..s,
-      notes: [
-        @core.Note::new(quote="q1", body="b1", frames=[
-          @core.Frame::new(path="/tmp/f1.png", elapsed="0:01"),
-        ]),
-      ],
-    }
+    { ..s, notes: [@core.Note::new(quote="q1", body="b1")], }
   })
   let world_empty : @core.World = {
     ..world_empty,
@@ -225,7 +206,6 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::ToggleSettings)
   root.send(@ui.CardMsg::RequestClear)
   root.send(@ui.CardMsg::EditNote(0, "updated"))
-  root.send(@ui.CardMsg::DeleteNoteFrame(0, 0))
   root.send(@ui.CardMsg::DeleteNote(0))
 
   debug_inspect(
@@ -242,7 +222,6 @@ test "card_app unified panel headless tests" {
       #|  Core(ToggleSettings),
       #|  Core(Clear),
       #|  Core(EditNote(index=0, body="updated")),
-      #|  Core(DeleteNoteFrame(note_index=0, frame_index=0)),
       #|  Core(DeleteNote(index=0)),
       #|]
     ),
@@ -494,12 +473,6 @@ test "beside a passage, preview and voice setup are the note" {
   assert_eq(props.get("value"), Some(Str("Ship it on Friday")))
   assert_eq(props.get("editable"), Some(Bool(false)))
 
-  // An annotation's preview (frames, no passage) keeps its capsule.
-  let shot = { ..note, frames: [@core.Frame::new(path="/tmp/a.png")], }
-  assert_true(
-    !@ui.shows_note({ ..base, mode: VoicePreview(shot, preview_id=1), }, true),
-  )
-
   // The voice model download: an empty note to type into instead (without
   // excerpt for Exact, with excerpt for usable Approximate; Unavailable keeps
   // the fallback card).
@@ -589,20 +562,10 @@ test "typing into the voice setup note types instead" {
 }
 
 ///|
-test "slips_app renders notes, hover-only delete, frames, clear, and scroll" {
+test "slips_app renders notes, hover-only delete, clear, and scroll" {
   let emitted : Array[@ui.Out] = []
   let app = @ui.slips_app(emit=fn(out) { emitted.push(out) })
   let host = @UiNativeTesting.MockNativeHost::new()
-  host.define_view(
-    "attachment-thumb",
-    @UiNativeReconciler.CustomViewSpec::make(
-      create=fn() { host.alloc_custom_node("attachment-thumb") },
-      set_prop=fn(_node, _prop) { () },
-      measure_leaf=fn(_node, aw, ah) {
-        (aw.unwrap_or(100.0), ah.unwrap_or(62.0))
-      },
-    ),
-  )
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
   let world = @core.World::default().with_stack(sid(0), fn(s) {
@@ -612,16 +575,13 @@ test "slips_app renders notes, hover-only delete, frames, clear, and scroll" {
         body="Use an HttpOnly cookie.",
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
-      @core.Note::new(body="Check alignment", frames=[
-        @core.Frame::new(path="/tmp/f1.png", elapsed="0:00"),
-        @core.Frame::new(path="/tmp/f2.png", elapsed="0:02"),
-      ]),
+      @core.Note::new(body="Check alignment"),
     ])
   })
   root.send(@ui.CardMsg::SyncWorld(world))
   root.flush()
 
-  // One slip per note: quote only when present, body, frames, Clear.
+  // One slip per note: quote only when present, body, Clear.
   assert_eq(
     host.text_of(host.node_by_testid("slip-quote-0").unwrap()),
     "Cache tokens in localStorage",
@@ -630,8 +590,6 @@ test "slips_app renders notes, hover-only delete, frames, clear, and scroll" {
   assert_true(host.node_by_testid("slip-body-0") is Some(_))
   assert_true(host.node_by_testid("slip-body-1") is Some(_))
   assert_true(host.node_by_testid("slip-body-2") is Some(_))
-  assert_true(host.node_by_testid("slip-thumb-2-0") is Some(_))
-  assert_true(host.node_by_testid("slip-thumb-2-1") is Some(_))
   assert_true(host.node_by_testid("slips-clear-btn") is Some(_))
   assert_true(host.node_by_testid("slips-list") is Some(_))
   assert_true(host.node_by_testid("slips-scroll") is None)
@@ -655,16 +613,12 @@ test "slips_app renders notes, hover-only delete, frames, clear, and scroll" {
   emitted.clear()
   host.edit_text(host.node_by_testid("slip-body-0").unwrap(), "Updated body")
   host.click(host.node_by_testid("slip-delete-1").unwrap())
-  host.click(host.node_by_testid("slip-frame-open-2-0").unwrap())
-  host.click(host.node_by_testid("slip-frame-delete-2-1").unwrap())
   host.click(host.node_by_testid("slips-clear-btn").unwrap())
   root.flush()
 
   assert_eq(emitted, [
     Core(@core.EditNote(index=0, body="Updated body")),
     Core(@core.DeleteNote(index=1)),
-    OpenFile("/tmp/f1.png"),
-    Core(@core.DeleteNoteFrame(note_index=2, frame_index=1)),
     Core(@core.Clear),
   ])
 

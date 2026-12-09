@@ -155,7 +155,7 @@ test "tally_should_pop only fires when the same stack grows by one solid tick" {
 }
 
 ///|
-test "slip_body_lines and slip_height account for wrapping, quotes, and frames" {
+test "slip_body_lines and slip_height account for wrapping and quotes" {
   assert_eq(@core.slip_body_lines(""), 1)
   assert_eq(@core.slip_body_lines("Fix typo"), 1)
   assert_eq(@core.slip_body_lines("Line one\nLine two"), 2)
@@ -168,27 +168,10 @@ test "slip_body_lines and slip_height account for wrapping, quotes, and frames" 
 
   let plain = @core.Note::new(body="Fix typo")
   let quoted = @core.Note::new(quote="const x = 1", body="Fix typo")
-  let framed = @core.Note::new(body="Fix typo", frames=[
-    @core.Frame::new(path="/tmp/a.png", elapsed="0:00"),
-    @core.Frame::new(path="/tmp/b.png", elapsed="0:02"),
-    @core.Frame::new(path="/tmp/c.png", elapsed="0:04"),
-  ])
   // Plain 1-line slip: 7 top + 17 body + 8 bottom = 32
   assert_eq(@core.slip_height(plain), 32.0)
   // Quote adds 14 + 2 = 16 pt
   assert_eq(@core.slip_height(quoted), 48.0)
-  // Frames row adds thumbnail + captions + count height
-  assert_true(@core.slip_height(framed) > @core.slip_height(plain) + 70.0)
-
-  // Every thumbnail row layout fits inside the 226 pt inner content width.
-  for total in 1..<=6 {
-    let (shown, tile_w, _tile_h, gap) = @core.slip_frame_tile_spec(total)
-    let pill_w = if total > shown { 34.0 + gap } else { 0.0 }
-    let row_w = shown.to_double() * tile_w +
-      (shown - 1).max(0).to_double() * gap +
-      pill_w
-    assert_true(row_w <= @core.slip_text_width)
-  }
 }
 
 ///|
@@ -201,9 +184,7 @@ test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past s
   let notes = [
     @core.Note::new(quote="let x = 1", body="Fix typo"),
     @core.Note::new(body="Cap retries at 2 and add jitter."),
-    @core.Note::new(body="Look here", frames=[
-      @core.Frame::new(path="/tmp/a.png"),
-    ]),
+    @core.Note::new(body="Look here"),
   ]
   let tab = @core.tally_frame(screen, notes.length())
   let layout = @core.slips_layout(notes, screen, tab)

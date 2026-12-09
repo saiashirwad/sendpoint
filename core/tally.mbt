@@ -262,24 +262,6 @@ pub let slip_clear_gap : Double = 5.0
 pub let slip_clear_h : Double = 20.0
 
 ///|
-/// Thumbnail grid sizing inside a slip's 226 pt inner column:
-/// returns `(shown_tiles, tile_w, tile_h, spacing)`.
-pub fn slip_frame_tile_spec(total : Int32) -> (Int32, Double, Double, Double) {
-  if total <= 0 {
-    (0, 0.0, 0.0, 0.0)
-  } else if total == 1 {
-    (1, 144.0, 88.0, 6.0)
-  } else if total == 2 {
-    (2, 100.0, 62.0, 6.0)
-  } else if total == 3 {
-    (3, 71.0, 44.0, 5.0)
-  } else {
-    // 2 tiles (90 pt each) + 6 pt gaps + 34 pt `+N` pill = 226 pt.
-    (2, 90.0, 56.0, 6.0)
-  }
-}
-
-///|
 /// Estimated wrapped line count of a slip body in `slip_text_width`.
 pub fn slip_body_lines(body : String) -> Int32 {
   if body.is_empty() {
@@ -336,24 +318,11 @@ pub fn slip_body_height(body : String) -> Double {
 }
 
 ///|
-/// Height added to a slip by its annotation frames row (`0` when empty).
-pub fn slip_frames_height(frame_count : Int32) -> Double {
-  guard frame_count > 0 else { return 0.0 }
-  let (_, _, tile_h, _) = slip_frame_tile_spec(frame_count)
-  // top pad (6) + tile + caption gap (3) + caption row (14) + count gap (4) + count label (14)
-  6.0 + tile_h + 3.0 + 14.0 + 4.0 + 14.0
-}
-
-///|
 /// Estimated outer height in points of one slip for `note`.
 pub fn slip_height(note : Note) -> Double {
   let mut h = slip_pad_top + slip_pad_bottom + slip_body_height(note.body)
   if !note.quote.is_empty() {
     h += slip_quote_h + slip_quote_gap
-  }
-  let fh = slip_frames_height(note.frames.length())
-  if fh > 0.0 {
-    h += slip_quote_gap + fh
   }
   h
 }
