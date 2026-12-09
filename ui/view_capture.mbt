@@ -237,7 +237,7 @@ fn voice_setup_card_view(
   draft : @core.Draft,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if !draft.quote.is_empty() && !m.beside_passage {
+  if note_shows_excerpt(draft.quote, m.passage_tie.beside_passage()) {
     kids.push(
       @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", [
         @UiNative.label(
@@ -273,7 +273,7 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     is (Recording(_, ..) | Transcribing(_, ..) | AnnotateTranscribing(..)) {
     return capsule_view(m)
   }
-  if shows_note(m.world, m.beside_passage) {
+  if shows_note(m.world, m.passage_tie.uses_underline()) {
     return note_view(m)
   }
   match m.world.mode {

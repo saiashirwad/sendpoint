@@ -47,12 +47,24 @@ let enhanced_ui_pids : Map[Int32, EnhancedUiState] = Map([])
 /// Bounding box and last-line rectangle of the focused text selection, in
 /// Accessibility screen coordinates (top-left origin of the primary screen).
 /// When `approximate` is true, the rectangles were derived from start/end
-/// element frames rather than exact text-box bounds.
+/// element frames rather than exact text-box bounds, and `last_line_source_h`
+/// holds the full height of the element frame from which `last_line` was taken
+/// (for exact geometry, `last_line_source_h` equals `last_line.h`).
 #derive(Eq)
 pub(all) struct SelectionGeometry {
   bounds : @core.AxRect
   last_line : @core.AxRect
+  last_line_source_h : Double
   approximate : Bool
+}
+
+///|
+fn exact_geometry(
+  bounds : @core.AxRect,
+  last_line? : @core.AxRect,
+) -> SelectionGeometry {
+  let ll = last_line.unwrap_or(bounds)
+  { bounds, last_line: ll, last_line_source_h: ll.h, approximate: false, }
 }
 
 ///|
@@ -457,6 +469,10 @@ fn rect_valid(r : @core.AxRect) -> Bool {
   !r.y.is_nan() &&
   !r.w.is_nan() &&
   !r.h.is_nan() &&
+  !r.x.is_inf() &&
+  !r.y.is_inf() &&
+  !r.w.is_inf() &&
+  !r.h.is_inf() &&
   r.w > 1.0 &&
   r.h > 0.0
 }
@@ -609,7 +625,7 @@ fn AxQuery::marker_geometry(
               }
             })
             if exact is Some(r) {
-              return Some({ bounds: r, last_line: r, approximate: false, })
+              return Some(exact_geometry(r))
             }
           }
         }
@@ -703,8 +719,13 @@ fn AxQuery::marker_geometry(
           return None
         }
         match @core.approx_selection_rects(start_rect, end_rect) {
-          Some((bounds, last_line)) =>
-            Some({ bounds, last_line, approximate: true, })
+          Some((bounds, last_line)) => {
+            let last_line_source_h = match (end_rect, start_rect) {
+              (Some(r), _) | (None, Some(r)) => r.h
+              (None, None) => last_line.h
+            }
+            Some({ bounds, last_line, last_line_source_h, approximate: true, })
+          }
           None => None
         }
       })
@@ -723,7 +744,7 @@ fn AxQuery::range_geometry(
     Abort => return None
     Unavailable =>
       return match self.bounds_for_range(el, loc, len) {
-        Ok(r) => Some({ bounds: r, last_line: r, approximate: false, })
+        Ok(r) => Some(exact_geometry(r))
         Unavailable | Abort => None
       }
     Ok(l) => l
@@ -735,7 +756,7 @@ fn AxQuery::range_geometry(
       Abort => return None
       Unavailable =>
         return match self.bounds_for_range(el, loc, len) {
-          Ok(r) => Some({ bounds: r, last_line: r, approximate: false, })
+          Ok(r) => Some(exact_geometry(r))
           Unavailable | Abort => None
         }
       Ok(l) => l
@@ -746,7 +767,7 @@ fn AxQuery::range_geometry(
   }
   if first_line == last_line {
     return match self.bounds_for_range(el, loc, len) {
-      Ok(r) => Some({ bounds: r, last_line: r, approximate: false, })
+      Ok(r) => Some(exact_geometry(r))
       Unavailable | Abort => None
     }
   }
@@ -761,31 +782,22 @@ fn AxQuery::range_geometry(
   }
   match self.bounds_for_range(el, loc, len) {
     Abort => None
-    Ok(whole) =>
-      match last_rect {
-        Some(lr) => Some({ bounds: whole, last_line: lr, approximate: false, })
-        None => Some({ bounds: whole, last_line: whole, approximate: false, })
-      }
+    Ok(whole) => Some(exact_geometry(whole, last_line?=last_rect))
     Unavailable =>
       match self.line_selected_bounds(el, first_line, loc, end) {
         Abort => None
         Ok(first_r) =>
           match last_rect {
             Some(last_r) =>
-              Some({
-                bounds: @core.AxRect::union(first_r, last_r),
-                last_line: last_r,
-                approximate: false,
-              })
-            None =>
-              Some({ bounds: first_r, last_line: first_r, approximate: false, })
+              Some(
+                exact_geometry(
+                  @core.AxRect::union(first_r, last_r),
+                  last_line=last_r,
+                ),
+              )
+            None => Some(exact_geometry(first_r))
           }
-        Unavailable =>
-          match last_rect {
-            Some(last_r) =>
-              Some({ bounds: last_r, last_line: last_r, approximate: false, })
-            None => None
-          }
+        Unavailable => last_rect.map(fn(r) { exact_geometry(r) })
       }
   }
 }

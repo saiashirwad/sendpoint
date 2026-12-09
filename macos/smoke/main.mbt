@@ -1002,7 +1002,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
 
     // Approximate passage geometry (e.g. Chromium basic mode): copied-quote
-    // line stays visible and voice keeps the capsule (no waveform underline).
+    // line stays visible and voice uses the waveform underline.
     let (page, page_rect, last_line) = passage_backdrop(rec_quote)
     let fail = (what : String) => {
       @sys.sp_eprintln("UI smoke failed: \{what}")
@@ -1017,8 +1017,10 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_rec)
     panels.flush()
-    if !panels.card_shown() || panels.underline_state() is Some(_) {
-      fail("approximate passage used the voice underline instead of capsule")
+    if panels.card_shown() || panels.underline_state() is None {
+      fail(
+        "approximate passage kept the capsule instead of the voice underline",
+      )
     }
 
     // Voice beside a passage: the line under its last line stands in for

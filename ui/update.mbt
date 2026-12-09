@@ -12,9 +12,9 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
         (Drafting(_, view=prev_view, ..), Drafting(_, view=Capture, ..)) =>
           prev_view != Capture
         (_, Drafting(_, view=Capture, ..)) => true
-        // Beside a passage the voice setup is a note to type into instead.
+        // With a passage underline, voice setup is a note to type into instead.
         (VoiceSetup(_, ..), VoiceSetup(_, ..)) => false
-        (_, VoiceSetup(_, ..)) => shows_note(w, m.beside_passage)
+        (_, VoiceSetup(_, ..)) => shows_note(w, m.passage_tie.uses_underline())
         _ => false
       }
       let next_seq = if entered_drafting {
@@ -96,7 +96,21 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     SetVoiceModel(model_id) => (m, [Core(@core.SetVoiceModel(model_id))])
     SetHintsVisible(_) => (m, [])
     SetReduceMotion(on) => ({ ..m, reduce_motion: on, }, [])
-    SetBesidePassage(on) => ({ ..m, beside_passage: on, }, [])
+    SetPassageTie(tie) => {
+      if tie == m.passage_tie {
+        return (m, [])
+      }
+      let was_note = shows_note(m.world, m.passage_tie.uses_underline())
+      let now_note = shows_note(m.world, tie.uses_underline())
+      let next_seq = if m.world.mode is VoiceSetup(_, ..) &&
+        !was_note &&
+        now_note {
+        m.focus_seq + 1
+      } else {
+        m.focus_seq
+      }
+      ({ ..m, passage_tie: tie, focus_seq: next_seq, }, [])
+    }
     HoverSlip(idx, on) => {
       let next = if on {
         Some(idx)

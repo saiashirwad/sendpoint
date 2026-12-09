@@ -12,9 +12,10 @@ pub(all) struct CardModel {
   enter : @UiNative.AnimValue
   /// macOS "Reduce motion": staggers and rises collapse to a plain fade.
   reduce_motion : Bool
-  /// The card sits right beside the quoted passage on screen, so it does not
-  /// repeat the quote.
-  beside_passage : Bool
+  /// How the card is anchored to the quoted passage (`Exact` hides the copied
+  /// quote; `Exact` and `Approximate(underline=true)` use the slim note for
+  /// voice setup and transcript preview).
+  passage_tie : @core.PassageTie
   /// Index of the slip currently under the pointer (reveals its `×` delete button).
   hovered_slip : Int32?
   /// Index of the slip whose body is currently being edited in place.
@@ -35,7 +36,7 @@ pub fn CardModel::new(world : @core.World) -> CardModel {
     hints: @UiNative.AnimValue::new(0.0),
     enter: @UiNative.AnimValue::new(1.0),
     reduce_motion: false,
-    beside_passage: false,
+    passage_tie: @core.Free,
     hovered_slip: None,
     editing_slip: None,
     slips_scroll_h: 0.0,
@@ -65,8 +66,8 @@ pub(all) enum CardMsg {
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.
   SetReduceMotion(Bool)
-  /// Host reports whether the card sits beside the quoted passage.
-  SetBesidePassage(Bool)
+  /// Host reports how the card is anchored to the quoted passage.
+  SetPassageTie(@core.PassageTie)
   /// Pointer entered or left slip `index` (reveals its hover-only `×` delete).
   HoverSlip(Int32, Bool)
   /// Host reports which slip body is currently focused for in-place editing.

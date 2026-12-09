@@ -257,10 +257,12 @@ pub fn PassageUnderline::set(
     return
   }
   let prev = self.state
+  let prev_width = @core.underline_width(self.line.w)
   let moved = line != self.line
   self.state = Some(state)
   self.line = line
   let width = @core.underline_width(line.w)
+  let resized = width != prev_width
   let same_kind = match (prev, state) {
     (Some(Wave(_, ..)), Wave(_, ..))
     | (Some(Flat), Flat)
@@ -271,9 +273,9 @@ pub fn PassageUnderline::set(
   @QuartzCore.CATransaction::without_actions(fn() {
     match state {
       Wave(levels, ..) => set_steps(track, @core.wave_path(levels, width~))
-      _ => if !same_kind || moved { set_steps(track, flat_steps(width)) }
+      _ => if !same_kind || resized { set_steps(track, flat_steps(width)) }
     }
-    if !same_kind || moved {
+    if !same_kind || resized {
       track
       .as_calayer()
       .set_opacity(if state is Wave(_, ..) { 1.0 } else { underline_dim_alpha })

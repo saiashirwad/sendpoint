@@ -47,13 +47,14 @@ pub fn is_note(mode : @core.Mode) -> Bool {
 }
 
 ///|
-/// The card is the slim note: while typing, and beside a passage also for
-/// the spoken transcript (read-only) and while the voice model downloads
-/// (to type instead). A model that cannot load keeps its card with Retry.
-pub fn shows_note(world : @core.World, beside_passage : Bool) -> Bool {
+/// The card is the slim note: while typing, and when voice uses the passage
+/// underline (exact or usable approximate bounds) also for the spoken
+/// transcript (read-only) and while the voice model downloads (to type
+/// instead). A model that cannot load keeps its card with Retry.
+pub fn shows_note(world : @core.World, voice_underline : Bool) -> Bool {
   match world.mode {
-    VoicePreview(note, ..) => beside_passage && note.frames.is_empty()
-    VoiceSetup(_, ..) => beside_passage && !(world.voice is Unavailable(_))
+    VoicePreview(note, ..) => voice_underline && note.frames.is_empty()
+    VoiceSetup(_, ..) => voice_underline && !(world.voice is Unavailable(_))
     mode => is_note(mode)
   }
 }
@@ -153,7 +154,7 @@ fn note_row(
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let line_h = note_line_h(m.world.config)
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if note_shows_excerpt(quote, m.beside_passage) {
+  if note_shows_excerpt(quote, m.passage_tie.beside_passage()) {
     kids.push(
       @UiNative.hstack(
         height=note_excerpt_h,
