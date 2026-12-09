@@ -12,6 +12,8 @@ pub fn approx_selection_rects(AxRect?, AxRect?) -> (AxRect, AxRect)?
 
 pub let approx_single_line_max_h : Double
 
+pub fn approx_underline_usable(last_line~ : PanelFrame, source_h? : Double, screens~ : Array[PanelFrame]) -> Bool
+
 pub fn card_by_passage(Pin, PanelFrame, w~ : Double, h~ : Double, inset~ : Double, screen~ : PanelFrame) -> PanelFrame
 
 pub fn clamp01(Double) -> Double
@@ -444,13 +446,14 @@ pub(all) enum PanelView {
 pub(all) enum PassageTie {
   Free
   Pointer
-  Approximate
+  Approximate(underline~ : Bool)
   Exact
 }
 pub fn PassageTie::beside_passage(Self) -> Bool
-pub fn PassageTie::classify(has_quote~ : Bool, has_geometry~ : Bool, approximate~ : Bool) -> Self
+pub fn PassageTie::classify(has_quote~ : Bool, has_geometry~ : Bool, approximate~ : Bool, underline_usable? : Bool) -> Self
 pub fn PassageTie::has_geometry(Self) -> Bool
 pub fn PassageTie::should_follow(Self, awaiting_exact~ : Bool) -> Bool
+pub fn PassageTie::uses_underline(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PasteArchive {

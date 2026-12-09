@@ -49,7 +49,7 @@ pub(all) struct CardModel {
   hints : @UiNative.AnimValue
   enter : @UiNative.AnimValue
   reduce_motion : Bool
-  beside_passage : Bool
+  passage_tie : @core.PassageTie
   hovered_slip : Int32?
   editing_slip : Int32?
   slips_scroll_h : Double
@@ -76,7 +76,7 @@ pub(all) enum CardMsg {
   SetVoiceModel(String)
   SetHintsVisible(Bool)
   SetReduceMotion(Bool)
-  SetBesidePassage(Bool)
+  SetPassageTie(@core.PassageTie)
   HoverSlip(Int32, Bool)
   SetEditingSlip(Int32?)
   SetSlipsLayout(Double, Bool)
