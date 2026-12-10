@@ -23,7 +23,21 @@ let moon_pkgs : Array[String] = [
 ]
 
 ///|
-let sherpa_url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-shared-no-tts.tar.bz2"
+let sherpa_version = "2.0.4"
+
+///|
+let sherpa_url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v\{sherpa_version}/sherpa-onnx-v\{sherpa_version}-osx-arm64-shared-no-tts.tar.bz2"
+
+///|
+/// Stamp written next to the extracted sherpa-onnx so a version bump re-fetches it.
+let sherpa_stamp = "vendor/sherpa-onnx/.sendpoint-version"
+
+///|
+async fn sherpa_current() -> Bool {
+  @fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") &&
+  @fs.exists(sherpa_stamp) &&
+  @fs.read_text(sherpa_stamp).trim() == sherpa_version
+}
 
 ///|
 fn fail(msg : String) -> Unit {
@@ -67,8 +81,7 @@ async fn mbt_env(target : String) -> Map[String, String] {
 
 ///|
 async fn ensure_vendor() -> Unit {
-  if !@fs.exists("vendor/mbt-ui-native/.git") ||
-    !@fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") {
+  if !@fs.exists("vendor/mbt-ui-native/.git") || !sherpa_current() {
     cmd_fetch_vendor()
   }
 }
@@ -197,7 +210,7 @@ async fn cmd_fetch_vendor() -> Unit {
   // After every checkout: the generator is built as a workspace member.
   generate_objc2("vendor/mbt-objc2")
 
-  if !@fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") {
+  if !sherpa_current() {
     @fs.remove("vendor/sherpa-onnx", recursive=true, allow_missing=true)
     @fs.mkdir("vendor/sherpa-onnx", recursive=true, allow_existing=true)
     sh("sh", [
@@ -206,6 +219,7 @@ async fn cmd_fetch_vendor() -> Unit {
       "_",
       sherpa_url,
     ])
+    @fs.write_text(sherpa_stamp, sherpa_version, create_mode=CreateOrTruncate)
   }
 }
 
