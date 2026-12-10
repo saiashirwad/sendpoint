@@ -8,9 +8,9 @@
 /// overlay panel that never becomes key.
 
 ///|
-/// Clear margin around the tab inside the overlay window (its shadow, the
-/// shake).
-let underline_pad : Double = 14.0
+/// Clear margin around the tab inside the overlay window, wide enough for
+/// its shadow to fade out fully and for the shake.
+let underline_pad : Double = 28.0
 
 ///|
 let underline_label_size : Double = 11.0

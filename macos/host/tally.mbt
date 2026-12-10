@@ -30,6 +30,11 @@ let tally_fade_in_s : Double = 0.16
 let tally_fade_out_s : Double = 0.16
 
 ///|
+/// Clear margin around the slips column inside its window, so each slip's
+/// shadow fades out fully instead of stopping at the window's edge.
+let slips_shadow_pad : Double = 28.0
+
+///|
 /// Poll cadence (seconds) for pointer hover over the click-through tally tab.
 let tally_hover_poll_s : Double = 0.05
 
@@ -1016,18 +1021,19 @@ fn EdgeTally::layout_slips(self : EdgeTally) -> Unit {
   self.slips_screen_frame = lay.frame
   self.slips_layout_size.val = (lay.frame.w, lay.frame.h)
   let slide_pad = if self.offscreen { 0.0 } else { @core.slips_slide_dx }
+  let pad = slips_shadow_pad
   win.set_frame(
     @CoreFoundation.CGRect::new(
-      lay.frame.x,
-      lay.frame.y,
-      lay.frame.w + slide_pad,
-      lay.frame.h,
+      lay.frame.x - pad,
+      lay.frame.y - pad,
+      lay.frame.w + slide_pad + 2.0 * pad,
+      lay.frame.h + 2.0 * pad,
     ),
     display=false,
   )
   if self.slips_root_view is Some(rv) {
     rv.set_frame(
-      @CoreFoundation.CGRect::new(0.0, 0.0, lay.frame.w, lay.frame.h),
+      @CoreFoundation.CGRect::new(pad, pad, lay.frame.w, lay.frame.h),
     )
   }
   root.send(@ui.CardMsg::SetSlipsLayout(lay.scroll_h, lay.scrolls))
