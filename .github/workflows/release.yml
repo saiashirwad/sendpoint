@@ -1,4 +1,4 @@
-# Build, verify, and publish macOS (Apple Silicon) releases of Sendpoint.
+# Build, verify, and publish macOS 27+ (Apple Silicon) releases of Sendpoint.
 #
 # - Pushing a `v*` tag (e.g. `git tag v0.1.0 && git push --tags`) runs the full
 #   check + smoke gate, packages `Sendpoint-<version>-arm64.dmg` + `SHA256SUMS.txt`,
@@ -28,7 +28,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    # macOS 27 on Apple Silicon (GitHub's label for it is `xcode-27`): the
+    # vendored Apple bindings need its SDK, and the app needs macOS 27.
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -84,7 +86,7 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           cat <<'EOF' > /tmp/release-notes.md
-          ### Install (macOS 15+, Apple Silicon)
+          ### Install (macOS 27+, Apple Silicon)
 
           1. Download `Sendpoint-${VERSION}-arm64.dmg`, open it, and drag **Sendpoint.app** into `/Applications`.
           2. Because releases are currently ad-hoc signed (not yet notarized with an Apple Developer ID), clear the macOS quarantine attribute once before opening:
