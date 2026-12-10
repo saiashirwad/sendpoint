@@ -322,7 +322,6 @@ pub(all) enum Event {
   DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
-  Edited(stack~ : StackId, Array[Note])
 }
 
 ///|

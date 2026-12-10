@@ -535,9 +535,6 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
         } else {
           replacements.push((from, val))
         }
-      // Silently ignore legacy [stacks] names from older config.toml files.
-      ("stacks", "1") | ("stacks", "2") | ("stacks", "3") | ("stacks", "4") =>
-        ()
       _ =>
         warnings.push({
           line: line_no,

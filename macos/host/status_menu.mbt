@@ -1,6 +1,6 @@
 ///|
 /// Slim escape-hatch menu bar item: active stack switcher, Paste, Undo Paste,
-/// Open .md in Finder, and native Settings.
+/// and native Settings.
 
 ///|
 pub struct StatusMenu {

@@ -159,7 +159,7 @@ test "parse_config browser.enhanced_accessibility defaults on and validates bool
 }
 
 ///|
-test "parse_config ignores legacy stacks and reports warnings for bad lines and duplicates" {
+test "parse_config warns on legacy stacks and reports warnings for bad lines and duplicates" {
   let raw =
     #|# leading comment
     #|[keys]
@@ -190,6 +190,7 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
       #|  [
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
       #|    { line: 7, message: "unknown key 'unknown_key' in section 'keys'" },
+      #|    { line: 10, message: "unknown key '2' in section 'stacks'" },
       #|    { line: 0, message: "duplicate shortcut cmd+k cleared on speak" },
       #|  ],
       #|)

@@ -1,5 +1,5 @@
 ///|
-/// Stack identity and stack record combining name, prompt, and notes.
+/// Stack identity and stack record combining name and notes.
 
 ///|
 #derive(Eq, Debug)

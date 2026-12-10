@@ -821,10 +821,6 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       })
       (next_w, [Save])
     }
-    Edited(stack~, notes) => {
-      guard w.stack(stack).notes != notes else { return (w, []) }
-      (w.with_stack(stack, fn(s) { s.with_notes(notes) }), [])
-    }
     UndoPaste => {
       guard w.paste_archive is Some(archive) else { return (w, []) }
       let next_w = w.with_stack(archive.stack, fn(s) {

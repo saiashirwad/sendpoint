@@ -5,7 +5,7 @@ Consolidating 5 split surfaces (CardApp, Readout HUD, External `.md` Editor, Raw
 ## Phase 1 — Pure Core State Machine (`core/`)
 - [x] Add panel surface state (`PanelView`: `Capture` | `StackDrawer` | `Settings`) and `VoicePreview` / `PasteToast` state to `World`
 - [x] Add detachable excerpt support on `Draft` (`quote` + `detached_quote`, `DetachExcerpt` / `ReattachExcerpt`)
-- [x] Add inline stack mutation events (`EditNote`, `DeleteNote`, `RenameStack`, `SetStackPrompt`) and per-stack `prompts` storage in `World` + `core/markdown.mbt`
+- [x] Add inline stack mutation events (`EditNote`, `DeleteNote`); `RenameStack` / `SetStackPrompt` and per-stack prompts were never built
 - [x] Add 1-slot `paste_archive` + `UndoPaste` event and remove `readout` / `readouts` / `ExpireReadout` / `ReadoutElapsed`
 - [x] Update default global shortcuts from 9 chords to 3 (`⌃⌘N` Capture, `⌘E` Speak, `⌃⌘V` Paste) and add `SetShortcut` / `SetVoiceModel` events
 - [x] Update and expand `core/step_test.mbt` to cover all new transitions
@@ -34,5 +34,5 @@ Consolidating 5 split surfaces (CardApp, Readout HUD, External `.md` Editor, Raw
 ## Phase 6 — 4-Control Native Settings, Slim Menu Bar & Full Verification (`ui/`, `macos/`)
 - [x] Build inline Settings view in `ui/card.mbt` (3 shortcut recorder `pressable` rows + `@UiNative.segmented` for `Accurate 1.7B` / `Fast 0.6B`)
 - [x] Add panel key-chord capture mode in `macos/panels.mbt` and persist config directly without 1 Hz TOML polling or menu-bar `⚠︎` warnings
-- [x] Trim `macos/status_menu.mbt` to escape-hatch controls + *Open `.md` in Finder*
+- [x] Trim `macos/status_menu.mbt` to escape-hatch controls (no *Open `.md` in Finder* item was built)
 - [x] Add automated `AppKitSurface` smoke tests & screenshots for all 5 unified panel states
