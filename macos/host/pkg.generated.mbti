@@ -118,11 +118,12 @@ pub fn EdgeTally::trigger_undo(Self) -> Unit
 pub struct GlassView {
   // private fields
 }
-pub fn GlassView::new(live~ : Bool) -> Self
+pub fn GlassView::new(live~ : Bool, material? : @ui.Material) -> Self
 pub fn GlassView::set_frame(Self, @CoreFoundation.CGRect, Double) -> Unit
 pub fn GlassView::set_lit(Self, Bool) -> Unit
+pub fn GlassView::set_material(Self, @ui.Material) -> Unit
 pub fn GlassView::set_opacity(Self, Double) -> Unit
-pub fn GlassView::set_shadow(Self, opacity~ : Double, radius~ : Double, offset_y~ : Double) -> Unit
+pub fn GlassView::set_shadow(Self, Bool) -> Unit
 pub fn GlassView::view(Self) -> @AppKit.NSView
 
 pub struct LiveHost {

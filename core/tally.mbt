@@ -50,8 +50,8 @@ pub let tally_tab_w : Double = tally_pad_left +
 pub let tally_undo_gap : Double = 6.0
 
 ///|
-/// Padding of the `⌘Z` undo chip (a full pill).
-pub let tally_undo_pad_x : Double = 6.0
+/// Padding of the `⌘Z Undo` chip (a smoked-glass pill).
+pub let tally_undo_pad_x : Double = 10.0
 
 ///|
 pub let tally_undo_pad_y : Double = 5.0
@@ -217,23 +217,24 @@ pub let slips_open_delay_ms : Double = 150.0
 pub let slips_close_delay_ms : Double = 300.0
 
 ///|
-/// Corner radius and padding of one slip card.
+/// Corner radius and padding of one slip card (the padding clears the
+/// ceramic lip).
 pub let slip_radius : Double = 8.0
 
 ///|
-pub let slip_pad_top : Double = 7.0
+pub let slip_pad_top : Double = 10.0
 
 ///|
 pub let slip_pad_right : Double = 26.0
 
 ///|
-pub let slip_pad_bottom : Double = 8.0
+pub let slip_pad_bottom : Double = 11.0
 
 ///|
-pub let slip_pad_left : Double = 10.0
+pub let slip_pad_left : Double = 14.0
 
 ///|
-/// Inner content width of one slip (`262 - 10 - 26 = 226` pt).
+/// Inner content width of one slip (`262 - 14 - 26 = 222` pt).
 pub let slip_text_width : Double = slips_width - slip_pad_left - slip_pad_right
 
 ///|
@@ -252,11 +253,12 @@ pub let slip_body_line_h : Double = 17.0
 let slip_body_chars_per_line : Int32 = 35
 
 ///|
-/// Gap above and height of the dim right-aligned `Clear` control below the slips.
-pub let slip_clear_gap : Double = 5.0
+/// Gap above and height of the right-aligned smoked-glass `Clear` pill below
+/// the slips.
+pub let slip_clear_gap : Double = 8.0
 
 ///|
-pub let slip_clear_h : Double = 20.0
+pub let slip_clear_h : Double = 22.0
 
 ///|
 /// Estimated wrapped line count of a slip body in `slip_text_width`.

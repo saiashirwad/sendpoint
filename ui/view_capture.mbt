@@ -18,17 +18,22 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             testid="voice-setup-title",
           ),
           @UiNative.spacer(grow=true),
-          mono_text("\{clamped}%", 12.0, Secondary, testid="voice-setup-pct"),
+          mono_ink("\{clamped}%", 12.0, ink_secondary, testid="voice-setup-pct"),
         ]),
-        @UiNative.hstack(height=4.0, class="bg-[#FFFFFF1A] rounded-[2px]", [
-          @UiNative.vstack(
-            width=fill_w,
-            height=4.0,
-            class="bg-[#F2F2F0] rounded-[2px]",
-            [],
-          ),
-          @UiNative.spacer(grow=true),
-        ]),
+        // A graphite fill in a shallow groove.
+        @UiNative.hstack(
+          height=4.0,
+          class="bg-[\{ink_shade}1F] rounded-[2px]",
+          [
+            @UiNative.vstack(
+              width=fill_w,
+              height=4.0,
+              class="bg-[\{ink_primary}] rounded-[2px]",
+              [],
+            ),
+            @UiNative.spacer(grow=true),
+          ],
+        ),
         ink_text(
           "One-time setup · starts recording automatically", 11.5, ink_tertiary,
         ),
@@ -41,34 +46,13 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           @UiNative.pressable(
             on_press=OpenMicSettings,
             testid="voice-open-mic-settings",
-            [
-              @UiNative.hstack(
-                height=24.0,
-                align=Center,
-                padding=@UiNative.Insets::make(left=10.0, right=10.0),
-                class=glass_chip_on_class,
-                [
-                  ink_text(
-                    "Open Mic Settings",
-                    12.0,
-                    ink_primary,
-                    weight=Medium,
-                  ),
-                ],
-              ),
-            ],
+            [keycap("Open Mic Settings", size=12.0, height=24.0)],
           ),
         )
       }
       actions.push(
         @UiNative.pressable(on_press=RetryVoice, testid="voice-retry", [
-          @UiNative.hstack(
-            height=24.0,
-            align=Center,
-            padding=@UiNative.Insets::make(left=10.0, right=10.0),
-            class=glass_chip_class,
-            [ink_text("Retry", 12.0, ink_primary, weight=Medium)],
-          ),
+          keycap("Retry", size=12.0, height=24.0),
         ]),
       )
       [
@@ -150,8 +134,13 @@ fn preview_capsule_view(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// Recording / Transcribing capsule: a quiet label naming the quote and the
-/// timer while live. No inner bar, no footer.
+/// Diameter of the crimson sphere in the recording capsule.
+let capsule_sphere_d : Double = 11.0
+
+///|
+/// Recording / Transcribing capsule: the crimson sphere while the microphone
+/// is open (smoked glass, bone type), then a quiet label on clear glass while
+/// it transcribes. No inner bar, no footer.
 fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let (quote, frozen) = match m.world.mode {
     Recording(d, ..) => (d.quote, false)
@@ -164,7 +153,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ink_text(
         "Transcribing",
         12.5,
-        ink_capsule,
+        ink_secondary,
         weight=Medium,
         flex_shrink=1.0,
         testid="voice-status",
@@ -172,11 +161,12 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     )
     kids.push(@UiNative.spacer(grow=true))
   } else {
+    kids.push(sphere(capsule_sphere_d))
     kids.push(
       ink_text(
         capsule_label(quote),
         12.5,
-        ink_capsule,
+        ink_bone + "CC",
         weight=Medium,
         flex_shrink=1.0,
         testid="capsule-label",
@@ -186,18 +176,17 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let label = m.world.voice.label()
     kids.push(
       if label.is_empty() {
-        mono_text(
+        mono_ink(
           @core.elapsed_label(m.world.meter.elapsed_seconds()),
           12.5,
-          Primary,
-          weight=Medium,
+          ink_bone,
           testid="voice-status",
         )
       } else {
         ink_text(
           label,
           12.5,
-          ink_primary,
+          ink_bone,
           weight=Medium,
           flex_shrink=1.0,
           testid="voice-status",
@@ -210,7 +199,10 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     @UiNative.hstack(
       spacing=10.0,
       align=Center,
-      padding=@UiNative.Insets::make(left=18.0, right=18.0),
+      padding=@UiNative.Insets::make(
+        left=if frozen { 18.0 } else { 15.0 },
+        right=18.0,
+      ),
       grow=true,
       testid="card-root",
       kids,
@@ -234,7 +226,7 @@ fn voice_setup_card_view(
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,
-          class="text-[\{ink_dim}] font-mono",
+          class="text-[\{ink_tertiary}] font-mono",
           testid="excerpt-text",
         ),
         @UiNative.spacer(grow=true),

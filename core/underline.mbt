@@ -36,8 +36,8 @@ pub let voice_tab_pad_x : Double = 11.0
 pub let voice_tab_gap : Double = 8.0
 
 ///|
-/// The live-recording dot.
-pub let voice_tab_dot : Double = 7.0
+/// The live-recording dot: the crimson sphere.
+pub let voice_tab_dot : Double = 9.0
 
 ///|
 /// Level bars in the tab: the newest levels, oldest at the left.

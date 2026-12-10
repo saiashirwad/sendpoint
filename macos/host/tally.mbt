@@ -1,5 +1,5 @@
 ///|
-/// The edge tally: a small dark tab flush with the right edge of the screen
+/// The edge tally: a small ceramic tab flush with the right edge of the screen
 /// showing one tick per kept note in the active stack, or hollow ticks plus a
 /// clickable `⌘Z` chip while a paste/clear undo window is open. Hovering the
 /// tab (or opening the queue via `↑` / status menu) unfurls a sibling panel of
@@ -13,15 +13,21 @@
 let tally_pop_pad_left : Double = 24.0
 
 ///|
-/// Clear vertical margin above and below the tally inside the overlay window.
-let tally_win_pad_y : Double = 8.0
+/// Clear vertical margin above and below the tally inside the overlay window:
+/// room for the fillets that flare the tab into the edge, and its shadow.
+let tally_win_pad_y : Double = 22.0
+
+///|
+/// Radius of the concave fillets flaring the tab's top and bottom into the
+/// screen edge.
+let tally_fillet_r : Double = 10.0
 
 ///|
 /// Clear margin left of the `⌘Z` undo chip inside the overlay window.
 let tally_undo_pad_left : Double = 8.0
 
 ///|
-let tally_undo_font_size : Double = 10.0
+let tally_undo_font_size : Double = 11.0
 
 ///|
 let tally_fade_in_s : Double = 0.16
@@ -49,17 +55,6 @@ let tally_undo_chip_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 
 ///|
 let tally_undo_handlers : Map[@Objc2Runtime.Object, () -> Unit] = Map([])
-
-///|
-/// Light ink on the glass (tally ticks, the voice tab's dot, bars and text).
-fn tally_ink_color(alpha : Double) -> @AppKit.NSColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    242.0 / 255.0,
-    green=242.0 / 255.0,
-    blue=240.0 / 255.0,
-    alpha~,
-  )
-}
 
 ///|
 fn point_in_panel(pt : @CoreFoundation.CGPoint, f : @core.PanelFrame) -> Bool {
@@ -147,10 +142,11 @@ fn make_slips_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
   )
   win.set_autorecalculates_key_view_loop(false)
   win.set_initial_first_responder(None)
+  // Slips are ceramic: editing carets and selection follow the light look.
   win
   .as_nsappearancecustomization()
   .set_appearance(
-    @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
+    @AppKit.NSAppearance::appearance_named("NSAppearanceNameAqua"),
   )
   win
 }
@@ -391,14 +387,97 @@ fn find_slip_index_for_object(
 }
 
 ///|
-/// Embeddable edge-tally view (flush right-edge tab, right-aligned solid or
-/// hollow ticks, and post-paste `⌘Z` undo chip) shared between the floating
+/// Hollow ticks grow this much taller than solid ones, so their outline has
+/// room for a hole.
+let tally_hollow_grow : Double = 2.0
+
+///|
+/// Outline of the tally tab `w` x `h` (layer space, y up, the screen edge at
+/// x = `w`): left corners rounded, and concave fillets flaring its top and
+/// bottom into the screen edge. `closed` runs back up the screen edge (the
+/// fill and shadow); open, it is the rim the light catches.
+fn tab_silhouette(
+  w : Double,
+  h : Double,
+  closed~ : Bool,
+) -> @Objc2Runtime.CFRetained[@CoreGraphics.CGMutablePath]? {
+  let r = @core.tally_corner_radius.min(h * 0.5)
+  let f = tally_fillet_r
+  let kr = 0.5523 * r
+  let kf = 0.5523 * f
+  let made = @CoreGraphics.cg_path_mutable()
+  if made is Some(path) {
+    path.with_raw(fn(p) {
+      let pp = Some(p)
+      @CoreGraphics.cg_path_move_to_point(pp, None, w, h + f)
+      @CoreGraphics.cg_path_add_curve_to_point(
+        pp,
+        None,
+        w,
+        h + f - kf,
+        w - f + kf,
+        h,
+        w - f,
+        h,
+      )
+      @CoreGraphics.cg_path_add_line_to_point(pp, None, r, h)
+      @CoreGraphics.cg_path_add_curve_to_point(
+        pp,
+        None,
+        r - kr,
+        h,
+        0.0,
+        h - r + kr,
+        0.0,
+        h - r,
+      )
+      @CoreGraphics.cg_path_add_line_to_point(pp, None, 0.0, r)
+      @CoreGraphics.cg_path_add_curve_to_point(
+        pp,
+        None,
+        0.0,
+        r - kr,
+        r - kr,
+        0.0,
+        r,
+        0.0,
+      )
+      @CoreGraphics.cg_path_add_line_to_point(pp, None, w - f, 0.0)
+      @CoreGraphics.cg_path_add_curve_to_point(
+        pp,
+        None,
+        w - f + kf,
+        0.0,
+        w,
+        -f + kf,
+        w,
+        -f,
+      )
+      if closed {
+        @CoreGraphics.cg_path_close_subpath(pp)
+      }
+    })
+  }
+  made
+}
+
+///|
+/// Embeddable edge-tally view (a ceramic tab flush with the right edge and
+/// flared into it, right-aligned solid or hollow graphite ticks, and the
+/// post-paste smoked-glass `⌘Z Undo` chip) shared between the floating
 /// `EdgeTally` window and offscreen film stages.
 pub struct TallyView {
   priv root : @AppKit.NSView
-  /// Clips `tab_glass` so its right corners and rim are cut flush.
+  /// Holds the tab's ceramic plate (see `tab_silhouette`), unclipped so the
+  /// fillets and shadow reach past the tab.
   priv tab_clip : @AppKit.NSView
-  priv tab_glass : GlassView
+  /// Casts the tab's warm shadow from the silhouette.
+  priv tab_plate : @QuartzCore.CALayer
+  /// The ceramic gradient, masked to the silhouette.
+  priv tab_fill : @QuartzCore.CAGradientLayer
+  priv tab_mask : @QuartzCore.CAShapeLayer
+  /// Hairline warm rim along the silhouette, and the light along its top.
+  priv tab_rim : @QuartzCore.CAShapeLayer
   /// Unmasked view holding tick `CALayer`s above `tab_clip` so pop-in scale
   /// can overshoot past the tab's left edge.
   priv ticks_view : @AppKit.NSView
@@ -418,11 +497,39 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
     @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
   )
   let tab_clip = make_passthrough_view(rect)
-  if tab_clip.layer() is Some(layer) {
-    layer.set_masks_to_bounds(true)
+  // The tab is ceramic: opaque, lit from above, flared into the screen edge.
+  let tab_plate = @QuartzCore.CALayer::new()
+  let (sr, sg, sb, _) = shade(1.0)
+  tab_plate.set_shadow(
+    r=sr,
+    g=sg,
+    b=sb,
+    opacity=0.36,
+    offset_x=-1.5,
+    offset_y=-2.5,
+    radius=3.5,
+  )
+  let tab_fill = @QuartzCore.CAGradientLayer::new()
+  let (plate, stops) = ceramic_plate()
+  tab_fill.set_colors_rgba(plate[:])
+  tab_fill.set_location_stops(stops[:])
+  tab_fill.set_start_point(@CoreFoundation.CGPoint::new(0.5, 1.0))
+  tab_fill.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
+  let tab_mask = @QuartzCore.CAShapeLayer::new()
+  tab_fill.as_calayer().set_mask(Some(tab_mask.as_calayer()))
+  let tab_rim = @QuartzCore.CAShapeLayer::new()
+  tab_rim.set_fill_color(None)
+  tab_rim.set_stroke_color(Some(cg_rgba(shade(0.34))))
+  tab_rim.set_line_width(1.0)
+  for l in [tab_plate, tab_fill.as_calayer(), tab_rim.as_calayer()] {
+    l.set_contents_scale(2.0)
   }
-  let tab_glass = GlassView::new(live~)
-  tab_clip.add_subview(tab_glass.view())
+  tab_plate.add_sublayer(tab_fill.as_calayer())
+  tab_plate.add_sublayer(tab_rim.as_calayer())
+  if tab_clip.layer() is Some(layer) {
+    layer.set_masks_to_bounds(false)
+    layer.add_sublayer(tab_plate)
+  }
   root.add_subview(tab_clip)
 
   let ticks_view = make_passthrough_view(rect)
@@ -432,20 +539,16 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
   root.add_subview(ticks_view)
 
   let undo_chip = make_undo_chip_view(rect, on_undo)
-  let undo_glass = GlassView::new(live~)
+  let undo_glass = GlassView::new(live~, material=Smoke)
+  undo_glass.set_shadow(true)
   undo_chip.add_subview(undo_glass.view())
-  let undo_label = @AppKit.NSTextField::label("⌘Z")
+  let undo_label = @AppKit.NSTextField::label("⌘Z Undo")
   undo_label
   .as_nscontrol()
   .set_font(
-    Some(
-      @AppKit.NSFont::monospaced_system_font_of_size(
-        tally_undo_font_size,
-        weight=0.0,
-      ),
-    ),
+    Some(@AppKit.NSFont::system_font_of_size_weight(tally_undo_font_size, 0.23)),
   )
-  undo_label.set_text_color(Some(tally_ink_color(1.0)))
+  undo_label.set_text_color(Some(ink_color(@ui.ink_bone)))
   undo_label.as_nscontrol().size_to_fit()
   undo_chip.add_subview(undo_label.as_nsview())
   undo_chip.set_hidden(true)
@@ -453,7 +556,10 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
   {
     root,
     tab_clip,
-    tab_glass,
+    tab_plate,
+    tab_fill,
+    tab_mask,
+    tab_rim,
     ticks_view,
     ticks: [],
     undo_chip,
@@ -472,7 +578,7 @@ fn TallyView::undo_chip_size(self : TallyView) -> (Double, Double) {
   let sz = self.undo_label.as_nsview().frame().size
   // NSTextField::label adds ~2 pt horizontal cell padding per side and
   // ~1.5 pt vertical line-height lead; subtract them so the visible ink
-  // sits at the spec's 5 × 6 pt padding.
+  // sits at `tally_undo_pad_y` × `tally_undo_pad_x`.
   let w = ((sz.width - 4.0).max(0.0) + 2.0 * @core.tally_undo_pad_x).round()
   let h = ((sz.height - 3.0).max(tally_undo_font_size) +
   2.0 * @core.tally_undo_pad_y).round()
@@ -525,20 +631,29 @@ fn TallyView::layout_in(
   )
   self.undo_chip.set_hidden(!is_undo)
 
-  let fill_cg = tally_ink_color(0.9).cg_color()
-  let outline_cg = dim_ink_color().cg_color()
+  let tick_cg = ink_color(@ui.ink_primary).cg_color()
   @QuartzCore.CATransaction::without_actions(fn() {
-    // Extend past the right clip edge by the corner radius + rim width so the
-    // right corners and rim are cut flush at the screen edge.
-    self.tab_glass.set_frame(
-      @CoreFoundation.CGRect::new(
-        0.0,
-        0.0,
-        tab.w + @core.tally_corner_radius + 1.0,
-        tab.h,
-      ),
-      @core.tally_corner_radius,
-    )
+    // Paths are in tab space; the gradient also covers the fillets above
+    // and below the tab, and the mask sits back at the tab's origin in it.
+    let f = tally_fillet_r
+    let tab_rect = @CoreFoundation.CGRect::new(0.0, 0.0, tab.w, tab.h)
+    self.tab_plate.set_frame(tab_rect)
+    self.tab_rim.as_calayer().set_frame(tab_rect)
+    self.tab_fill
+    .as_calayer()
+    .set_frame(@CoreFoundation.CGRect::new(0.0, -f, tab.w, tab.h + 2.0 * f))
+    self.tab_mask
+    .as_calayer()
+    .set_frame(@CoreFoundation.CGRect::new(0.0, f, tab.w, tab.h))
+    if tab_silhouette(tab.w, tab.h, closed=true) is Some(closed) {
+      closed.with_raw(fn(p) {
+        self.tab_mask.set_path(Some(p.as_cgpath()))
+        self.tab_plate.set_shadow_path(Some(p.as_cgpath()))
+      })
+    }
+    if tab_silhouette(tab.w, tab.h, closed=false) is Some(open) {
+      open.with_raw(fn(p) { self.tab_rim.set_path(Some(p.as_cgpath())) })
+    }
     while self.ticks.length() > widths.length() {
       if self.ticks.pop() is Some(old) {
         old.remove_from_superlayer()
@@ -562,11 +677,15 @@ fn TallyView::layout_in(
         @CoreFoundation.CGPoint::new(tf.x + tf.w, tf.y + tf.h * 0.5),
       )
       if is_undo {
+        // Hollow: a graphite outline, a little taller so the hole shows.
+        layer.set_bounds(
+          @CoreFoundation.CGRect::new(0.0, 0.0, tf.w, tf.h + tally_hollow_grow),
+        )
         layer.set_background_color(None)
-        layer.set_border_width(1.0)
-        layer.set_border_color(Some(outline_cg))
+        layer.set_border_width(1.1)
+        layer.set_border_color(Some(tick_cg))
       } else {
-        layer.set_background_color(Some(fill_cg))
+        layer.set_background_color(Some(tick_cg))
         layer.set_border_width(0.0)
         layer.set_border_color(None)
       }

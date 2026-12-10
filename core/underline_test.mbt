@@ -56,10 +56,10 @@ test "underline: card, label and fill" {
 test "voice tab: parts per state set its width" {
   let bars = @core.voice_tab_bars_w()
   assert_eq(bars, 12.0 * 2.5 + 11.0 * 2.0)
-  // Recording: pad, dot, gap, bars, gap, timer, pad.
+  // Recording: pad, sphere, gap, bars, gap, timer, pad.
   assert_eq(
     @core.voice_tab_width(Wave([], seconds=4), label_w=28.0),
-    (22.0 + 7.0 + 8.0 + bars + 8.0 + 28.0).round(),
+    (22.0 + 9.0 + 8.0 + bars + 8.0 + 28.0).round(),
   )
   // Transcribing: no dot.
   assert_eq(

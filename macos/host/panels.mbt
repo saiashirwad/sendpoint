@@ -31,16 +31,17 @@ fn style_floating_panel(
   height : Double,
   live~ : Bool,
 ) -> (GlassView, @AppKit.NSView) {
-  // The card's glass casts its own shadow, which follows it during motion.
+  // The card casts its own shadow, which follows it during motion. Ceramic
+  // is light: text views, carets and selection follow the light appearance.
   configure_floating_window(win, ignores_mouse=false)
   win.set_movable_by_window_background(true)
   win
   .as_nsappearancecustomization()
   .set_appearance(
-    @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
+    @AppKit.NSAppearance::appearance_named("NSAppearanceNameAqua"),
   )
   // The window is a clear canvas a little larger than the card. The card
-  // is drawn inside it: a glass backdrop (with its own layer shadow) and
+  // is drawn inside it: a material backdrop (with its own layer shadow) and
   // a rounded clip view that will hold the UiNative root. Card motion only
   // moves/resizes these layers, never the window, and never re-lays out.
   let content = @AppKit.NSView::with_frame(
@@ -485,6 +486,8 @@ pub fn Panels::new(
     val: fn(s) { emit(@ui.Core(@core.Edit(s))) },
   }
 
+  // Keys, wells and the sphere on the card are drawn by the `glass` view.
+  register_glass_view(card_surface, live=!offscreen)
   card_surface.define_view(
     "note-editor",
     @UiNativeReconciler.CustomViewSpec::make(
@@ -767,7 +770,7 @@ pub fn Panels::new(
     )
   }
   if !offscreen {
-    backdrop.set_shadow(opacity=0.38, radius=18.0, offset_y=-8.0)
+    backdrop.set_shadow(true)
   }
   // An AnimValue starting anywhere in the card wakes the frame driver.
   panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
@@ -832,7 +835,6 @@ fn Panels::apply_card(
     panel_corner_radius(f.h)
   }
   self.backdrop.set_frame(r, radius)
-  self.backdrop.fit_shadow(f.w, f.h, radius)
   self.clip.set_frame(r)
   if self.clip.layer() is Some(layer) {
     layer.set_corner_radius(radius)
@@ -1641,6 +1643,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.card_root.send(@ui.CardMsg::SetPassageTie(tie))
   let note = @ui.shows_note(world, tie.uses_underline())
   self.note_shape = note
+  self.backdrop.set_material(@ui.card_material(world))
   let text_h = self.note_text_h.val
   let target_w = card_width_for_world(world, self.passage, tie)
   let target_h = card_height_for_world(world, tie, text_h)

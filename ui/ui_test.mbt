@@ -181,13 +181,17 @@ test "card_app unified panel headless tests" {
   root.send(@ui.CardMsg::SyncWorld(world_settings))
   root.flush()
   assert_true(host.node_by_testid("settings-panel") is Some(_))
+  // A set shortcut is one keycap per key; an unset one is a well reading "off".
   assert_eq(
-    host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()),
-    "⌃⌘N",
+    [0, 1, 2].map(fn(i) {
+      host.text_of(host.node_by_testid("shortcut-rec-note-key-\{i}").unwrap())
+    }),
+    ["⌃", "⌘", "N"],
   )
+  assert_true(host.node_by_testid("shortcut-rec-note-key-3") is None)
   assert_eq(
     host.text_of(host.node_by_testid("shortcut-rec-clear-label").unwrap()),
-    "Off",
+    "off",
   )
 
   emitted.clear()
@@ -349,17 +353,19 @@ test "queue toggle, hint fade, and recording capsule" {
 ///|
 test "note size follows the passage and the text" {
   let cfg = @core.Config::default()
-  // Default 15 pt text advances 22 pt a line; 7 pt padding above and below.
-  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 36.0)
-  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=false), 36.0)
-  assert_eq(@ui.note_height(cfg, content_h=44.0, excerpt=false), 58.0)
+  // Default 15 pt text advances 22 pt a line; 9 pt padding above and below
+  // keeps the text clear of the ceramic lip.
+  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 40.0)
+  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=false), 40.0)
+  assert_eq(@ui.note_height(cfg, content_h=44.0, excerpt=false), 62.0)
   // Past `config.lines` the editor scrolls instead of growing.
-  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 80.0)
+  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 84.0)
   // The pointer excerpt adds one mono row above the editor.
-  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=true), 52.0)
+  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=true), 56.0)
 
   assert_eq(@ui.note_width(cfg, None), cfg.width)
-  assert_eq(@ui.note_width(cfg, Some(300.0)), 320.0)
+  // The passage plus 14 pt either side.
+  assert_eq(@ui.note_width(cfg, Some(300.0)), 328.0)
   assert_eq(@ui.note_width(cfg, Some(40.0)), 260.0)
   assert_eq(@ui.note_width(cfg, Some(900.0)), cfg.width)
 
@@ -629,4 +635,25 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
   assert_true(host.node_by_testid("slips-list") is None)
 
   root.dispose()
+}
+
+///|
+test "card material: smoked while recording, clear while transcribing, else ceramic" {
+  let world = @core.World::default()
+  let draft = @core.Draft::new(quote="q", body="")
+  assert_eq(@ui.card_material(world), @ui.Ceramic)
+  assert_eq(
+    @ui.card_material({
+      ..world,
+      mode: Recording(draft, save=true, latched=false, down_ms=0L),
+    }),
+    @ui.Smoke,
+  )
+  assert_eq(
+    @ui.card_material({ ..world, mode: Transcribing(draft, save=true), }),
+    @ui.Clear,
+  )
+  for m in [@ui.Ceramic, @ui.Smoke, @ui.Clear, @ui.Key, @ui.Well, @ui.Sphere] {
+    assert_eq(@ui.Material::from_name(m.name()), m)
+  }
 }
