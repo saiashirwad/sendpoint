@@ -227,7 +227,8 @@ static pthread_mutex_t s_engine_mu = PTHREAD_MUTEX_INITIALIZER;
 static const SherpaOnnxOfflineRecognizer *s_asr_engine = NULL;
 static int s_asr_is_qwen3 = 0;
 /* Silero VAD next to the recognizer, under s_engine_mu; NULL when its model
-   could not be fetched (takes then pass on the level gate alone). */
+   could not be fetched (then only takes that pass the fixed level threshold
+   are transcribed, as Hex does without a speech detector). */
 static const SherpaOnnxVoiceActivityDetector *s_vad = NULL;
 static _Atomic int32_t s_load_gen = 0;
 
@@ -402,12 +403,13 @@ static void sp_tap_buffer(AVAudioPCMBuffer *buffer, AVAudioConverter *converter)
       *outStatus = AVAudioConverterInputStatus_HaveData;
       return buffer;
     }];
+    /* Pushed under the converter lock so a final drain never lands first. */
+    float *const *outCh = [outBuf floatChannelData];
+    if (err == nil && [outBuf frameLength] > 0 && outCh != NULL && outCh[0] != NULL) {
+      sp_capture_push(outCh[0], (size_t)[outBuf frameLength]);
+    }
   }
   pthread_mutex_unlock(&s_conv_mu);
-  float *const *outCh = [outBuf floatChannelData];
-  if (err == nil && [outBuf frameLength] > 0 && outCh != NULL && outCh[0] != NULL) {
-    sp_capture_push(outCh[0], (size_t)[outBuf frameLength]);
-  }
   [outBuf release];
 }
 
@@ -525,7 +527,6 @@ static int sp_engine_start(char *err, size_t err_cap) {
     return 0;
   }
   s_engine_running = 1;
-  sp_listen_for_route_changes();
   return 1;
 }
 
@@ -554,6 +555,7 @@ void mbt_sp_mic_set_warm(int32_t want) {
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
     s_warm_wanted = wanted;
+    if (wanted) sp_listen_for_route_changes();
     sp_apply_warm();
   }
   objc2_gil_restore(tok);
@@ -611,6 +613,7 @@ static int sp_model_dir_ready(const char *dir, int is_qwen3) {
  @public
   int32_t _gen;
   int32_t _lastPct;
+  BOOL _report;
   dispatch_semaphore_t _sem;
   NSString *_destArchivePath;
   NSString *_errorMsg;
@@ -635,7 +638,7 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
     int32_t pct = (int32_t)((totalBytesWritten * 100) / totalBytesExpectedToWrite);
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
-    if (pct != _lastPct) {
+    if (_report && pct != _lastPct) {
       _lastPct = pct;
       sp_evt_push(SP_EVT_VOICE_STATE, 1, pct, "");
     }
@@ -676,21 +679,23 @@ didCompleteWithError:(NSError *)error {
 
 @end
 
-/* Downloads `url` to `dest_path`, reporting progress. Returns 0 with
+/* Downloads `url` to `dest_path`, reporting progress when `report`. Returns 0 with
    `err_buf` set on failure, or with it empty when a newer load superseded
    this one. */
 static int sp_download_url(const char *url_str,
                            NSString *dest_path,
                            int32_t gen,
+                           BOOL report,
                            char *err_buf,
                            size_t err_cap) {
   NSFileManager *fm = [NSFileManager defaultManager];
   [fm removeItemAtPath:dest_path error:nil];
-  sp_evt_push(SP_EVT_VOICE_STATE, 1, 0, "");
+  if (report) sp_evt_push(SP_EVT_VOICE_STATE, 1, 0, "");
 
   SpModelDownloader *dl = [[SpModelDownloader alloc] init];
   dl->_gen = gen;
   dl->_lastPct = 0;
+  dl->_report = report;
   dl->_sem = dispatch_semaphore_create(0);
   dl->_destArchivePath = [dest_path retain];
   dl->_errorMsg = nil;
@@ -752,7 +757,7 @@ static int sp_download_and_extract(const sp_model_spec_t *spec,
     NSString *stagePath = [rootPath stringByAppendingPathComponent:
         [NSString stringWithFormat:@".stage-%d", gen]];
     [fm removeItemAtPath:stagePath error:nil];
-    if (!sp_download_url(spec->url, archivePath, gen, err_buf, err_cap)) return 0;
+    if (!sp_download_url(spec->url, archivePath, gen, YES, err_buf, err_cap)) return 0;
 
     sp_evt_push(SP_EVT_VOICE_STATE, 0, 0, "");
     [fm createDirectoryAtPath:stagePath withIntermediateDirectories:YES attributes:nil error:nil];
@@ -857,7 +862,7 @@ static const SherpaOnnxVoiceActivityDetector *sp_load_vad(const char *models_roo
     err[0] = '\0';
     @autoreleasepool {
       NSString *part = [NSString stringWithFormat:@"%s/.%s-%d.part", models_root, SP_VAD_FILE, gen];
-      if (sp_download_url(SP_VAD_URL, part, gen, err, sizeof(err))) {
+      if (sp_download_url(SP_VAD_URL, part, gen, NO, err, sizeof(err))) {
         [[NSFileManager defaultManager] moveItemAtPath:part
                                                 toPath:[NSString stringWithUTF8String:path]
                                                  error:nil];
