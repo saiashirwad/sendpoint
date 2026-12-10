@@ -414,18 +414,10 @@ pub fn card_height_for_world(
   tie : @core.PassageTie,
   note_text_h : Double,
 ) -> Double {
-  let quote_hidden = tie.beside_passage()
+  let excerpt = @ui.note_excerpt(world, beside_passage=tie.beside_passage())
+    is Some(_)
   if @ui.shows_note(world, tie.uses_underline()) {
-    let quote = match world.mode {
-      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
-      VoicePreview(..) =>
-        world.preview_note().map(fn(note) { note.quote() }).unwrap_or("")
-      _ => ""
-    }
-    return @ui.note_height(
-      content_h=note_text_h,
-      excerpt=@ui.note_shows_excerpt(quote, quote_hidden),
-    )
+    return @ui.note_height(content_h=note_text_h, excerpt~)
   }
   match world.mode {
     Notice(_, ..) => return 36.0
@@ -444,15 +436,7 @@ pub fn card_height_for_world(
   }
   let line_h = @ui.note_line_h
   let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..) =>
-      (
-        if @ui.note_shows_excerpt(d.quote(), quote_hidden) {
-          24.0 + gap
-        } else {
-          0.0
-        },
-        64.0,
-      )
+    VoiceSetup(_, ..) => (if excerpt { 24.0 + gap } else { 0.0 }, 64.0)
     _ => (0.0, (@ui.note_max_lines.to_double() * line_h).max(64.0))
   }
   pad + quote_row + body + gap + footer
@@ -1757,6 +1741,21 @@ fn coarse_anchor(a : @core.ElementAnchor) -> Bool {
 }
 
 ///|
+/// What the ring marks: the aim of the take or note, and while a point note's
+/// transcript shows, the element it was spoken about (the note above it has
+/// no line naming it).
+fn ring_aim(world : @core.World) -> @core.Aim {
+  match world.mode {
+    VoicePreview(..) =>
+      match world.preview_note().bind(fn(note) { note.element() }) {
+        Some(el) => On(el)
+        None => Off
+      }
+    mode => mode_aim(mode)
+  }
+}
+
+///|
 /// Whether the aim loop hit-tests for `mode`: a point take until its first
 /// word locks the element, and a typed point note until its first element
 /// answers.
@@ -1789,7 +1788,7 @@ fn Panels::tie_element(self : Panels, anchor : @core.ElementAnchor) -> Unit {
 /// pointer until one answers; hidden for every other note), lock it once the
 /// take hears a word, and run the aim loop until then.
 fn Panels::sync_element(self : Panels, world : @core.World) -> Unit {
-  match mode_aim(world.mode) {
+  match ring_aim(world) {
     On(anchor) => {
       if !self.offscreen {
         self.ring.show(anchor)

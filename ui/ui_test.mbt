@@ -380,9 +380,37 @@ test "note size follows the passage and the text" {
   assert_eq(@ui.note_width(Some(900.0)), @ui.note_max_width)
 
   let quoted = @core.Draft::new(target=Passage("q"), body="")
-  assert_true(@ui.note_shows_excerpt("q", false))
-  assert_true(!@ui.note_shows_excerpt("q", true))
-  assert_true(!@ui.note_shows_excerpt("", false))
+  let drafting = (d : @core.Draft) => {
+    ..@core.World::default(),
+    mode: Drafting(d, queue_open=false, view=Capture),
+  }
+  // The quote shows above the note only with no passage on screen.
+  assert_eq(@ui.note_excerpt(drafting(quoted), beside_passage=false), Some("q"))
+  assert_eq(@ui.note_excerpt(drafting(quoted), beside_passage=true), None)
+  assert_eq(
+    @ui.note_excerpt(drafting(@core.Draft::new()), beside_passage=false),
+    None,
+  )
+  // A point note has no line: the ring names its element.
+  let share : @core.ElementAnchor = {
+    app: "Finder",
+    role: "button",
+    label: "Share",
+    help: "",
+    window: "texoport",
+    page: "",
+    link: "",
+    file: "",
+    dom: "",
+    frame: { x: 0.0, y: 0.0, w: 1.0, h: 1.0, },
+  }
+  assert_eq(
+    @ui.note_excerpt(
+      drafting(@core.Draft::new(target=Element(share))),
+      beside_passage=false,
+    ),
+    None,
+  )
 
   assert_true(@ui.is_note(Drafting(quoted, queue_open=false, view=Capture)))
   assert_true(@ui.is_note(Drafting(quoted, queue_open=true, view=Capture)))

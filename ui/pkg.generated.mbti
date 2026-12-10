@@ -21,9 +21,9 @@ pub fn card_material(@core.World) -> Material
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
-pub fn excerpt_line(String, @core.ElementAnchor?) -> String
-
 pub fn is_note(@core.Mode) -> Bool
+
+pub fn note_excerpt(@core.World, beside_passage~ : Bool) -> String?
 
 pub let note_font_size : Double
 
@@ -36,8 +36,6 @@ pub let note_max_lines : Int32
 pub let note_max_width : Double
 
 pub let note_radius : Double
-
-pub fn note_shows_excerpt(String, Bool) -> Bool
 
 pub fn note_width(Double?) -> Double
 

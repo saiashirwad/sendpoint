@@ -1512,6 +1512,41 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       fail("point take shows the card instead of the voice tab")
     }
 
+    // A point note, typed or spoken: the ring names the element, so the note
+    // is one row with no line about it.
+    let element_note_shot = (name : String, w : @core.World) => {
+      // Tied as on screen (`tie_element`): an approximate passage.
+      panels.stage_passage(Some(share.frame.w), last_line~, approximate=true)
+      panels.render(w)
+      panels.flush()
+      if cs.node_by_testid("excerpt-text") is Some(_) ||
+        cs.frame_by_testid("card-root").map(r => r.h) != Some(38.0) {
+        fail("\{name}: a point note is not one bare row")
+      }
+      if !cs.capture_window_png("\{shot_dir}/card-\{name}.png") {
+        fail("capture card-\{name}.png")
+      }
+    }
+    element_note_shot("element-note", {
+      ..w_draft,
+      mode: @core.Drafting(
+        @core.Draft::new(body="", target=Element(share)),
+        queue_open=false,
+        view=Capture,
+      ),
+    })
+    element_note_shot(
+      "element-preview",
+      with_preview(
+        w_draft,
+        @core.Note::new(
+          anchor=Element(share),
+          body="Share should open the sheet, not a menu.",
+        ),
+        3,
+      ),
+    )
+
     // VoicePreview click-away: clicking outside closes the preview via
     // PreviewElapsed (keeping the note, hiding card & underline), clicking
     // inside edits it, and outside clicks in other modes change nothing.

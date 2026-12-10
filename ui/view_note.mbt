@@ -104,16 +104,26 @@ pub fn note_height(content_h~ : Double, excerpt~ : Bool) -> Double {
 }
 
 ///|
-/// The note shows the quote only when there is no passage on screen to point
-/// at (the pointer fallback).
-pub fn note_shows_excerpt(quote : String, beside_passage : Bool) -> Bool {
-  !quote.is_empty() && !beside_passage
+/// The line above the note: its quoted passage, only when there is no passage
+/// on screen to point at (the pointer fallback). A point note has none, as the
+/// ring names its element. The view and the card height both ask this.
+pub fn note_excerpt(world : @core.World, beside_passage~ : Bool) -> String? {
+  let quote = match world.mode {
+    Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
+    VoicePreview(..) => world.preview_note().map(n => n.quote()).unwrap_or("")
+    _ => ""
+  }
+  if quote.is_empty() || beside_passage {
+    None
+  } else {
+    Some(quote)
+  }
 }
 
 ///|
-/// The one line a note shows about what it is for: its element's headline, or
+/// The one line a slip shows about what it is for: its element's headline, or
 /// its quoted passage.
-pub fn excerpt_line(quote : String, element : @core.ElementAnchor?) -> String {
+fn excerpt_line(quote : String, element : @core.ElementAnchor?) -> String {
   match element {
     Some(el) => el.headline()
     None => quote
@@ -139,32 +149,15 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           ),
         ]
       }
-      note_row(
-        m,
-        excerpt_line(d.quote(), d.element()),
-        d.body,
-        "Add a note…",
-        true,
-        ret,
-        note_return_w,
-      )
+      note_row(m, d.body, "Add a note…", true, ret, note_return_w)
     }
     // Typing into it is "type instead": the first keystroke leaves the
     // voice setup for the note (see `update_model`).
     VoiceSetup(d, ..) =>
-      note_row(
-        m,
-        excerpt_line(d.quote(), d.element()),
-        d.body,
-        "Type instead…",
-        true,
-        [],
-        note_return_w,
-      )
+      note_row(m, d.body, "Type instead…", true, [], note_return_w)
     VoicePreview(..) if m.world.preview_note() is Some(note) =>
       note_row(
         m,
-        excerpt_line(note.quote(), note.element()),
         note.body,
         "",
         false,
@@ -178,17 +171,16 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         ],
         note_edit_w,
       )
-    _ => note_row(m, "", "", "", false, [], note_return_w)
+    _ => note_row(m, "", "", false, [], note_return_w)
   }
 }
 
 ///|
 /// One note row: the editor holding `body`, a `trailing` key in a fixed
 /// slot at the right (on the last line as the note grows), and the pointer
-/// excerpt of `quote` above when there is no passage on screen.
+/// excerpt above when there is no passage on screen (`note_excerpt`).
 fn note_row(
   m : CardModel,
-  quote : String,
   body : String,
   placeholder : String,
   editable : Bool,
@@ -198,7 +190,8 @@ fn note_row(
   let line_h = note_line_h
   let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if note_shows_excerpt(quote, m.passage_tie.beside_passage()) {
+  if note_excerpt(m.world, beside_passage=m.passage_tie.beside_passage())
+    is Some(quote) {
     kids.push(
       @UiNative.hstack(
         height=note_excerpt_h,
