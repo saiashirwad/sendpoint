@@ -68,8 +68,8 @@ a { color: inherit; }
 ::selection { background: var(--sel); }
 
 /* ── the page ── */
-.page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 72px; }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 28px; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .actions.small { gap: 8px; flex-wrap: nowrap; }
 .actions.small .btn { height: 32px; padding: 0 13px; gap: 7px; font-size: 0.8rem; }
 .brand {
@@ -80,7 +80,13 @@ a { color: inherit; }
 
 /* ── the film: one Claude Code window ── */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.film { position: relative; margin-top: 56px; }
+/* The demo fills the first screen with its window centred in the viewport:
+   it slides up under the header (60px tall), and its top padding clears the
+   header so the window, with the keys row under it, sits a hair below centre. */
+.film {
+  position: relative; min-height: 100svh; margin-top: -60px; padding: 84px 0 24px;
+  display: flex; flex-direction: column; justify-content: center;
+}
 .term {
   /* a fixed window: a long paste grows the prompt into the transcript, not the page */
   position: relative; display: flex; flex-direction: column; height: 540px;
@@ -178,7 +184,7 @@ a { color: inherit; }
 .keys span { margin-left: 6px; }
 
 
-.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+.end { padding-top: 22px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn {
   display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 999px;
@@ -268,13 +274,10 @@ a { color: inherit; }
 }
 .cursor.on { opacity: 1; }
 
-@media (max-width: 480px) {
-  .actions.small .long { display: none; }
-  .actions.small .btn { padding: 0 11px; }
-}
 @media (max-width: 720px) {
   body { font-size: 16px; }
-  .page { padding: 20px 18px 56px; }
+  .page { padding: 20px 18px 24px; }
+  .film { margin-top: -52px; padding: 72px 0 20px; }
   .term { font-size: 11.5px; line-height: 17px; }
   .row { min-height: 17px; }
   .term { height: 520px; }
