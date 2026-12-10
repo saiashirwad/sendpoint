@@ -31,16 +31,12 @@ test "card_app unified panel headless tests" {
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
   // 1. Drafting with empty quote: the note is the editor alone, no footer.
-  let world_empty = @core.World::default().with_stack(sid(0), fn(s) {
-    { ..s, notes: [@core.Note::new(quote="q1", body="b1")], }
+  let world_empty = @core.World::default().with_stack(sid(0), fn(_) {
+    { notes: [@core.Note::new(anchor=Passage("q1"), body="b1")], }
   })
   let world_empty : @core.World = {
     ..world_empty,
-    mode: Drafting(
-      @core.Draft::new(quote="", body=""),
-      queue_open=false,
-      view=Capture,
-    ),
+    mode: Drafting(@core.Draft::new(body=""), queue_open=false, view=Capture),
   }
   root.send(@ui.CardMsg::SyncWorld(world_empty))
   root.flush()
@@ -57,7 +53,7 @@ test "card_app unified panel headless tests" {
   let world_quote : @core.World = {
     ..world_empty,
     mode: Drafting(
-      @core.Draft::new(quote="one two three", body="hello"),
+      @core.Draft::new(target=Passage("one two three"), body="hello"),
       queue_open=false,
       view=Capture,
     ),
@@ -83,7 +79,7 @@ test "card_app unified panel headless tests" {
   let world_detached : @core.World = {
     ..world_empty,
     mode: Drafting(
-      @core.Draft::new(quote="", body="hello", detached_quote="one two three"),
+      @core.Draft::new(body="hello", shadow_quote="one two three"),
       queue_open=false,
       view=Capture,
     ),
@@ -96,11 +92,7 @@ test "card_app unified panel headless tests" {
   // 3. Queue open keeps the card as the slim note (slips live by the tally).
   let world_drawer : @core.World = {
     ..world_empty,
-    mode: Drafting(
-      @core.Draft::new(quote="", body=""),
-      queue_open=true,
-      view=Capture,
-    ),
+    mode: Drafting(@core.Draft::new(body=""), queue_open=true, view=Capture),
   }
   root.send(@ui.CardMsg::SyncWorld(world_drawer))
   root.flush()
@@ -112,7 +104,7 @@ test "card_app unified panel headless tests" {
   let mut world_rec : @core.World = {
     ..world_empty,
     mode: Recording(
-      @core.Draft::new(quote="", body=""),
+      @core.Draft::new(body=""),
       dest=IntoStack,
       latched=false,
       down_ms=0L,
@@ -133,7 +125,7 @@ test "card_app unified panel headless tests" {
 
   let world_trans : @core.World = {
     ..world_rec,
-    mode: Transcribing(@core.Draft::new(quote="", body=""), dest=IntoStack),
+    mode: Transcribing(@core.Draft::new(body=""), dest=IntoStack),
   }
   root.send(@ui.CardMsg::SyncWorld(world_trans))
   root.flush()
@@ -172,11 +164,7 @@ test "card_app unified panel headless tests" {
 
   let world_settings : @core.World = {
     ..world_empty,
-    mode: Drafting(
-      @core.Draft::new(quote="", body=""),
-      queue_open=false,
-      view=Settings,
-    ),
+    mode: Drafting(@core.Draft::new(body=""), queue_open=false, view=Settings),
   }
   root.send(@ui.CardMsg::SyncWorld(world_settings))
   root.flush()
@@ -262,9 +250,9 @@ test "queue toggle, hint fade, and recording capsule" {
     ),
   )
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
-  let draft = @core.Draft::new(quote="", body="")
-  let world = @core.World::default().with_stack(sid(0), fn(s) {
-    { ..s, notes: [@core.Note::new(body="a"), @core.Note::new(body="b")], }
+  let draft = @core.Draft::new(body="")
+  let world = @core.World::default().with_stack(sid(0), fn(_) {
+    { notes: [@core.Note::new(body="a"), @core.Note::new(body="b")], }
   })
   let drafting : @core.World = {
     ..world,
@@ -339,7 +327,7 @@ test "queue toggle, hint fade, and recording capsule" {
     @ui.CardMsg::SyncWorld({
       ..rec,
       mode: Recording(
-        @core.Draft::new(quote="first line\nsecond line", body=""),
+        @core.Draft::new(target=Passage("first line\nsecond line"), body=""),
         dest=IntoStack,
         latched=false,
         down_ms=0L,
@@ -383,7 +371,7 @@ test "note size follows the passage and the text" {
   assert_eq(@ui.note_width(Some(40.0)), 260.0)
   assert_eq(@ui.note_width(Some(900.0)), @ui.note_max_width)
 
-  let quoted = @core.Draft::new(quote="q", body="")
+  let quoted = @core.Draft::new(target=Passage("q"), body="")
   assert_true(@ui.note_shows_excerpt("q", false))
   assert_true(!@ui.note_shows_excerpt("q", true))
   assert_true(!@ui.note_shows_excerpt("", false))
@@ -395,7 +383,7 @@ test "note size follows the passage and the text" {
 
 ///|
 test "toggling queue_open keeps the note mounted without bumping focus_seq" {
-  let draft = @core.Draft::new(quote="", body="")
+  let draft = @core.Draft::new(body="")
   let note : @core.World = {
     ..@core.World::default(),
     mode: Drafting(draft, queue_open=false, view=Capture),
@@ -444,7 +432,10 @@ test "beside a passage, preview and voice setup are the note" {
   )
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
   let base = @core.World::default()
-  let note = @core.Note::new(quote="the passage", body="Ship it on Friday")
+  let note = @core.Note::new(
+    anchor=Passage("the passage"),
+    body="Ship it on Friday",
+  )
   let preview : @core.World = {
     ..base,
     mode: VoicePreview(note, preview_id=1),
@@ -452,7 +443,7 @@ test "beside a passage, preview and voice setup are the note" {
   let setup : @core.World = {
     ..base,
     voice: Downloading(64),
-    mode: VoiceSetup(@core.Draft::new(quote="the passage"), save=true),
+    mode: VoiceSetup(@core.Draft::new(target=Passage("the passage")), save=true),
   }
 
   // At the pointer (no passage on screen) the capsules stay.
@@ -536,7 +527,7 @@ test "typing into the voice setup note types instead" {
   let setup : @core.World = {
     ..@core.World::default(),
     voice: Downloading(10),
-    mode: VoiceSetup(@core.Draft::new(quote="q"), save=true),
+    mode: VoiceSetup(@core.Draft::new(target=Passage("q")), save=true),
   }
   let m0 = {
     ..@ui.CardModel::new(@core.World::default()),
@@ -591,23 +582,26 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
   let world = @core.World::default().with_stack(sid(0), fn(s) {
     s.with_notes([
       @core.Note::new(
-        quote="Cache tokens in localStorage",
+        anchor=Passage("Cache tokens in localStorage"),
         body="Use an HttpOnly cookie.",
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
       @core.Note::new(body="Check alignment"),
-      @core.Note::new(body="Wrong label", element={
-        app: "Finder",
-        role: "button",
-        label: "Share",
-        help: "",
-        window: "texoport",
-        page: "",
-        link: "",
-        file: "",
-        dom: "",
-        frame: { x: 0.0, y: 0.0, w: 1.0, h: 1.0, },
-      }),
+      @core.Note::new(
+        body="Wrong label",
+        anchor=Element({
+          app: "Finder",
+          role: "button",
+          label: "Share",
+          help: "",
+          window: "texoport",
+          page: "",
+          link: "",
+          file: "",
+          dom: "",
+          frame: { x: 0.0, y: 0.0, w: 1.0, h: 1.0, },
+        }),
+      ),
     ])
   })
   root.send(@ui.CardMsg::SyncWorld(world))
@@ -670,7 +664,7 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
 ///|
 test "card material: smoked while recording, clear while transcribing, else ceramic" {
   let world = @core.World::default()
-  let draft = @core.Draft::new(quote="q", body="")
+  let draft = @core.Draft::new(target=Passage("q"), body="")
   assert_eq(@ui.card_material(world), @ui.Ceramic)
   assert_eq(
     @ui.card_material({

@@ -1,8 +1,7 @@
 ///|
 /// Element notes: a note anchored to the UI element under the pointer, found
 /// through the macOS Accessibility hit-test. The native side hands over a raw
-/// chain of `AxNode`s; this file turns it into an `ElementAnchor`, and writes
-/// and reads it in the stack Markdown.
+/// chain of `AxNode`s; this file turns it into an `ElementAnchor` and its exported Markdown.
 
 ///|
 /// One raw Accessibility element, as read by the native side.
@@ -477,82 +476,4 @@ pub fn ElementAnchor::paste_lines(self : ElementAnchor) -> Array[String] {
   push_field(lines, "file", self.file)
   push_field(lines, "dom", self.dom)
   lines
-}
-
-///|
-/// The lossless block kept in the stack file.
-pub fn ElementAnchor::storage_lines(self : ElementAnchor) -> Array[String] {
-  let lines = ["Element: \{self.headline()}"]
-  lines.push("app: \{self.app}")
-  lines.push("role: \{self.role}")
-  lines.push("label: \{self.label}")
-  push_field(lines, "window", self.window)
-  push_field(lines, "help", self.help)
-  push_field(lines, "page", self.page)
-  push_field(lines, "link", self.link)
-  push_field(lines, "file", self.file)
-  push_field(lines, "dom", self.dom)
-  let f = self.frame
-  lines.push("frame: \{f.x},\{f.y},\{f.w},\{f.h}")
-  lines
-}
-
-///|
-fn parse_frame(s : String) -> AxRect? {
-  let parts : Array[StringView] = s.split(",").collect()
-  guard parts.length() == 4 else { return None }
-  Some({
-    x: @string.parse_double(parts[0].trim()),
-    y: @string.parse_double(parts[1].trim()),
-    w: @string.parse_double(parts[2].trim()),
-    h: @string.parse_double(parts[3].trim()),
-  }) catch {
-    _ => None
-  }
-}
-
-///|
-/// Read back a storage block. `Some` only when the first line is `Element: `,
-/// every other line is a known `key: value`, and `role` and `frame` are there.
-pub fn ElementAnchor::parse_storage(lines : Array[String]) -> ElementAnchor? {
-  guard !lines.is_empty() && lines[0].has_prefix("Element: ") else {
-    return None
-  }
-  let mut app = ""
-  let mut role = ""
-  let mut label = ""
-  let mut window = ""
-  let mut help = ""
-  let mut page = ""
-  let mut link = ""
-  let mut file = ""
-  let mut dom = ""
-  let mut frame : AxRect? = None
-  let mut has_role = false
-  for i in 1..<lines.length() {
-    guard lines[i].split_once(":") is Some((key, rest)) else { return None }
-    let value = rest.trim_start(chars=" ").to_owned()
-    match key.to_owned() {
-      "app" => app = value
-      "role" => {
-        role = value
-        has_role = true
-      }
-      "label" => label = value
-      "window" => window = value
-      "help" => help = value
-      "page" => page = value
-      "link" => link = value
-      "file" => file = value
-      "dom" => dom = value
-      "frame" =>
-        match parse_frame(value) {
-          Some(r) => frame = Some(r)
-          None => return None
-        }
-      _ => return None
-    }
-  }
-  guard has_role && !role.is_empty() && frame is Some(fr) else { return None }
-  Some({ app, role, label, window, help, page, link, file, dom, frame: fr, })
 }

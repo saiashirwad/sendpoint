@@ -23,7 +23,7 @@ fn slip_item(
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = m.theme.inks()
   let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if !excerpt_line(note.quote, note.element).is_empty() {
+  if !excerpt_line(note.quote(), note.element()).is_empty() {
     content.push(
       @UiNative.hstack(
         width=@core.slip_text_width,
@@ -31,7 +31,7 @@ fn slip_item(
         align=Center,
         [
           @UiNative.label(
-            single_line_excerpt(excerpt_line(note.quote, note.element), 200),
+            single_line_excerpt(excerpt_line(note.quote(), note.element()), 200),
             role=Mono,
             font_size=10.0,
             flex_shrink=1.0,

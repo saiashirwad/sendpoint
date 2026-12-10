@@ -19,10 +19,8 @@ fn joined(body : String, spoken : String) -> String {
 
 ///|
 fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
-  if draft.quote.is_empty() &&
-    draft.detached_quote.is_empty() &&
-    !draft.pointing() {
-    Some({ ..draft, quote: text, })
+  if draft.target is Free && draft.shadow_quote is None {
+    Some({ ..draft, target: Target::passage(text), })
   } else {
     None
   }
@@ -33,8 +31,9 @@ fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
 /// shortcut opened it, else about the selected passage.
 fn point_draft(selection : String, aim : Aim) -> Draft {
   match aim {
-    Off => Draft::new(quote=selection)
-    Seeking | On(_) => Draft::new(quote="", aim~)
+    Off => Draft::new(target=Target::passage(selection))
+    Seeking => Draft::new(target=Seeking)
+    On(el) => Draft::new(target=Element(el))
   }
 }
 
@@ -43,7 +42,7 @@ fn point_draft(selection : String, aim : Aim) -> Draft {
 /// that are not pointing ignore it.
 fn aim_draft(draft : Draft, el : ElementAnchor) -> Draft {
   if draft.pointing() {
-    { ..draft, aim: On(el), }
+    { ..draft, target: Element(el), }
   } else {
     draft
   }
@@ -51,11 +50,12 @@ fn aim_draft(draft : Draft, el : ElementAnchor) -> Draft {
 
 ///|
 fn draft_to_note(draft : Draft) -> Note {
-  Note::new(
-    quote=trimmed(draft.quote),
-    body=trimmed(draft.body),
-    element?=draft.element(),
-  )
+  let anchor = match draft.target {
+    Passage(q) => Anchor::passage(trimmed(q))
+    Element(el) => Element(el)
+    Free | Seeking => Free
+  }
+  Note::new(anchor~, body=trimmed(draft.body))
 }
 
 ///|
@@ -163,13 +163,7 @@ fn handle_final(
     for i in 0..<drafts.length() {
       if !trimmed(cleaned[i]).is_empty() {
         let d = drafts[i]
-        let next_draft = Draft::new(
-          quote=d.quote,
-          detached_quote=d.detached_quote,
-          body=joined(d.body, cleaned[i]),
-          aim=d.aim,
-        )
-        notes.push(draft_to_note(next_draft))
+        notes.push(draft_to_note({ ..d, body: joined(d.body, cleaned[i]), }))
       }
     }
     guard !notes.is_empty() else { return notice(nothing_recorded, []) }
@@ -187,12 +181,7 @@ fn handle_final(
     )
   }
   let kept = cleaned.filter(fn(p) { !trimmed(p).is_empty() })
-  let next_draft = Draft::new(
-    quote=draft.quote,
-    detached_quote=draft.detached_quote,
-    body=joined(draft.body, kept.join(" ")),
-    aim=draft.aim,
-  )
+  let next_draft = { ..draft, body: joined(draft.body, kept.join(" ")), }
   match dest {
     IntoNote =>
       (
@@ -356,21 +345,13 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
         )
       } else {
         Some(
-          start_take(
-            w,
-            Draft::new(quote=""),
-            IntoApp(editable=target_editable),
-            now_ms,
-          ),
+          start_take(w, Draft::new(), IntoApp(editable=target_editable), now_ms),
         )
       }
     ToggleDrawer =>
       Some(
         (
-          {
-            ..w,
-            mode: Drafting(Draft::new(quote=""), queue_open=true, view=Capture),
-          },
+          { ..w, mode: Drafting(Draft::new(), queue_open=true, view=Capture), },
           [],
         ),
       )
@@ -379,11 +360,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
         (
           {
             ..w,
-            mode: Drafting(
-              Draft::new(quote=""),
-              queue_open=false,
-              view=Settings,
-            ),
+            mode: Drafting(Draft::new(), queue_open=false, view=Settings),
           },
           [],
         ),
@@ -397,14 +374,12 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
           let (updated_stack, popped) = w.active_stack().pop_note()
           let next_w = w.with_active_stack(fn(_) { updated_stack })
           let effs = if popped is Some(_) { [Save] } else { [] }
-          let draft = Draft::new(
-            quote=note.quote,
-            body=note.body,
-            aim=match note.element {
-              Some(el) => On(el)
-              None => Off
-            },
-          )
+          let target = match note.anchor {
+            Passage(q) => Target::Passage(q)
+            Element(el) => Target::Element(el)
+            Free => Target::Free
+          }
+          let draft = Draft::new(target~, body=note.body)
           Some(
             (
               {
@@ -479,13 +454,13 @@ fn step_drafting(
         ),
       )
     DetachExcerpt =>
-      if !draft.quote.is_empty() {
+      if draft.target is Passage(q) {
         Some(
           (
             {
               ..w,
               mode: Drafting(
-                { ..draft, quote: "", detached_quote: draft.quote, },
+                { ..draft, target: Free, shadow_quote: Some(q), },
                 queue_open~,
                 view~,
               ),
@@ -497,13 +472,13 @@ fn step_drafting(
         Some((w, []))
       }
     ReattachExcerpt =>
-      if draft.quote.is_empty() && !draft.detached_quote.is_empty() {
+      if draft.target is Free && draft.shadow_quote is Some(q) {
         Some(
           (
             {
               ..w,
               mode: Drafting(
-                { ..draft, quote: draft.detached_quote, detached_quote: "", },
+                { ..draft, target: Passage(q), shadow_quote: None, },
                 queue_open~,
                 view~,
               ),
@@ -523,7 +498,7 @@ fn step_drafting(
       }
       let effects = if has_content { [Save] } else { [] }
       let next_mode : Mode = if view == Capture && queue_open {
-        Drafting(Draft::new(quote="", body=""), queue_open=true, view=Capture)
+        Drafting(Draft::new(), queue_open=true, view=Capture)
       } else {
         Idle
       }
@@ -660,7 +635,7 @@ fn step_recording(
     Some(
       (
         { ..w, mode: Transcribing(draft, dest~), },
-        [MicStop(take=w.take, quote=draft.quote, cuts~)],
+        [MicStop(take=w.take, quote=draft.quote(), cuts~)],
       ),
     )
   }
@@ -691,9 +666,9 @@ fn step_recording(
       }
       if latched &&
         dest is IntoStack &&
-        draft.aim is Off &&
+        !draft.pointing() &&
         !trimmed(selection).is_empty() &&
-        trimmed(selection) != trimmed(draft.quote) &&
+        trimmed(selection) != trimmed(draft.quote()) &&
         frame > 0 &&
         frame > last_frame {
         let slices = w.slices.copy()
@@ -704,7 +679,7 @@ fn step_recording(
               ..w,
               slices,
               mode: Recording(
-                Draft::new(quote=selection),
+                Draft::new(target=Target::passage(selection)),
                 dest~,
                 latched~,
                 down_ms~,
@@ -791,7 +766,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       let next_w = w.with_active_stack(fn(s) {
         let next_notes = s.notes.copy()
         next_notes[index] = { ..cur, body, }
-        { ..s, notes: next_notes, }
+        { notes: next_notes, }
       })
       (next_w, [Save])
     }
@@ -799,15 +774,15 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       let notes = w.active_stack().notes
       guard index >= 0 && index < notes.length() else { return (w, []) }
       let cur = notes[index]
-      guard !cur.quote.is_empty() else { return (w, []) }
+      guard cur.anchor is Passage(_) else { return (w, []) }
       let next_w = w.with_active_stack(fn(s) {
         let next_notes = s.notes.copy()
         if trimmed(cur.body).is_empty() {
           ignore(next_notes.remove(index))
         } else {
-          next_notes[index] = { ..cur, quote: "", }
+          next_notes[index] = { ..cur, anchor: Free, }
         }
-        { ..s, notes: next_notes, }
+        { notes: next_notes, }
       })
       (next_w, [Save])
     }
@@ -817,7 +792,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       let next_w = w.with_active_stack(fn(s) {
         let next_notes = s.notes.copy()
         ignore(next_notes.remove(index))
-        { ..s, notes: next_notes, }
+        { notes: next_notes, }
       })
       (next_w, [Save])
     }
@@ -828,7 +803,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         for n in s.notes {
           restored.push(n)
         }
-        { ..s, notes: restored, }
+        { notes: restored, }
       })
       let next_mode = match w.mode {
         PasteToast(_, ..) => Idle

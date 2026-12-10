@@ -416,8 +416,8 @@ pub fn card_height_for_world(
   let quote_hidden = tie.beside_passage()
   if @ui.shows_note(world, tie.uses_underline()) {
     let quote = match world.mode {
-      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote
-      VoicePreview(note, ..) => note.quote
+      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
+      VoicePreview(note, ..) => note.quote()
       _ => ""
     }
     return @ui.note_height(
@@ -443,7 +443,7 @@ pub fn card_height_for_world(
   let (quote_row, body) = match world.mode {
     VoiceSetup(d, ..) =>
       (
-        if @ui.note_shows_excerpt(d.quote, quote_hidden) {
+        if @ui.note_shows_excerpt(d.quote(), quote_hidden) {
           24.0 + gap
         } else {
           0.0
@@ -1677,7 +1677,7 @@ let reselect_period_s : Double = 0.25
 fn reselect_wanted(mode : @core.Mode) -> Bool {
   match mode {
     Recording(d, dest~, latched~, ..) =>
-      latched && dest is IntoStack && d.aim is Off
+      latched && dest is IntoStack && !d.pointing()
     _ => false
   }
 }
@@ -1688,7 +1688,7 @@ fn reselect_wanted(mode : @core.Mode) -> Bool {
 fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
   match (prev, next) {
     (Recording(a, ..), Recording(b, ..)) =>
-      a.quote != b.quote && a.aim is Off && b.aim is Off
+      a.quote() != b.quote() && !a.pointing() && !b.pointing()
     _ => false
   }
 }
@@ -1705,7 +1705,12 @@ pub fn mode_aim(mode : @core.Mode) -> @core.Aim {
     Recording(d, ..)
     | Transcribing(d, ..)
     | Drafting(d, ..)
-    | VoiceSetup(d, ..) => d.aim
+    | VoiceSetup(d, ..) =>
+      match d.target {
+        Seeking => Seeking
+        Element(el) => On(el)
+        Free | Passage(_) => Off
+      }
     _ => Off
   }
 }
@@ -1740,7 +1745,7 @@ fn coarse_anchor(a : @core.ElementAnchor) -> Bool {
 fn Panels::aiming(self : Panels, mode : @core.Mode) -> Bool {
   match mode {
     Recording(d, ..) => d.pointing() && !self.aim_locked
-    Drafting(d, ..) | VoiceSetup(d, ..) => d.aim is Seeking
+    Drafting(d, ..) | VoiceSetup(d, ..) => d.target is Seeking
     _ => false
   }
 }
@@ -1879,7 +1884,7 @@ fn Panels::reselect(self : Panels) -> Unit {
   let mode = self.current_mode.val
   guard reselect_wanted(mode) else { return }
   let current = match mode {
-    Recording(d, ..) => d.quote
+    Recording(d, ..) => d.quote()
     _ => return
   }
   guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
@@ -1938,8 +1943,8 @@ pub fn rail_wanted(mode : @core.Mode) -> Bool {
     Recording(d, ..)
     | Transcribing(d, ..)
     | Drafting(d, ..)
-    | VoiceSetup(d, ..) => !d.quote.is_empty()
-    VoicePreview(note, ..) => !note.quote.is_empty()
+    | VoiceSetup(d, ..) => !d.quote().is_empty()
+    VoicePreview(note, ..) => !note.quote().is_empty()
     _ => false
   }
 }

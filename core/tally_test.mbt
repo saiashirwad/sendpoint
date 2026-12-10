@@ -22,7 +22,7 @@ test "tick_width scales with note body length and clamps to 6..15" {
   assert_eq(
     @core.tick_width(
       @core.Note::new(
-        quote="a very long quoted passage from the document",
+        anchor=Passage("a very long quoted passage from the document"),
         body="",
       ),
     ),
@@ -98,7 +98,7 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
   let drafting : @core.World = {
     ..with_notes,
     mode: Drafting(
-      @core.Draft::new(quote="q", body="b"),
+      @core.Draft::new(target=Passage("q"), body="b"),
       queue_open=false,
       view=Capture,
     ),
@@ -107,7 +107,7 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
   let recording : @core.World = {
     ..with_notes,
     mode: Recording(
-      @core.Draft::new(quote="q"),
+      @core.Draft::new(target=Passage("q")),
       dest=IntoStack,
       latched=true,
       down_ms=0L,
@@ -167,7 +167,7 @@ test "slip_body_lines and slip_height account for wrapping and quotes" {
   )
 
   let plain = @core.Note::new(body="Fix typo")
-  let quoted = @core.Note::new(quote="const x = 1", body="Fix typo")
+  let quoted = @core.Note::new(anchor=Passage("const x = 1"), body="Fix typo")
   // Plain 1-line slip: 10 top + 17 body + 11 bottom = 38
   assert_eq(@core.slip_height(plain), 38.0)
   // Quote adds 14 + 2 = 16 pt
@@ -182,7 +182,7 @@ test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past s
   assert_false(empty.scrolls)
 
   let notes = [
-    @core.Note::new(quote="let x = 1", body="Fix typo"),
+    @core.Note::new(anchor=Passage("let x = 1"), body="Fix typo"),
     @core.Note::new(body="Cap retries at 2 and add jitter."),
     @core.Note::new(body="Look here"),
   ]
@@ -218,7 +218,7 @@ test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past s
   for i in 0..<25 {
     many.push(
       @core.Note::new(
-        quote="quote line \{i}",
+        anchor=Passage("quote line \{i}"),
         body="Note body \{i} with enough text to take two lines in the slip.",
       ),
     )

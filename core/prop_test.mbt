@@ -68,33 +68,50 @@ test "prop: config format and parse round-trip" {
 }
 
 ///|
-fn tricky_line(seed : Int32, s : String) -> String {
-  match pos_mod(seed, 7) {
+fn tricky_text(seed : Int32, s : String) -> String {
+  match pos_mod(seed, 5) {
     0 => "---"
-    1 => "\\---"
-    2 => "_No notes yet._"
-    3 => "\\_No notes yet._"
-    4 => "> quoted-looking \{safe_text(s)}"
-    5 => "--> comment end"
+    1 => "Element: \{safe_text(s)}"
+    2 => "> quoted-looking \{safe_text(s)}"
+    3 => "\"\\\n\{s}"
     _ => safe_text(s)
   }
 }
 
 ///|
-test "prop: markdown stack_document lossless round-trip" {
+test "prop: stack_json lossless round-trip" {
+  let button : @core.ElementAnchor = {
+    app: "App",
+    role: "button",
+    label: "Share",
+    help: "",
+    window: "Main",
+    page: "",
+    link: "",
+    file: "",
+    dom: "#a .b",
+    frame: { x: 1.5, y: 2.0, w: 30.0, h: 12.25, },
+  }
   @quickcheck.check(fn(
     raw_notes : Array[(Int32, String, Int32, String)],
   ) -> Bool {
     let notes : Array[@core.Note] = []
     for item in raw_notes {
-      let (q_tag, q_raw, b_tag, b_raw) = item
-      let q = if pos_mod(q_tag, 3) == 0 { "" } else { safe_text(q_raw) }
-      let b = tricky_line(b_tag, b_raw)
-      notes.push(@core.Note::new(quote=q, body=b))
+      let (a_tag, a_raw, b_tag, b_raw) = item
+      let body = tricky_text(b_tag, b_raw)
+      let note = match pos_mod(a_tag, 4) {
+        0 => @core.Note::new(body="x\{body}")
+        1 =>
+          @core.Note::new(
+            anchor=Passage("p\{tricky_text(a_tag, a_raw)}"),
+            body~,
+          )
+        2 => @core.Note::new(anchor=Element(button), body~)
+        _ => @core.Note::new(anchor=Passage("only \{a_raw}"))
+      }
+      notes.push(note)
     }
-    let doc = @core.stack_document(name="Queue", notes~)
-    let parsed_notes = @core.parse_stack_document(doc)
-    parsed_notes == notes
+    @core.parse_stack_json(@core.stack_json(notes)) == Ok(notes)
   })
 }
 

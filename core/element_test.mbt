@@ -231,7 +231,7 @@ test "keep_dom_id drops generated ids" {
 }
 
 ///|
-test "storage block round-trips through the stack document" {
+test "element anchors round-trip through the stack JSON" {
   let full = sample_anchor()
   let file = {
     ..full,
@@ -243,38 +243,22 @@ test "storage block round-trips through the stack document" {
     file: "/Users/me/report.pdf",
     window: "",
     help: "Open: it",
+    frame: { x: 1.5, y: -2.0, w: 30.0, h: 12.25, },
   }
   let notes = [
-    @core.Note::new(body="check this", element=full),
-    @core.Note::new(element=file),
-    @core.Note::new(quote="a passage", body="plain"),
-    @core.Note::new(body="---\n> not quote", element=full),
+    @core.Note::new(body="check this", anchor=Element(full)),
+    @core.Note::new(anchor=Element(file)),
+    @core.Note::new(anchor=Passage("a passage"), body="plain"),
+    @core.Note::new(body="---\n> not quote", anchor=Element(full)),
   ]
-  let text = @core.stack_document(name="Queue", notes~)
-  let parsed = @core.parse_stack_document(text[:])
-  assert_eq(parsed, notes)
-  inspect(
-    @core.stack_document(name="Q", notes=[notes[1]]),
-    content=(
-      #|# Q
-      #|
-      #|> Element: Helium · file "report.pdf"
-      #|> app: Helium
-      #|> role: file
-      #|> label: report.pdf
-      #|> help: Open: it
-      #|> file: /Users/me/report.pdf
-      #|> frame: 1.5,2,30,12.25
-      #|
-    ),
-  )
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
 }
 
 ///|
 test "paste output shows the readable block" {
   let notes = [
-    @core.Note::new(quote="a passage", body="plain"),
-    @core.Note::new(body="spoken words", element=sample_anchor()),
+    @core.Note::new(anchor=Passage("a passage"), body="plain"),
+    @core.Note::new(body="spoken words", anchor=Element(sample_anchor())),
   ]
   inspect(
     @core.export_markdown(notes),
@@ -293,24 +277,6 @@ test "paste output shows the readable block" {
       #|spoken words
     ),
   )
-}
-
-///|
-test "old files and look-alike passages stay passages" {
-  let old = "# Queue\n\n> quoted\n\nbody\n\n---\n\njust a body\n"
-  let notes = @core.parse_stack_document(old[:])
-  assert_eq(notes, [
-    @core.Note::new(quote="quoted", body="body"),
-    @core.Note::new(body="just a body"),
-  ])
-  let look = "# Queue\n\n> Element: foo\n> not a key line\n\nbody\n"
-  assert_eq(@core.parse_stack_document(look[:]), [
-    @core.Note::new(quote="Element: foo\nnot a key line", body="body"),
-  ])
-  let lone = "# Queue\n\n> Element: foo\n> app: x\n\nbody\n"
-  assert_eq(@core.parse_stack_document(lone[:]), [
-    @core.Note::new(quote="Element: foo\napp: x", body="body"),
-  ])
 }
 
 ///|

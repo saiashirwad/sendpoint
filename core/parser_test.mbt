@@ -202,91 +202,100 @@ test "parse_config reports warnings for bad lines and lets the newest duplicate 
 }
 
 ///|
-test "stack_document and parse_stack_document round-trip" {
+test "stack_json round-trips passages, free notes and awkward text" {
   let notes : Array[@core.Note] = [
     @core.Note::new(
-      quote="line one\n\n  indented",
+      anchor=Passage("line one\n\n  indented"),
       body="thought\n\nsecond paragraph",
     ),
     @core.Note::new(body="Check alignment"),
-    @core.Note::new(quote="just a quote"),
+    @core.Note::new(anchor=Passage("just a quote")),
+    @core.Note::new(body="---\n\\---\n_No notes yet._\n> not a quote \"q\" \\"),
+    @core.Note::new(anchor=Passage("real quote"), body="---"),
   ]
-  let doc = @core.stack_document(name="Queue", notes~)
-  inspect(
-    doc,
-    content=(
-      #|# Queue
-      #|
-      #|> line one
-      #|>
-      #|>   indented
-      #|
-      #|thought
-      #|
-      #|second paragraph
-      #|
-      #|---
-      #|
-      #|Check alignment
-      #|
-      #|---
-      #|
-      #|> just a quote
-      #|
-    ),
-  )
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, notes)
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
 }
 
 ///|
-test "stack_document lossless round-trip for --- placeholder and leading >" {
+test "stack_json layout" {
+  inspect(
+    @core.stack_json([]),
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "notes": []
+      #|}
+      #|
+    ),
+  )
+  inspect(
+    @core.stack_json([
+      @core.Note::new(anchor=Passage("q"), body="b"),
+      @core.Note::new(body="free"),
+    ]),
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "notes": [
+      #|    {
+      #|      "anchor": {
+      #|        "passage": "q"
+      #|      },
+      #|      "body": "b"
+      #|    },
+      #|    {
+      #|      "anchor": "free",
+      #|      "body": "free"
+      #|    }
+      #|  ]
+      #|}
+      #|
+    ),
+  )
+}
+
+///|
+test "stack_json: a passage that looks like an element stays a passage" {
   let notes : Array[@core.Note] = [
-    @core.Note::new(body="---\n\\---\n_No notes yet._"),
-    @core.Note::new(body="_No notes yet._"),
-    @core.Note::new(body="> not a quote\nsecond line"),
-    @core.Note::new(quote="real quote", body="---"),
-  ]
-  let doc = @core.stack_document(name="Queue", notes~)
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, notes)
-}
-
-///|
-test "parse_stack_document migrates legacy prompt comments" {
-  let legacy =
-    #|# Reading notes
-    #|<!-- sendpoint-prompt: Keep it short -->
-    #|
-    #|> quoted line
-    #|
-    #|body text
-    #|
-    #|---
-    #|
-    #|Fix padding
-    #|
-  let parsed = @core.parse_stack_document(legacy)
-  assert_eq(parsed, [
-    @core.Note::new(quote="quoted line", body="body text"),
-    @core.Note::new(body="Fix padding"),
-  ])
-}
-
-///|
-test "stack_document empty queue" {
-  let doc = @core.stack_document(name="Queue", notes=[])
-  inspect(
-    doc,
-    content=(
-      #|# Queue
-      #|
-      #|_No notes yet._
-      #|
+    @core.Note::new(
+      anchor=Passage(
+        "Element: Helium · button \"Share\"\napp: x\nrole: button",
+      ),
+      body="body",
     ),
+  ]
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
+}
+
+///|
+test "an empty passage is a free note" {
+  assert_eq(@core.Anchor::passage(""), Free)
+  assert_eq(@core.Anchor::passage("x"), Passage("x"))
+  let text =
+    #|{"version":1,"notes":[{"anchor":{"passage":""},"body":"kept"},{"anchor":"free","body":""}]}
+  assert_eq(@core.parse_stack_json(text), Ok([@core.Note::new(body="kept")]))
+}
+
+///|
+test "parse_stack_json warns on unknown version and malformed files" {
+  assert_true(@core.parse_stack_json("") is Err(_))
+  assert_true(@core.parse_stack_json("# Queue\n\n> old markdown\n") is Err(_))
+  assert_true(@core.parse_stack_json("[]") is Err(_))
+  assert_true(@core.parse_stack_json("{\"version\":2,\"notes\":[]}") is Err(_))
+  assert_true(@core.parse_stack_json("{\"version\":1}") is Err(_))
+  assert_true(
+    @core.parse_stack_json(
+      "{\"version\":1,\"notes\":[{\"anchor\":\"nope\",\"body\":\"x\"}]}",
+    )
+    is Err(_),
   )
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, [])
+  assert_true(
+    @core.parse_stack_json(
+      "{\"version\":1,\"notes\":[{\"anchor\":{\"element\":{\"role\":\"button\"}},\"body\":\"x\"}]}",
+    )
+    is Err(_),
+  )
+  assert_eq(@core.parse_stack_json("{\"version\":1,\"notes\":[]}"), Ok([]))
 }
 
 ///|

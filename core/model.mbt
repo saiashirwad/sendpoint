@@ -5,8 +5,8 @@
 pub let hybrid_hold_threshold_ms : Int64 = 250L
 
 ///|
-/// Whether a note points at a UI element. The shortcut that opens the draft
-/// decides: the point shortcuts start `Seeking` (or `On` when the hit-test
+/// Whether a note points at a UI element, as the shortcut that opens a draft
+/// says (it becomes the draft's `Target`): the point shortcuts start `Seeking` (or `On` when the hit-test
 /// already answered), every other note is `Off`. A point note never falls
 /// back to a plain note: it keeps seeking until an element answers.
 #derive(Eq, Debug)
@@ -20,38 +20,71 @@ pub(all) enum Aim {
 }
 
 ///|
+/// What a draft is about. `Seeking` is a point note still looking for the
+/// element under the pointer: it never falls back to a plain note. A
+/// `Passage` is never the empty string (see `Target::passage`).
+#derive(Eq, Debug)
+pub(all) enum Target {
+  Free
+  Passage(String)
+  Seeking
+  Element(ElementAnchor)
+}
+
+///|
+/// The passage target for `text`; empty text targets nothing.
+pub fn Target::passage(text : String) -> Target {
+  if text.is_empty() {
+    Free
+  } else {
+    Passage(text)
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Draft {
-  quote : String
-  detached_quote : String
+  target : Target
   body : String
-  /// What a point note is about; a pointing draft never has a `quote`.
-  aim : Aim
+  /// The excerpt detached from a `Free` draft, which `ReattachExcerpt` puts
+  /// back. Session-only: a saved note has no shadow.
+  shadow_quote : String?
 }
 
 ///|
 pub fn Draft::new(
-  quote~ : String,
+  target~ : Target = Free,
   body~ : String = "",
-  detached_quote~ : String = "",
-  aim~ : Aim = Off,
+  shadow_quote? : String,
 ) -> Draft {
-  { quote, detached_quote, body, aim, }
+  { target, body, shadow_quote, }
+}
+
+///|
+/// The quoted passage, or "" when the draft is not about one.
+pub fn Draft::quote(self : Draft) -> String {
+  match self.target {
+    Passage(q) => q
+    Free | Seeking | Element(_) => ""
+  }
 }
 
 ///|
 /// The element a point draft is about, once one has answered.
 pub fn Draft::element(self : Draft) -> ElementAnchor? {
-  match self.aim {
-    On(el) => Some(el)
-    Off | Seeking => None
+  match self.target {
+    Element(el) => Some(el)
+    Free | Passage(_) | Seeking => None
   }
 }
 
 ///|
 /// Whether the draft was opened by a point shortcut (seeking or on an element).
 pub fn Draft::pointing(self : Draft) -> Bool {
-  self.aim != Off
+  match self.target {
+    Seeking | Element(_) => true
+    Free | Passage(_) => false
+  }
 }
 
 ///|
@@ -66,7 +99,7 @@ pub(all) struct Slice {
 ///|
 pub fn Draft::has_content(self : Draft) -> Bool {
   self.element() is Some(_) ||
-  !trimmed(self.quote).is_empty() ||
+  !trimmed(self.quote()).is_empty() ||
   !trimmed(self.body).is_empty()
 }
 

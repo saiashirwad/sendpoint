@@ -8,7 +8,7 @@ fn near(a : Double, b : Double) -> Bool {
 
 ///|
 fn draft_mode() -> @core.Mode {
-  @core.Drafting(@core.Draft::new(quote=""), queue_open=false, view=Capture)
+  @core.Drafting(@core.Draft::new(), queue_open=false, view=Capture)
 }
 
 ///|
@@ -176,15 +176,12 @@ test "shake runs -4 +4 -3 +2 0 over 360ms" {
 ///|
 test "classifier maps mode changes to beats" {
   let rec = @core.Recording(
-    @core.Draft::new(quote=""),
+    @core.Draft::new(),
     dest=@core.IntoStack,
     latched=true,
     down_ms=0L,
   )
-  let trans = @core.Transcribing(
-    @core.Draft::new(quote=""),
-    dest=@core.IntoStack,
-  )
+  let trans = @core.Transcribing(@core.Draft::new(), dest=@core.IntoStack)
   let notice = @core.Notice("Nothing recorded", notice_id=1)
   let classify = (p, n, pc, nc) => {
     @core.classify_transition(prev=p, next=n, prev_count=pc, next_count=nc)
@@ -211,17 +208,17 @@ test "classifier maps mode changes to beats" {
 ///|
 test "note_starts decides selection capture purely from true mode transitions" {
   let rec = @core.Recording(
-    @core.Draft::new(quote="selected passage"),
+    @core.Draft::new(target=Passage("selected passage")),
     dest=@core.IntoStack,
     latched=true,
     down_ms=0L,
   )
   let trans = @core.Transcribing(
-    @core.Draft::new(quote="selected passage"),
+    @core.Draft::new(target=Passage("selected passage")),
     dest=@core.IntoStack,
   )
   let preview = @core.VoicePreview(
-    @core.Note::new(quote="selected passage", body="spoken"),
+    @core.Note::new(anchor=Passage("selected passage"), body="spoken"),
     preview_id=1,
   )
   let notice = @core.Notice("Nothing recorded", notice_id=1)

@@ -26,8 +26,6 @@ pub let collapse_edge : Double
 
 pub fn compose(Array[Note]) -> String
 
-pub fn default_stack_name(Int32) -> String
-
 pub fn ease_in(Double) -> Double
 
 pub fn ease_out(Double) -> Double
@@ -82,7 +80,7 @@ pub let nothing_recorded : String
 
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
-pub fn parse_stack_document(StringView) -> Array[Note]
+pub fn parse_stack_json(String) -> Result[Array[Note], String]
 
 pub let passage_gap : Double
 
@@ -160,7 +158,7 @@ pub let speech_floor : Double
 
 pub let stack_count : Int32
 
-pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String
+pub fn stack_json(Array[Note]) -> String
 
 pub fn step(World, Event) -> (World, Array[Effect])
 
@@ -300,6 +298,14 @@ pub(all) enum Aim {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Anchor {
+  Passage(String)
+  Element(ElementAnchor)
+  Free
+}
+pub fn Anchor::passage(String) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Appearance {
   System
   Light
@@ -403,15 +409,15 @@ pub(all) enum DictateSignal {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Draft {
-  quote : String
-  detached_quote : String
+  target : Target
   body : String
-  aim : Aim
+  shadow_quote : String?
 }
 pub fn Draft::element(Self) -> ElementAnchor?
 pub fn Draft::has_content(Self) -> Bool
-pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String, aim? : Aim) -> Self
+pub fn Draft::new(target? : Target, body? : String, shadow_quote? : String) -> Self
 pub fn Draft::pointing(Self) -> Bool
+pub fn Draft::quote(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
@@ -443,9 +449,7 @@ pub(all) struct ElementAnchor {
 }
 pub fn ElementAnchor::chip(Self) -> String
 pub fn ElementAnchor::headline(Self) -> String
-pub fn ElementAnchor::parse_storage(Array[String]) -> Self?
 pub fn ElementAnchor::paste_lines(Self) -> Array[String]
-pub fn ElementAnchor::storage_lines(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Event {
@@ -541,11 +545,12 @@ pub impl BitOr for Mods
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Note {
-  quote : String
+  anchor : Anchor
   body : String
-  element : ElementAnchor?
 }
-pub fn Note::new(quote? : String, body? : String, element? : ElementAnchor) -> Self
+pub fn Note::element(Self) -> ElementAnchor?
+pub fn Note::new(anchor? : Anchor, body? : String) -> Self
+pub fn Note::quote(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PanelFrame {
@@ -645,11 +650,10 @@ pub(all) struct SlipsLayout {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Stack {
-  name : String
   notes : Array[Note]
 }
 pub fn Stack::default_all() -> FixedArray[Self]
-pub fn Stack::empty(String) -> Self
+pub fn Stack::empty() -> Self
 pub fn Stack::pop_note(Self) -> (Self, Note?)
 pub fn Stack::push_note(Self, Note) -> Self
 pub fn Stack::with_notes(Self, Array[Note]) -> Self
@@ -660,6 +664,7 @@ pub fn StackId::all() -> ReadOnlyArray[Self]
 pub fn StackId::first() -> Self
 pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
+pub fn StackId::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TabAnchor {
@@ -674,6 +679,15 @@ pub(all) enum Tally {
 }
 pub fn Tally::is_undo(Self) -> Bool
 pub fn Tally::widths(Self) -> Array[Double]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Target {
+  Free
+  Passage(String)
+  Seeking
+  Element(ElementAnchor)
+}
+pub fn Target::passage(String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Tween {

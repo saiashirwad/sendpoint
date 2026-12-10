@@ -20,7 +20,7 @@ pub fn now_ms() -> Int64 {
 
 ///|
 pub fn stack_path(data_dir : String, id : @core.StackId) -> String {
-  "\{data_dir}/stack-\{id.index() + 1}.md"
+  "\{data_dir}/stack-\{id.index() + 1}.json"
 }
 
 ///|
@@ -41,8 +41,10 @@ pub fn load_world_from_disk(
     let path = stack_path(data_dir, id)
     if read_text_file(path) is Some(text) {
       stack_files[id.index()] = text
-      let notes = @core.parse_stack_document(text)
-      world = world.with_stack(id, fn(s) { { ..s, notes, } })
+      match @core.parse_stack_json(text) {
+        Ok(notes) => world = world.with_stack(id, fn(_) { { notes, } })
+        Err(warning) => @sys.sp_eprintln("\{path}: \{warning}; starting empty")
+      }
     }
   }
   (world, stack_files)
@@ -120,7 +122,7 @@ pub fn[H] AppController::save_stacks(self : AppController[H]) -> Unit {
     let idx = id.index()
     let stack = self.world.stack(id)
     let path = self.stack_path_in(id)
-    let doc = @core.stack_document(name=stack.name, notes=stack.notes)
+    let doc = @core.stack_json(stack.notes)
     if doc != self.stack_files[idx] {
       try write_text_atomic(path, doc) catch {
         err => @sys.sp_eprintln("stack save failed (\{path}): \{err}")

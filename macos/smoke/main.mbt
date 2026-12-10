@@ -142,11 +142,11 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   }
 
   let seed_notes : Array[@core.Note] = [
-    @core.Note::new(quote="Seed quote", body="Seed body"),
+    @core.Note::new(anchor=Passage("Seed quote"), body="Seed body"),
   ]
   @host.write_text_atomic(
     @host.stack_path(data_dir, sid(0)),
-    @core.stack_document(name="Queue", notes=seed_notes),
+    @core.stack_json(seed_notes),
   ) catch {
     err => smoke_require(false, root, "seed stack write: \{err}")
   }
@@ -213,7 +213,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     sel_reads.val == 0 &&
     ctrl.world.mode is Drafting(d, ..) &&
     d.element() == Some(pointed) &&
-    d.quote.is_empty(),
+    d.quote().is_empty(),
     root,
     "point note anchors the pointed element",
   )
@@ -222,8 +222,8 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     sel_reads.val == 0 &&
     ctrl.world.mode is Drafting(d, ..) &&
-    d.aim is Seeking &&
-    d.quote.is_empty(),
+    d.target is Seeking &&
+    d.quote().is_empty(),
     root,
     "point note with nothing under the pointer seeks an element",
   )
@@ -240,8 +240,8 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     sel_reads.val == 1 &&
     ctrl.world.mode is Drafting(d, ..) &&
-    d.aim is Off &&
-    d.quote == "Selected passage",
+    !d.pointing() &&
+    d.quote() == "Selected passage",
     root,
     "plain note ignores the pointer",
   )
@@ -309,7 +309,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     ctrl.world.mode ==
     @core.Transcribing(
-      @core.Draft::new(quote="Fallback speech quote"),
+      @core.Draft::new(target=Passage("Fallback speech quote")),
       dest=@core.IntoStack,
     ) &&
     mock.stopped_quotes == [(take1, "Fallback speech quote")],
@@ -319,7 +319,12 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Final(take=take1, heard=true, ["Spoken note"]))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
-    [@core.Note::new(quote="Fallback speech quote", body="Spoken note")],
+    [
+      @core.Note::new(
+        anchor=Passage("Fallback speech quote"),
+        body="Spoken note",
+      ),
+    ],
     root,
     "final speech persisted with quote",
   )
@@ -328,7 +333,12 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Commit)
   smoke_require(
     ctrl.world.stack(sid(0)).notes ==
-    [@core.Note::new(quote="Fallback speech quote", body="Spoken note fixed")],
+    [
+      @core.Note::new(
+        anchor=Passage("Fallback speech quote"),
+        body="Spoken note fixed",
+      ),
+    ],
     root,
     "EditVoicePreview updates saved note without duplicating",
   )
@@ -347,7 +357,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     ctrl.world.mode ==
     @core.Recording(
-      @core.Draft::new(quote="Q2"),
+      @core.Draft::new(target=Passage("Q2")),
       dest=@core.IntoStack,
       latched=true,
       down_ms=2000L,
@@ -400,7 +410,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Final(take=take3, heard=true, ["Rename this"]))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.last() is Some(n) &&
-    n.element == Some(aimed) &&
+    n.element() == Some(aimed) &&
     n.body == "Rename this",
     root,
     "point speak note persisted with its element",
@@ -450,16 +460,15 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
 ///|
 /// Sample world shared by the UI smoke and the film storyboard.
 fn smoke_base_world() -> @core.World {
-  @core.World::default().with_stack(sid(0), fn(s) {
+  @core.World::default().with_stack(sid(0), fn(_) {
     {
-      ..s,
       notes: [
         @core.Note::new(
-          quote="if next_w.mode != Idle",
+          anchor=Passage("if next_w.mode != Idle"),
           body="Check edge case in world.mbt",
         ),
         @core.Note::new(
-          quote="Selection.paste",
+          anchor=Passage("Selection.paste"),
           body="Restore prior clipboard after Cmd+V",
         ),
       ],
@@ -592,7 +601,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..base,
       mode: @core.Drafting(
         @core.Draft::new(
-          quote="let final_w = if next_w.mode != Idle",
+          target=Passage("let final_w = if next_w.mode != Idle"),
           body="Check edge case in world.mbt",
         ),
         queue_open=false,
@@ -640,7 +649,10 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_empty : @core.World = {
       ..w_draft,
       mode: @core.Drafting(
-        @core.Draft::new(quote="let final_w = if next_w.mode != Idle", body=""),
+        @core.Draft::new(
+          target=Passage("let final_w = if next_w.mode != Idle"),
+          body="",
+        ),
         queue_open=false,
         view=Capture,
       ),
@@ -661,7 +673,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft,
       mode: @core.Drafting(
         @core.Draft::new(
-          quote="let final_w = if next_w.mode != Idle",
+          target=Passage("let final_w = if next_w.mode != Idle"),
           body="Check the edge case in world.mbt where the mode flips back to Idle",
         ),
         queue_open=false,
@@ -699,7 +711,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     // drawer) and unfurls slips beside the edge tally.
     let slips_notes = [
       @core.Note::new(
-        quote="Cache tokens in localStorage so sessions survive reloads across browser tabs.",
+        anchor=Passage(
+          "Cache tokens in localStorage so sessions survive reloads across browser tabs.",
+        ),
         body="Don't put tokens in localStorage. Use an HttpOnly cookie.",
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
@@ -711,7 +725,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft.with_active_stack(fn(s) { s.with_notes(slips_notes) }),
       mode: @core.Drafting(
         @core.Draft::new(
-          quote="let final_w = if next_w.mode != Idle",
+          target=Passage("let final_w = if next_w.mode != Idle"),
           body="Check edge case in world.mbt",
         ),
         queue_open=true,
@@ -895,7 +909,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render({
       ..w_tally,
       mode: @core.Drafting(
-        @core.Draft::new(quote="", body="typing"),
+        @core.Draft::new(body="typing"),
         queue_open=false,
         view=Capture,
       ),
@@ -980,7 +994,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_settings : @core.World = {
       ..w_draft,
       mode: @core.Drafting(
-        @core.Draft::new(quote="", body=""),
+        @core.Draft::new(body=""),
         queue_open=false,
         view=Settings,
       ),
@@ -1056,7 +1070,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let mut w_rec : @core.World = {
       ..w_draft,
       mode: @core.Recording(
-        @core.Draft::new(quote=rec_quote, body=""),
+        @core.Draft::new(target=Passage(rec_quote), body=""),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -1081,7 +1095,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_trans : @core.World = {
       ..w_rec,
       mode: @core.Transcribing(
-        @core.Draft::new(quote=rec_quote, body=""),
+        @core.Draft::new(target=Passage(rec_quote), body=""),
         dest=@core.IntoStack,
       ),
     }
@@ -1100,7 +1114,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_rec,
       voice: @core.Downloading(64),
       mode: @core.VoiceSetup(
-        @core.Draft::new(quote=rec_quote, body=""),
+        @core.Draft::new(target=Passage(rec_quote), body=""),
         save=true,
       ),
     }
@@ -1115,7 +1129,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render({
       ..w_rec,
       mode: @core.Recording(
-        @core.Draft::new(quote="", body=""),
+        @core.Draft::new(body=""),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -1139,7 +1153,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         @sys.sp_exit(1)
       }
     }
-    let dictate_draft = @core.Draft::new(quote="", body="")
+    let dictate_draft = @core.Draft::new(body="")
     let w_dictate : @core.World = {
       ..w_rec,
       mode: @core.Recording(
@@ -1277,7 +1291,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft,
       mode: @core.VoicePreview(
         @core.Note::new(
-          quote=rec_quote,
+          anchor=Passage(rec_quote),
           body="Paste should restore the clipboard it replaced.",
         ),
         preview_id=2,
@@ -1408,7 +1422,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render({
       ..w_rec,
       mode: @core.Recording(
-        @core.Draft::new(quote="", body="", aim=On(share)),
+        @core.Draft::new(body="", target=Element(share)),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -1509,7 +1523,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         ..w_rec,
         meter: @core.Meter::empty(),
         mode: @core.Recording(
-          @core.Draft::new(quote=rec_quote, body=""),
+          @core.Draft::new(target=Passage(rec_quote), body=""),
           dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
@@ -1666,7 +1680,7 @@ fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
       ..@core.World::default(),
       voice: @core.Ready,
       mode: @core.Recording(
-        @core.Draft::new(quote="the selected passage", body=""),
+        @core.Draft::new(target=Passage("the selected passage"), body=""),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -1999,7 +2013,7 @@ fn main {
         ..@core.World::default(),
         voice: @core.Ready,
         mode: @core.Recording(
-          @core.Draft::new(quote="two\nlines", body=""),
+          @core.Draft::new(target=Passage("two\nlines"), body=""),
           dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
@@ -2029,7 +2043,7 @@ fn main {
       let world : @core.World = {
         ..@core.World::default(),
         mode: @core.Drafting(
-          @core.Draft::new(quote="the selected passage", body=""),
+          @core.Draft::new(target=Passage("the selected passage"), body=""),
           queue_open=false,
           view=Capture,
         ),

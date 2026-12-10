@@ -1,5 +1,5 @@
 ///|
-/// Stack identity and stack record combining name and notes.
+/// Stack identity, the note anchor and the stack record.
 
 ///|
 #derive(Eq, Debug)
@@ -41,59 +41,97 @@ pub fn StackId::all() -> ReadOnlyArray[StackId] {
 }
 
 ///|
+/// What a note is about. A passage is never the empty string: use
+/// `Anchor::passage`, which maps empty text to `Free`.
 #derive(Eq, Debug)
-pub(all) struct Note {
-  quote : String
-  body : String
-  /// The UI element a point note is about; never set together with `quote`.
-  element : ElementAnchor?
+pub(all) enum Anchor {
+  /// A quoted passage of selected text.
+  Passage(String)
+  /// A UI element found under the pointer.
+  Element(ElementAnchor)
+  /// Nothing: a plain note.
+  Free
 }
 
 ///|
-pub fn Note::new(
-  quote~ : String = "",
-  body~ : String = "",
-  element? : ElementAnchor,
-) -> Note {
-  { quote, body, element, }
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) struct Stack {
-  name : String
-  notes : Array[Note]
-}
-
-///|
-pub fn default_stack_name(index : Int32) -> String {
-  if index <= 0 {
-    "Queue"
+/// The passage anchor for `text`; empty text anchors nothing.
+pub fn Anchor::passage(text : String) -> Anchor {
+  if text.is_empty() {
+    Free
   } else {
-    "Queue \{index + 1}"
+    Passage(text)
   }
 }
 
 ///|
-pub fn Stack::empty(name : String) -> Stack {
-  { name, notes: [], }
+/// A note: what it is about, and what was said about it. A `Free` note always
+/// has a body.
+#derive(Eq, Debug)
+pub(all) struct Note {
+  anchor : Anchor
+  body : String
+}
+
+///|
+pub fn Note::new(anchor~ : Anchor = Free, body~ : String = "") -> Note {
+  { anchor, body, }
+}
+
+///|
+/// The quoted passage, or "" when the note is not about one.
+pub fn Note::quote(self : Note) -> String {
+  match self.anchor {
+    Passage(q) => q
+    Element(_) | Free => ""
+  }
+}
+
+///|
+/// The UI element a point note is about.
+pub fn Note::element(self : Note) -> ElementAnchor? {
+  match self.anchor {
+    Element(el) => Some(el)
+    Passage(_) | Free => None
+  }
+}
+
+///|
+/// A queue's notes. Its name is derived from its slot (`StackId::name`).
+#derive(Eq, Debug)
+pub(all) struct Stack {
+  notes : Array[Note]
+}
+
+///|
+/// Display name of the queue in this slot: "Queue", "Queue 2", ...
+pub fn StackId::name(self : StackId) -> String {
+  if self.0 <= 0 {
+    "Queue"
+  } else {
+    "Queue \{self.0 + 1}"
+  }
+}
+
+///|
+pub fn Stack::empty() -> Stack {
+  { notes: [], }
 }
 
 ///|
 pub fn Stack::default_all() -> FixedArray[Stack] {
-  FixedArray::makei(stack_count, fn(i) { Stack::empty(default_stack_name(i)) })
+  FixedArray::makei(stack_count, fn(_) { Stack::empty() })
 }
 
 ///|
-pub fn Stack::with_notes(self : Stack, notes : Array[Note]) -> Stack {
-  { ..self, notes: notes.copy(), }
+pub fn Stack::with_notes(_self : Stack, notes : Array[Note]) -> Stack {
+  { notes: notes.copy(), }
 }
 
 ///|
 pub fn Stack::push_note(self : Stack, note : Note) -> Stack {
   let notes = self.notes.copy()
   notes.push(note)
-  { ..self, notes, }
+  { notes, }
 }
 
 ///|
@@ -101,5 +139,5 @@ pub fn Stack::pop_note(self : Stack) -> (Stack, Note?) {
   guard !self.notes.is_empty() else { return (self, None) }
   let notes = self.notes.copy()
   let popped = notes.pop()
-  ({ ..self, notes, }, popped)
+  ({ notes, }, popped)
 }

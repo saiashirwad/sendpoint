@@ -91,7 +91,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   )
   for id in @core.StackId::all() {
     let s = world.stack(id)
-    key_buf.write_string("\{s.name}:\{s.notes.length()},")
+    key_buf.write_string("\{s.notes.length()},")
   }
   for sc in world.config.keys {
     match sc {
@@ -123,7 +123,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   )
 
   let paste_item = self.tray.add_menu_item(
-    "Paste \{active_stack.name}",
+    "Paste \{world.active.name()}",
     fn(_item) {
       (self.on_event)(
         @core.Paste(target_editable=@sys.sp_ax_is_editable_focused()),
@@ -155,7 +155,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
         let plural = if n == 1 { "" } else { "s" }
         ignore(
           self.tray.add_menu_item(
-            "\{stack.name} — \{n} note\{plural}",
+            "\{id.name()} — \{n} note\{plural}",
             fn(_item) { (self.on_event)(@core.Select(id)) },
             checked=id == world.active,
           ),

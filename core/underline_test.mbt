@@ -3,7 +3,7 @@
 
 ///|
 test "underline_for: voice states beside a passage" {
-  let d = @core.Draft::new(quote="q")
+  let d = @core.Draft::new(target=Passage("q"))
   let meter : @core.Meter = { levels: [0.5, 0.9], ticks: 61, }
   let under = (mode : @core.Mode, voice : @core.Voice) => {
     @core.underline_for(mode, voice, meter)
@@ -134,7 +134,7 @@ test "voice tab: a take with no passage floats centred at the bottom of the scre
   )
   assert_true((f.x + f.w * 0.5 - 2040.0).abs() <= 0.5)
   assert_eq(f.y, @core.voice_tab_floor_gap)
-  let draft = @core.Draft::new(quote="", body="")
+  let draft = @core.Draft::new(body="")
   assert_true(
     @core.floats_voice_tab(
       Recording(draft, dest=IntoApp(editable=true), latched=false, down_ms=0L),
@@ -150,7 +150,7 @@ test "voice tab: a take with no passage floats centred at the bottom of the scre
     ),
   )
   assert_true(@core.floats_voice_tab(Transcribing(draft, dest=IntoNote)))
-  let quoted = @core.Draft::new(quote="q", body="")
+  let quoted = @core.Draft::new(target=Passage("q"), body="")
   assert_false(
     @core.floats_voice_tab(
       Recording(quoted, dest=IntoStack, latched=false, down_ms=0L),
@@ -164,7 +164,7 @@ test "voice tab: a take with no passage floats centred at the bottom of the scre
 
 ///|
 test "voice tab: a floating take transcribes in the recording tab, unchanged in size" {
-  let draft = @core.Draft::new(quote="", body="")
+  let draft = @core.Draft::new(body="")
   let meter = @core.Meter::empty().push(0.5).push(0.25)
   let busy = @core.underline_for(
     Transcribing(draft, dest=IntoApp(editable=true)),
@@ -179,7 +179,10 @@ test "voice tab: a floating take transcribes in the recording tab, unchanged in 
   // A take on a passage clears its glass instead.
   assert_eq(
     @core.underline_for(
-      Transcribing(@core.Draft::new(quote="q", body=""), dest=IntoStack),
+      Transcribing(
+        @core.Draft::new(target=Passage("q"), body=""),
+        dest=IntoStack,
+      ),
       Ready,
       meter,
     ),

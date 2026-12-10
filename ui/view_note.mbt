@@ -141,7 +141,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       }
       note_row(
         m,
-        excerpt_line(d.quote, d.element()),
+        excerpt_line(d.quote(), d.element()),
         d.body,
         "Add a note…",
         true,
@@ -154,7 +154,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     VoiceSetup(d, ..) =>
       note_row(
         m,
-        excerpt_line(d.quote, d.element()),
+        excerpt_line(d.quote(), d.element()),
         d.body,
         "Type instead…",
         true,
@@ -164,7 +164,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     VoicePreview(note, ..) =>
       note_row(
         m,
-        excerpt_line(note.quote, note.element),
+        excerpt_line(note.quote(), note.element()),
         note.body,
         "",
         false,

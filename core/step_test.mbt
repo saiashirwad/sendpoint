@@ -41,7 +41,7 @@ test "typed note lands in active queue" {
   ])
   assert_eq(w.mode, @core.Idle)
   assert_eq(w.stack(stack_id(2)).notes, [
-    @core.Note::new(quote="quoted", body="thought"),
+    @core.Note::new(anchor=Passage("quoted"), body="thought"),
   ])
   assert_eq(fx, [@core.Save, @core.Save])
 }
@@ -55,7 +55,9 @@ test "switching queue while drafting moves the destination" {
     @core.Commit,
   ])
   assert_eq(w.stack(stack_id(0)).notes, [])
-  assert_eq(w.stack(stack_id(3)).notes, [@core.Note::new(quote="q", body="b")])
+  assert_eq(w.stack(stack_id(3)).notes, [
+    @core.Note::new(anchor=Passage("q"), body="b"),
+  ])
 }
 
 ///|
@@ -68,7 +70,7 @@ test "late selection fills an empty quote but never replaces one" {
     @core.Commit,
   ])
   assert_eq(w.stack(stack_id(0)).notes, [
-    @core.Note::new(quote="late", body="b"),
+    @core.Note::new(anchor=Passage("late"), body="b"),
   ])
 }
 
@@ -97,7 +99,7 @@ test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
     @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, heard=true, ["hello there"]),
   ])
-  let expected_note = @core.Note::new(quote="sel", body="hello there")
+  let expected_note = @core.Note::new(anchor=Passage("sel"), body="hello there")
   assert_eq(w.mode, @core.VoicePreview(expected_note, preview_id=1))
   assert_eq(w.stack(stack_id(0)).notes, [expected_note])
   assert_eq(fx, [
@@ -128,7 +130,10 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
     @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, heard=true, ["keep this note"]),
   ])
-  let expected_note = @core.Note::new(quote="sel", body="keep this note")
+  let expected_note = @core.Note::new(
+    anchor=Passage("sel"),
+    body="keep this note",
+  )
   assert_eq(
     @core.preview_click_event(w.mode, inside_preview=false),
     Some(@core.PreviewElapsed(1)),
@@ -156,7 +161,7 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
   assert_eq(
     editing.mode,
     @core.Drafting(
-      @core.Draft::new(quote="sel", body="keep this note"),
+      @core.Draft::new(target=Passage("sel"), body="keep this note"),
       queue_open=false,
       view=@core.Capture,
     ),
@@ -165,18 +170,21 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
   let other_modes : Array[@core.Mode] = [
     @core.Idle,
     @core.Drafting(
-      @core.Draft::new(quote="q", body="b"),
+      @core.Draft::new(target=Passage("q"), body="b"),
       queue_open=false,
       view=@core.Capture,
     ),
-    @core.VoiceSetup(@core.Draft::new(quote="q"), save=true),
+    @core.VoiceSetup(@core.Draft::new(target=Passage("q")), save=true),
     @core.Recording(
-      @core.Draft::new(quote="q"),
+      @core.Draft::new(target=Passage("q")),
       dest=@core.IntoStack,
       latched=false,
       down_ms=0L,
     ),
-    @core.Transcribing(@core.Draft::new(quote="q"), dest=@core.IntoStack),
+    @core.Transcribing(
+      @core.Draft::new(target=Passage("q")),
+      dest=@core.IntoStack,
+    ),
     @core.PasteToast(
       { stack: stack_id(0), notes: [expected_note], cleared: false, },
       toast_id=1,
@@ -198,7 +206,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
   assert_eq(
     w.mode,
     @core.Recording(
-      @core.Draft::new(quote="sel"),
+      @core.Draft::new(target=Passage("sel")),
       dest=@core.IntoStack,
       latched=true,
       down_ms=1000L,
@@ -213,7 +221,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
     ],
     start=w,
   )
-  let expected = @core.Note::new(quote="sel", body="said")
+  let expected = @core.Note::new(anchor=Passage("sel"), body="said")
   assert_eq(done.mode, @core.VoicePreview(expected, preview_id=1))
   assert_eq(done.stack(stack_id(0)).notes, [expected])
   assert_eq(more, [
@@ -236,7 +244,7 @@ test "EditVoicePreview pops saved note back into Drafting without duplicating" {
   )
   assert_eq(w2.mode, @core.Idle)
   assert_eq(w2.stack(stack_id(0)).notes, [
-    @core.Note::new(quote="sel", body="fixed text"),
+    @core.Note::new(anchor=Passage("sel"), body="fixed text"),
   ])
   assert_eq(fx2, [@core.Save, @core.Save])
 }
@@ -266,7 +274,7 @@ test "speaking into an open card appends and keeps it open" {
   assert_eq(
     w.mode,
     @core.Drafting(
-      @core.Draft::new(quote="q", body="typed hello there"),
+      @core.Draft::new(target=Passage("q"), body="typed hello there"),
       queue_open=false,
       view=@core.Capture,
     ),
@@ -312,7 +320,7 @@ test "VoiceSetup supports RetryVoice and switching to typing" {
   assert_eq(
     w2.mode,
     @core.Drafting(
-      @core.Draft::new(quote="q"),
+      @core.Draft::new(target=Passage("q")),
       queue_open=false,
       view=@core.Capture,
     ),
@@ -348,7 +356,7 @@ test "Paste when target is not editable keeps queue intact and copies to clipboa
   ])
   let (w2, fx2) = run([@core.Paste(target_editable=false)], start=w1)
   assert_eq(w2.stack(stack_id(0)).notes, [
-    @core.Note::new(quote="q1", body="keep me"),
+    @core.Note::new(anchor=Passage("q1"), body="keep me"),
   ])
   assert_eq(
     w2.mode,
@@ -448,7 +456,10 @@ test "voice failure while drafting keeps the draft and shows the reason" {
   ])
   assert_eq(
     w.mode,
-    @core.VoiceSetup(@core.Draft::new(quote="q", body="typed"), save=false),
+    @core.VoiceSetup(
+      @core.Draft::new(target=Passage("q"), body="typed"),
+      save=false,
+    ),
   )
   assert_eq(w.voice, @core.Unavailable("Microphone didn't start"))
   assert_eq(fx, [@core.MicStart(take=1)])
@@ -509,7 +520,7 @@ test "dictation: a quick tap latches until the next tap" {
   assert_eq(
     latched.mode,
     @core.Recording(
-      @core.Draft::new(quote=""),
+      @core.Draft::new(),
       dest=@core.IntoApp(editable=true),
       latched=true,
       down_ms=1000L,
@@ -524,10 +535,7 @@ test "dictation: a quick tap latches until the next tap" {
   )
   assert_eq(
     stopped.mode,
-    @core.Transcribing(
-      @core.Draft::new(quote=""),
-      dest=@core.IntoApp(editable=true),
-    ),
+    @core.Transcribing(@core.Draft::new(), dest=@core.IntoApp(editable=true)),
   )
   assert_eq(fx, [@core.MicStop(take=1, quote="", cuts=[])])
 }
@@ -665,7 +673,7 @@ test "point speak take saves an element note with the transcript" {
     @core.SpeakUp(now_ms=900L),
     @core.Final(take=1, heard=true, ["this is wrong"]),
   ])
-  let expected = @core.Note::new(body="this is wrong", element=el)
+  let expected = @core.Note::new(body="this is wrong", anchor=Element(el))
   assert_eq(w.stack(stack_id(0)).notes, [expected])
   assert_eq(w.mode, @core.VoicePreview(expected, preview_id=1))
   assert_true(fx.contains(@core.Save))
@@ -718,7 +726,7 @@ test "AimElement is ignored for a plain take" {
   match w.mode {
     Recording(d, ..) => {
       assert_eq(d.element(), None)
-      assert_eq(d.quote, "sel")
+      assert_eq(d.quote(), "sel")
     }
     _ => fail("expected Recording")
   }
@@ -735,7 +743,7 @@ test "typed point note commits with its element" {
     @core.Commit,
   ])
   // An element alone counts as content.
-  assert_eq(w.stack(stack_id(0)).notes, [@core.Note::new(element=el)])
+  assert_eq(w.stack(stack_id(0)).notes, [@core.Note::new(anchor=Element(el))])
   assert_eq(fx, [@core.Save])
   let (w2, _) = run([
     @core.Capture(selection="", aim=On(el)),
@@ -743,7 +751,7 @@ test "typed point note commits with its element" {
     @core.Commit,
   ])
   assert_eq(w2.stack(stack_id(0)).notes, [
-    @core.Note::new(body="fix the label", element=el),
+    @core.Note::new(body="fix the label", anchor=Element(el)),
   ])
 }
 
@@ -776,8 +784,8 @@ test "a seeking point take records, then takes the first element that answers" {
   ])
   match w.mode {
     Recording(d, ..) => {
-      assert_eq(d.aim, Seeking)
-      assert_eq(d.quote, "")
+      assert_eq(d.target, Seeking)
+      assert_eq(d.quote(), "")
       assert_true(d.pointing())
     }
     _ => fail("expected Recording")
@@ -789,7 +797,7 @@ test "a seeking point take records, then takes the first element that answers" {
   let (w, _) = @core.step(w, @core.SpeakUp(now_ms=900L))
   let (w, _) = @core.step(w, @core.Final(take=1, heard=true, ["too small"]))
   assert_eq(w.stack(stack_id(0)).notes, [
-    @core.Note::new(body="too small", element=el),
+    @core.Note::new(body="too small", anchor=Element(el)),
   ])
 }
 
@@ -802,8 +810,8 @@ test "a seeking typed point note never takes the copied selection" {
   ])
   match w.mode {
     Drafting(d, ..) => {
-      assert_eq(d.quote, "")
-      assert_eq(d.aim, Seeking)
+      assert_eq(d.quote(), "")
+      assert_eq(d.target, Seeking)
     }
     _ => fail("expected Drafting")
   }
@@ -835,9 +843,9 @@ test "a latched take split twice saves three notes and previews the last" {
     @core.Final(take=1, heard=true, ["one", "two", "three"]),
   ])
   let notes = [
-    @core.Note::new(quote="first", body="one"),
-    @core.Note::new(quote="second", body="two"),
-    @core.Note::new(quote="third", body="three"),
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+    @core.Note::new(anchor=Passage("third"), body="three"),
   ]
   assert_eq(w.stack(stack_id(0)).notes, notes)
   assert_eq(w.mode, @core.VoicePreview(notes[2], preview_id=1))
@@ -861,8 +869,8 @@ test "a split take drops a silent part and keeps the rest" {
     @core.Final(take=1, heard=true, ["one", " ", "three"]),
   ])
   let notes = [
-    @core.Note::new(quote="first", body="one"),
-    @core.Note::new(quote="third", body="three"),
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("third"), body="three"),
   ]
   assert_eq(w.stack(stack_id(0)).notes, notes)
   assert_eq(w.mode, @core.VoicePreview(notes[1], preview_id=1))
@@ -892,7 +900,7 @@ test "only a latched stack take reselects: held, dictation and point takes ignor
   assert_eq(
     held.mode,
     @core.Recording(
-      @core.Draft::new(quote="first"),
+      @core.Draft::new(target=Passage("first")),
       dest=@core.IntoStack,
       latched=false,
       down_ms=1000L,
@@ -909,7 +917,7 @@ test "only a latched stack take reselects: held, dictation and point takes ignor
   assert_eq(
     dictating.mode,
     @core.Recording(
-      @core.Draft::new(quote=""),
+      @core.Draft::new(),
       dest=@core.IntoApp(editable=true),
       latched=true,
       down_ms=1000L,
@@ -923,7 +931,7 @@ test "only a latched stack take reselects: held, dictation and point takes ignor
     @core.Reselect(selection="second", frame=100),
   ])
   match pointing.mode {
-    @core.Recording(d, ..) => assert_eq(d.quote, "")
+    @core.Recording(d, ..) => assert_eq(d.quote(), "")
     _ => fail("expected Recording")
   }
   assert_eq(pointing.slices, [])
@@ -942,12 +950,12 @@ test "a reselect to the same text, or at a non-later frame, does not split" {
     @core.Reselect(selection="third", frame=50),
   ])
   match w.mode {
-    @core.Recording(d, ..) => assert_eq(d.quote, "second")
+    @core.Recording(d, ..) => assert_eq(d.quote(), "second")
     _ => fail("expected Recording")
   }
   assert_eq(w.slices.length(), 1)
   assert_eq(w.slices[0].until_frame, 100)
-  assert_eq(w.slices[0].draft.quote, "first")
+  assert_eq(w.slices[0].draft.quote(), "first")
 }
 
 ///|
@@ -968,7 +976,7 @@ test "a part count that does not match the slices falls back to one note" {
     @core.Final(take=1, heard=true, ["one", "", "three"]),
   ])
   assert_eq(w.stack(stack_id(0)).notes, [
-    @core.Note::new(quote="second", body="one three"),
+    @core.Note::new(anchor=Passage("second"), body="one three"),
   ])
   assert_eq(w.slices, [])
 }
