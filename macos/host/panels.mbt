@@ -1385,19 +1385,24 @@ fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
 }
 
 ///|
-/// Show, update or hide the line under the passage for `world`; true when
-/// it stands in for the card.
+/// Show, update or hide the voice tab for `world`, under the passage or, for
+/// a dictation take, floating at the bottom of the screen; true when it
+/// stands in for the card.
 fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
-  let under = match self.passage_last_line() {
-    Some(line) if rail_wanted(world.mode) =>
-      @core.underline_for(world.mode, world.voice, world.meter).map(u => {
-        (u, line)
-      })
-    _ => None
+  let anchor : @core.TabAnchor? = if @core.floats_voice_tab(world.mode) {
+    Some(Floor)
+  } else {
+    match self.passage_last_line() {
+      Some(line) if rail_wanted(world.mode) => Some(Under(line))
+      _ => None
+    }
   }
+  let under = anchor.bind(a => {
+    @core.underline_for(world.mode, world.voice, world.meter).map(u => (u, a))
+  })
   match under {
-    Some((u, line)) => {
-      self.underline.set(u, line, reduce_motion=self.reduce_motion.val)
+    Some((u, anchor)) => {
+      self.underline.set(u, anchor, reduce_motion=self.reduce_motion.val)
       u.hides_card()
     }
     None => {

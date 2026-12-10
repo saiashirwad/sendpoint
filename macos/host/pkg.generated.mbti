@@ -189,7 +189,7 @@ pub fn PassageUnderline::is_shown(Self) -> Bool
 pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
 pub fn PassageUnderline::new(Timers, live~ : Bool) -> Self
 pub fn PassageUnderline::nothing_heard(Self, String, reduce_motion~ : Bool, () -> Unit) -> Unit
-pub fn PassageUnderline::set(Self, @core.Underline, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
+pub fn PassageUnderline::set(Self, @core.Underline, @core.TabAnchor, reduce_motion~ : Bool) -> Unit
 pub fn PassageUnderline::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
 pub fn PassageUnderline::state(Self) -> @core.Underline?
 
@@ -234,7 +234,7 @@ pub struct UnderlineView {
 }
 pub fn UnderlineView::hide(Self) -> Unit
 pub fn UnderlineView::new(live? : Bool) -> Self
-pub fn UnderlineView::update(Self, @core.Underline, @core.PanelFrame, phase? : Double, alpha? : Double) -> Unit
+pub fn UnderlineView::update(Self, @core.Underline, @core.TabAnchor, phase? : Double, alpha? : Double) -> Unit
 pub fn UnderlineView::view(Self) -> @AppKit.NSView
 
 // Type aliases

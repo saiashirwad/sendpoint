@@ -470,7 +470,7 @@ fn run_states_stage(
       )
       if film_ctx is Some(_) || f == rec_shot_frame {
         if @core.underline_for(w_rec.mode, w_rec.voice, w_rec.meter) is Some(u) {
-          underline_view.update(u, passage_last_line)
+          underline_view.update(u, Under(passage_last_line))
         }
         if film_ctx is Some(_) {
           tick(rec_fps.to_int())
@@ -493,7 +493,7 @@ fn run_states_stage(
     for f in 0..<trans_frames {
       if film_ctx is Some(_) || f == trans_shot_frame {
         let phase = f.to_double() / trans_frames.to_double()
-        underline_view.update(@core.Flat, passage_last_line, phase~)
+        underline_view.update(@core.Flat, Under(passage_last_line), phase~)
         if film_ctx is Some(_) {
           tick(30)
         } else {
@@ -662,11 +662,14 @@ fn run_states_stage(
     if film_ctx is Some(_) {
       for f in 0..<14 {
         let pct = 36 + (f + 1) * 2
-        underline_view.update(@core.Progress(Some(pct)), passage_last_line)
+        underline_view.update(
+          @core.Progress(Some(pct)),
+          Under(passage_last_line),
+        )
         tick(30)
       }
     } else {
-      underline_view.update(@core.Progress(Some(64)), passage_last_line)
+      underline_view.update(@core.Progress(Some(64)), Under(passage_last_line))
     }
     snap("state-10-voice-download", "Voice model download", 1.1)
 

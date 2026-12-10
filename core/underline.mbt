@@ -12,12 +12,41 @@ pub(all) enum Underline {
   Wave(Array[Double], seconds~ : Int32)
   /// Transcribing: still bars with a shimmer travelling across them.
   Flat
+  /// A dictation take transcribing: the recording tab held still, so nothing
+  /// moves or resizes. The bars stop at their last levels under the shimmer,
+  /// a spinner takes the dot's place and the timer stops.
+  Busy(Array[Double], seconds~ : Int32)
   /// Voice model download: the tab fills, `None` before a percentage is known.
   Progress(Int32?)
   /// The recording ended with nothing to keep, or failed: the tab shakes and
   /// fades with this label.
   Ended(String)
 }
+
+///|
+/// Where the voice tab sits.
+#derive(Eq, Debug)
+pub(all) enum TabAnchor {
+  /// Under the passage whose last line is this frame (AppKit screen points,
+  /// y up).
+  Under(PanelFrame)
+  /// Centred at the bottom of the screen: dictation into another app, which
+  /// has no passage.
+  Floor
+}
+
+///|
+/// A dictation take's tab floats at the bottom of the screen; every other
+/// voice tab hangs under its passage.
+pub fn floats_voice_tab(mode : Mode) -> Bool {
+  mode
+  is (Recording(_, dest=IntoApp(..), ..) | Transcribing(_, dest=IntoApp(..)))
+}
+
+///|
+/// Gap between the bottom of the screen and a floating tab, the same as a
+/// bottom-centre card's.
+pub let voice_tab_floor_gap : Double = 44.0
 
 ///|
 /// Height of the voice tab.
@@ -89,6 +118,8 @@ pub fn underline_for(mode : Mode, voice : Voice, meter : Meter) -> Underline? {
   match mode {
     Recording(_, ..) =>
       Some(Wave(meter.levels, seconds=meter.elapsed_seconds()))
+    Transcribing(_, dest=IntoApp(..)) =>
+      Some(Busy(meter.levels, seconds=meter.elapsed_seconds()))
     Transcribing(_, ..) => Some(Flat)
     VoiceSetup(_, ..) =>
       match voice {
@@ -120,7 +151,7 @@ pub fn elapsed_label(seconds : Int32) -> String {
 /// The tab's text.
 pub fn Underline::label(self : Underline) -> String {
   match self {
-    Wave(_, seconds~) => elapsed_label(seconds)
+    Wave(_, seconds~) | Busy(_, seconds~) => elapsed_label(seconds)
     Flat => "transcribing"
     Progress(Some(pct)) => "voice model · \{pct}%"
     Progress(None) => "voice model"
@@ -165,17 +196,24 @@ pub fn Underline::shows_dot(self : Underline) -> Bool {
 }
 
 ///|
+/// A dictation take's tab shows a spinner in the dot's place while it
+/// transcribes.
+pub fn Underline::shows_spinner(self : Underline) -> Bool {
+  self is Busy(_, ..)
+}
+
+///|
 /// The tab shows level bars while recording (live) and transcribing (still,
 /// with a shimmer running across them).
 pub fn Underline::shows_bars(self : Underline) -> Bool {
-  self is (Wave(_, ..) | Flat)
+  self is (Wave(_, ..) | Flat | Busy(_, ..))
 }
 
 ///|
 /// Width of the tab for `state` whose label text is `label_w` wide.
 pub fn voice_tab_width(state : Underline, label_w~ : Double) -> Double {
   let parts : Array[Double] = []
-  if state.shows_dot() {
+  if state.shows_dot() || state.shows_spinner() {
     parts.push(voice_tab_dot)
   }
   if state.shows_bars() {
@@ -202,21 +240,30 @@ pub fn voice_tab_width(state : Underline, label_w~ : Double) -> Double {
 pub let voice_tab_screen_margin : Double = 8.0
 
 ///|
-/// Where the tab sits for the passage whose last line is `line` (AppKit
-/// screen points, y up) on `screen`: hanging just under the line's start, or,
-/// for the model download (the note already hangs under the passage), just
-/// past the line's end and centred on it; when that runs off the screen, the
-/// download tab sits just above the line's end instead. Either way it is kept
-/// inside the screen's width.
+/// Where the tab sits on `screen` (AppKit screen points, y up). Under a
+/// passage's last `line`, it hangs just under the line's start, or, for the
+/// model download (the note already hangs under the passage), just past the
+/// line's end and centred on it; when that runs off the screen, the download
+/// tab sits just above the line's end instead. On the floor it is centred
+/// near the bottom of the screen. Either way it is kept inside the screen's
+/// width.
 pub fn voice_tab_frame(
   state : Underline,
-  line : PanelFrame,
+  anchor : TabAnchor,
   label_w~ : Double,
   screen~ : PanelFrame,
 ) -> PanelFrame {
   let w = voice_tab_width(state, label_w~)
   let h = voice_tab_h
   let right = screen.x + screen.w - voice_tab_screen_margin
+  guard anchor is Under(line) else {
+    return {
+      x: (screen.x + (screen.w - w) * 0.5).round(),
+      y: screen.y + voice_tab_floor_gap,
+      w,
+      h,
+    }
+  }
   let (x, y) = if state is Progress(_) {
     let beside_x = line.x + line.w + voice_tab_beside_gap
     if beside_x + w <= right {

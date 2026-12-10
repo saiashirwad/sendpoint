@@ -40,6 +40,8 @@ pub fn english_casing(String) -> String
 
 pub fn export_markdown(Array[Note]) -> String
 
+pub fn floats_voice_tab(Mode) -> Bool
+
 pub let follow_max_skip : Int32
 
 pub fn follow_skip_ticks(Double, period_s~ : Double) -> Int32
@@ -232,7 +234,9 @@ pub let voice_tab_dot : Double
 
 pub let voice_tab_drop : Double
 
-pub fn voice_tab_frame(Underline, PanelFrame, label_w~ : Double, screen~ : PanelFrame) -> PanelFrame
+pub let voice_tab_floor_gap : Double
+
+pub fn voice_tab_frame(Underline, TabAnchor, label_w~ : Double, screen~ : PanelFrame) -> PanelFrame
 
 pub let voice_tab_gap : Double
 
@@ -569,6 +573,12 @@ pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
+pub(all) enum TabAnchor {
+  Under(PanelFrame)
+  Floor
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Tally {
   Ticks(Array[Double])
   Undo(Array[Double])
@@ -592,6 +602,7 @@ pub fn Tween::sample(Self, Double) -> (PanelFrame, Double)
 pub(all) enum Underline {
   Wave(Array[Double], seconds~ : Int32)
   Flat
+  Busy(Array[Double], seconds~ : Int32)
   Progress(Int32?)
   Ended(String)
 }
@@ -600,6 +611,7 @@ pub fn Underline::hides_card(Self) -> Bool
 pub fn Underline::label(Self) -> String
 pub fn Underline::shows_bars(Self) -> Bool
 pub fn Underline::shows_dot(Self) -> Bool
+pub fn Underline::shows_spinner(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {

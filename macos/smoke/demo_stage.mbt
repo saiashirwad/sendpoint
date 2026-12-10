@@ -1132,7 +1132,12 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         Some((u, line)) if under_fade.val > 0.005 => {
           let dash_phase = (clock.val - dash_start_ms.val) /
             @core.voice_tab_shimmer_ms
-          underline_view.update(u, line, phase=dash_phase, alpha=under_fade.val)
+          underline_view.update(
+            u,
+            Under(line),
+            phase=dash_phase,
+            alpha=under_fade.val,
+          )
         }
         _ => underline_view.hide()
       }

@@ -943,6 +943,50 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_exit(1)
     }
 
+    // Dictation into another app has no passage: the voice tab floats at the
+    // bottom of the screen in place of the capsule, shakes `nothing heard`
+    // when the take is empty, and no card shows.
+    let dictate_shot = (name : String) => {
+      if !panels.capture_underline_png("\{shot_dir}/card-dictate-\{name}.png") {
+        @sys.sp_eprintln("UI smoke failed: capture card-dictate-\{name}.png")
+        @sys.sp_exit(1)
+      }
+    }
+    let dictate_draft = @core.Draft::new(quote="", body="")
+    let w_dictate : @core.World = {
+      ..w_rec,
+      mode: @core.Recording(
+        dictate_draft,
+        dest=@core.IntoApp(editable=true),
+        latched=false,
+        down_ms=0L,
+      ),
+    }
+    panels.render(w_dictate)
+    panels.flush()
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      @sys.sp_eprintln("UI smoke failed: dictation shows the card, not the tab")
+      @sys.sp_exit(1)
+    }
+    dictate_shot("recording")
+    panels.render({
+      ..w_dictate,
+      mode: @core.Transcribing(dictate_draft, dest=@core.IntoApp(editable=true)),
+    })
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Busy(_, seconds=4))) {
+      @sys.sp_eprintln("UI smoke failed: dictation transcribing lacks the tab")
+      @sys.sp_exit(1)
+    }
+    dictate_shot("transcribing")
+    panels.render(w_notice)
+    if panels.card_shown() ||
+      panels.underline_state() != Some(Ended("nothing heard")) {
+      @sys.sp_eprintln("UI smoke failed: empty dictation shows the pill")
+      @sys.sp_exit(1)
+    }
+
     // Approximate passage geometry (e.g. Chromium basic mode): copied-quote
     // line stays visible and voice uses the waveform underline.
     let (page, page_rect, last_line) = passage_backdrop(rec_quote)
