@@ -13,7 +13,7 @@ const root = join(import.meta.dir, "..");
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 });
 await page.goto(`file://${join(root, "og/card.html")}`);
-await page.evaluate(() => document.fonts.ready);
+await page.waitForSelector("body[data-ready]");
 const big = await page.screenshot({ type: "png" });
 await browser.close();
 
