@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- The link preview card (public/og.png, 1200×630). Rendered by
+     scripts/og.ts; edit this file, then run `bun run og`. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Geist"; font-weight: 500; src: url(../public/fonts/Geist-Medium.ttf) format("truetype"); }
+  @font-face { font-family: "Geist"; font-weight: 600; src: url(../public/fonts/Geist-SemiBold.ttf) format("truetype"); }
+  :root { --paper: #f4f2ee; --ink: #1b1b1a; --sel: rgba(46, 111, 230, 0.2); --dot: #db1a66;
+    --system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; background: var(--paper); color: var(--ink); font-family: "Geist", var(--system); -webkit-font-smoothing: antialiased; }
+
+  .brand { position: absolute; left: 88px; top: 78px; display: inline-flex; align-items: center; gap: 0.16em;
+    font-weight: 600; font-size: 30px; letter-spacing: -0.038em; line-height: 1; }
+  .brand i, .dot { display: inline-block; width: 0.2em; height: 0.2em; border-radius: 50%; background: var(--dot); }
+  .brand i { margin-top: 0.12em; }
+
+  h1 { position: absolute; left: 82px; top: 192px; margin: 0; font-weight: 600; font-size: 112px;
+    letter-spacing: -0.045em; line-height: 1.02; }
+  h1 .dot { width: 0.16em; height: 0.16em; margin-left: 0.03em; }
+  /* the passage, selected as it is in the app */
+  .sel { position: relative; }
+  .sel::before { content: ""; position: absolute; left: -4px; right: -4px; top: 0.12em; bottom: 0.06em;
+    background: var(--sel); border-radius: 6px; z-index: -1; }
+
+  /* Sendpoint's glass (macos/host/glass.mbt), at the card's scale */
+  .glass { color: #f5f5f7; font-family: var(--system);
+    background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 42%, rgba(255,255,255,.02) 80%, rgba(255,255,255,.06)), rgba(22, 22, 26, 0.9);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22), 0 3px 8px rgba(0, 0, 0, 0.18), inset 0 0 0 1.5px rgba(255, 255, 255, 0.16); }
+  /* the note hanging under the passage (ui/view_note.mbt) */
+  .note { position: absolute; display: flex; align-items: center; gap: 18px; height: 72px; padding: 0 26px 0 24px;
+    border-radius: 26px; font-size: 30px; font-weight: 500; letter-spacing: -0.01em; }
+  .note .hint { font-size: 23px; color: #9b9ba2; font-weight: 500; }
+  /* the edge tally (core/tally.mbt): ticks for kept notes, flush with the edge */
+  .tally { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 52px; padding: 14px 10px 14px 12px;
+    border-radius: 20px 0 0 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .tally i { display: block; height: 5px; border-radius: 3px; background: #f5f5f7; }
+</style>
+</head>
+<body>
+  <div class="brand">Sendpoint<i></i></div>
+  <h1>Annotate anything<br><span class="sel" id="sel">on your Mac</span><span class="dot"></span></h1>
+  <div class="glass note" id="note"><span>Say it right where you read it.</span><span class="hint">␣ edit</span></div>
+  <div class="glass tally"><i style="width:28px"></i><i style="width:18px"></i><i style="width:24px"></i></div>
+  <script>
+    // hang the note just under the selected passage, its text aligned with the passage's
+    const r = document.getElementById("sel").getBoundingClientRect();
+    const note = document.getElementById("note");
+    note.style.left = `${r.left - 20}px`;
+    note.style.top = `${r.bottom + 6}px`;
+  </script>
+</body>
+</html>
