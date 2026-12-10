@@ -71,8 +71,10 @@ a { color: inherit; }
 .actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; }
 .actions.small .btn { height: 32px; padding: 0 12px; gap: 4px; font-size: 0.8rem; box-shadow: none; transition: background 0.15s; }
 .actions.small .btn:hover { box-shadow: none; background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.actions.small .btn.icon { width: 32px; padding: 0; justify-content: center; }
-.actions.small .btn.icon svg { width: 17px; height: 17px; margin: 0; }
+.actions.small .btn.icon { width: 30px; padding: 0; justify-content: center; }
+/* the same weight as the Apple mark in Download; X fills its box, so it runs a touch smaller */
+.actions.small .btn.icon svg { width: 14px; height: 14px; margin: 0; }
+.actions.small .btn.icon[href*="x.com"] svg { width: 12.5px; height: 12.5px; }
 .brand {
   display: inline-flex; align-items: center; gap: 0.16em;
   font-weight: 600; font-size: 1.2rem; letter-spacing: -0.038em; line-height: 1; text-decoration: none;
