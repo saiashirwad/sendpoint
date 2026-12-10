@@ -1,6 +1,16 @@
 ---
 import Base from "../layouts/Base.astro";
 import { ask, intro, outro, plan } from "../data/session";
+
+const headline = ["Think", "out", "loud", "while", "you", "read"];
+// The page's links wait on the screen edge as notes, as kept notes do in the app.
+const links = [
+  { href: "/download", quote: "sendpoint.app/download", body: "Download for Mac. Free, macOS 15+, Apple silicon." },
+  { href: "https://github.com/saiashirwad/sendpoint-mbt", quote: "github.com/saiashirwad/sendpoint-mbt", body: "Read the source on GitHub." },
+  { href: "https://x.com/texoport__", quote: "x.com/texoport__", body: "Made by @texoport__." },
+];
+/** core/tally.mbt `tick_width`: longer notes draw longer ticks, 6 to 15 pt. */
+const tickWidth = (body: string) => 6 + Math.min(body.length / 6, 9);
 ---
 
 <Base
@@ -10,15 +20,24 @@ import { ask, intro, outro, plan } from "../data/session";
   <main class="page">
     <header class="top">
       <a class="brand" href="/">Sendpoint<i aria-hidden="true"></i></a>
-      <nav>
-        <a href="https://github.com/saiashirwad/sendpoint-mbt">GitHub</a>
-        <a href="/download">Download</a>
-      </nav>
     </header>
 
-    <section class="hero">
-      <h1>Think out loud while you read.</h1>
+    <section class="hero" id="hero">
+      <h1 class="spoken" id="headline" aria-label="Think out loud while you read.">
+        {headline.map((w, i) => <Fragment><span class="w" aria-hidden="true">{w}</span>{i < headline.length - 1 ? " " : ""}</Fragment>)}<span class="period" aria-hidden="true"></span>
+      </h1>
     </section>
+
+    <aside class="navedge" id="navedge" aria-label="Links">
+      <div class="slips" id="nav-slips">
+        {links.map((l) => (
+          <a class="glass slip" href={l.href}><div class="quote">{l.quote}</div><div class="body">{l.body}</div></a>
+        ))}
+      </div>
+      <button class="glass tally" id="nav-tally" type="button" aria-expanded="false" aria-controls="nav-slips" aria-label="Links: download, source, author" data-n={links.length}>
+        {links.map((l) => <i style={`width:${tickWidth(l.body)}px`}></i>)}
+      </button>
+    </aside>
 
     <section class="film" aria-label="A Claude Code session annotated with Sendpoint: four spoken notes and two typed notes, pasted back as one message">
       <div class="film-bar">
@@ -80,5 +99,6 @@ import { ask, intro, outro, plan } from "../data/session";
     </footer>
   </main>
 
+  <script src="../scripts/hero.ts"></script>
   <script src="../scripts/film.ts"></script>
 </Base>
