@@ -66,6 +66,8 @@ pub(all) enum CardMsg {
   SetAppearance(@core.Appearance)
   /// Turn the talk key on (right option) or off.
   ToggleDictate
+  /// Pick what the talk key's tap that ends a note session does.
+  SetDictateTap(@core.DictateTap)
   /// Host reports whether shortcut hints should show (⌘ held or pointer over the card).
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.

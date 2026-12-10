@@ -13,6 +13,14 @@ pub struct AppController[H] {
   /// What config.toml held when we last read or wrote it (`None`: no file).
   /// A save finding anything else on disk leaves the file alone.
   mut config_text : String?
+  /// What `take.json` holds for the running take (`None`: no file).
+  mut take_doc : String?
+  /// A take the last run did not finish, waiting to be decoded.
+  mut interrupted : Array[@core.PendingPart]
+  /// Its audio is being decoded now.
+  mut recovering : Bool
+  /// A take ran since its spooled audio was last deleted.
+  mut spooling : Bool
   host : H
 }
 
@@ -80,7 +88,18 @@ pub fn[H] AppController::new(
   host~ : H,
 ) -> AppController[H] {
   let (world, stack_files) = load_world_from_disk(data_dir)
-  { world, data_dir, config_path, stack_files, config_text: None, host, }
+  {
+    world,
+    data_dir,
+    config_path,
+    stack_files,
+    config_text: None,
+    take_doc: None,
+    interrupted: [],
+    recovering: false,
+    spooling: false,
+    host,
+  }
 }
 
 ///|
@@ -204,6 +223,7 @@ pub fn[H : Host] AppController::send(
     self.perform_effect(eff)
   }
   self.host.mic_warm(self.world.wants_warm_mic())
+  self.sync_take_doc()
 }
 
 ///|

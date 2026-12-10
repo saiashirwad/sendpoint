@@ -753,3 +753,10 @@ test "appearance track: picking a segment asks core to keep that appearance" {
   let (_, outs) = @ui.update_model(m, @ui.SetAppearance(@core.Dark))
   assert_eq(outs, [@ui.Core(@core.SetAppearance(@core.Dark))])
 }
+
+///|
+test "second tap track: picking a segment asks core to keep it" {
+  let m = @ui.CardModel::new(@core.World::default())
+  let (_, outs) = @ui.update_model(m, @ui.SetDictateTap(@core.TapKeeps))
+  assert_eq(outs, [@ui.Core(@core.SetDictateTap(@core.TapKeeps))])
+}

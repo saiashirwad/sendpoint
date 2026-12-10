@@ -502,10 +502,81 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "settings save leaves a config changed on disk alone",
   )
 
+  // 9. Take recovery: a running note session keeps take.json beside its
+  // spooled audio; a relaunch sets both aside, decodes once, adds the notes.
+  let take_doc = "\{data_dir}/take.json"
+  let spool = @host.take_spool_path(data_dir)
+  ctrl.send(@core.Cancel)
+  ctrl.send(@core.VoiceChanged(Ready))
+  ctrl.send(
+    @core.DictateDown(
+      selection="Crash quote",
+      now_ms=1000L,
+      target_editable=true,
+    ),
+  )
+  ctrl.send(@core.DictateUp(now_ms=1050L))
+  // The stub would spool here; the mock host does not.
+  @host.write_text_atomic(spool, "pcm") catch {
+    err => smoke_require(false, root, "spool write: \{err}")
+  }
+  smoke_require(
+    @host.read_text_file(take_doc).map(@core.parse_recovery_json) ==
+    Some(
+      Ok([
+        { note: @core.Note::new(anchor=Passage("Crash quote")), from_frame: 0, },
+      ]),
+    ),
+    root,
+    "a note session keeps take.json",
+  )
+  let relaunched = @host.AppController::new(
+    data_dir~,
+    config_path~,
+    host=MockHost::new(),
+  )
+  relaunched.find_interrupted_take()
+  smoke_require(
+    @host.read_text_file(take_doc) is None &&
+    @host.read_text_file(spool) is None &&
+    @host.read_text_file("\{data_dir}/recovering-take.pcm") == Some("pcm"),
+    root,
+    "a relaunch sets the interrupted take aside",
+  )
+  smoke_require(
+    relaunched.take_interrupted() ==
+    Some(("\{data_dir}/recovering-take.pcm", 0, [])) &&
+    relaunched.take_interrupted() is None,
+    root,
+    "the interrupted take is decoded once",
+  )
+  let before = relaunched.world.active_stack().notes.length()
+  relaunched.on_take_recovered(ok=true, heard=true, ["recovered words"])
+  smoke_require(
+    relaunched.world.active_stack().notes.length() == before + 1 &&
+    relaunched.world.active_stack().notes.last() ==
+    Some(@core.Note::new(anchor=Passage("Crash quote"), body="recovered words")) &&
+    @host.read_text_file("\{data_dir}/recovering-take.json") is None &&
+    @host.read_text_file("\{data_dir}/recovering-take.pcm") is None,
+    root,
+    "recovered notes are added and the set-aside files go",
+  )
+  // A session that ends normally leaves nothing behind.
+  ctrl.send(
+    @core.DictateDown(selection="", now_ms=3000L, target_editable=false),
+  )
+  ctrl.send(@core.Final(take=ctrl.world.take, heard=true, ["finished"]))
+  smoke_require(
+    @host.read_text_file(take_doc) is None &&
+    @host.read_text_file(spool) is None,
+    root,
+    "a finished take deletes its recovery files",
+  )
+
   smoke_require(mock.renders > 10, root, "renders occurred")
   @host.rm_rf(root)
   println(
-    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings)",
+    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings, take recovery)",
   )
   @sys.sp_exit(0)
 }
@@ -1092,10 +1163,10 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: Dark segment emitted nothing")
       @sys.sp_exit(1)
     }
-    if [0, 1, 2].map(i => cs.text_by_testid("appearance-seg-label-\{i}")) !=
+    if [0, 1, 2].map(i => cs.text_by_testid("appearance-seg-\{i}-label")) !=
       [Some("System"), Some("Light"), Some("Dark")] ||
       [0, 1, 2].any(i => {
-        !(cs.frame_by_testid("appearance-seg-label-\{i}") is Some(r) &&
+        !(cs.frame_by_testid("appearance-seg-\{i}-label") is Some(r) &&
         r.w > 0.0)
       }) {
       @sys.sp_eprintln("UI smoke failed: appearance track lost its labels")
@@ -2196,7 +2267,11 @@ fn main {
       // voice model id and `--cuts S1,S2,...` (seconds) splitting the take.
       // `--live SPEED` plays the file in as a running note session instead,
       // decoding each part as the audio passes its cut; `--live-late SPEED`
-      // plays it the same way but decodes everything after the stop.
+      // plays it the same way but decodes everything after the stop. With
+      // `--spool PATH` the take spools its audio there, and `--crash-at S`
+      // ends the process abruptly S seconds into the audio. `--recover-spool
+      // FROM_S` reads PATH as such a spool and decodes it from FROM_S seconds,
+      // split at the cuts, as a launch recovers an interrupted take.
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
@@ -2208,9 +2283,25 @@ fn main {
       let mut model : @core.VoiceModel? = None
       let cut_frames : Array[Int32] = []
       let mut live : (Int32, Bool)? = None
+      let mut spool = ""
+      let mut crash_frame = 0
+      let mut recover_from : Int32? = None
+      let frames = fn(text : String) {
+        let secs = @string.parse_double(text.trim()) catch { _ => 0.0 }
+        (secs * 50.0).round().to_int()
+      }
       let mut j = i + 2
       while j < args.length() {
-        if (args[j] == "--live" || args[j] == "--live-late") &&
+        if args[j] == "--spool" && j + 1 < args.length() {
+          spool = args[j + 1]
+          j += 2
+        } else if args[j] == "--crash-at" && j + 1 < args.length() {
+          crash_frame = frames(args[j + 1])
+          j += 2
+        } else if args[j] == "--recover-spool" && j + 1 < args.length() {
+          recover_from = Some(frames(args[j + 1]))
+          j += 2
+        } else if (args[j] == "--live" || args[j] == "--live-late") &&
           j + 1 < args.length() {
           let speed = @string.parse_int(args[j + 1]) catch { _ => 1 }
           live = Some((speed, args[j] == "--live"))
@@ -2241,6 +2332,16 @@ fn main {
         Some(m) => @core.Config::default().with_voice_model(m)
         None => @core.Config::default()
       }
+      if recover_from is Some(from) {
+        let ok = @sys.sp_simulate_recovery(
+          args[i + 1],
+          config.voice_model.id(),
+          from,
+          FixedArray::from_array(cut_frames[:]),
+        )
+        @sys.sp_exit(if ok { 0 } else { 1 })
+        return
+      }
       if live is Some((speed, early)) {
         let ok = @sys.sp_simulate_session(
           args[i + 1],
@@ -2248,6 +2349,8 @@ fn main {
           FixedArray::from_array(cut_frames[:]),
           speed~,
           early~,
+          spool~,
+          crash_frame~,
         )
         @sys.sp_exit(if ok { 0 } else { 1 })
         return

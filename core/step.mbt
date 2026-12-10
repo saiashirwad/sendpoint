@@ -126,7 +126,8 @@ fn perform_clear(w : World) -> (World, Array[Effect]) {
 ///|
 /// A closed part's transcript arrived while its take runs: its note goes onto
 /// the active stack now (saved, so a crash later in the take keeps it), and
-/// the part is marked so the take's final transcripts skip it. `mode` rebuilds
+/// the part is marked so the take's final transcripts skip it, and ends where
+/// its cut landed (`until`), where crash recovery picks up. `mode` rebuilds
 /// the take's mode around the updated parts.
 fn handle_part(
   w : World,
@@ -134,6 +135,7 @@ fn handle_part(
   take : Int32,
   index : Int32,
   heard : Bool,
+  until : Int32,
   text : String,
   mode : (Array[Slice]) -> Mode,
 ) -> (World, Array[Effect]) {
@@ -145,7 +147,7 @@ fn handle_part(
   }
   let part = closed[index]
   let closed = closed.copy()
-  closed[index] = { ..part, saved: true, }
+  closed[index] = { ..part, saved: true, until_frame: until, }
   let spoken = transcript_text(text, heard~, w.record.config)
   if trimmed(spoken).is_empty() {
     return ({ ..w, mode: mode(closed), }, [])
@@ -803,9 +805,9 @@ fn step_recording(
       } else {
         open_part(point_draft("", aim), frame)
       }
-    PartFinal(take~, index~, heard~, text) =>
+    PartFinal(take~, index~, heard~, until~, text) =>
       Some(
-        handle_part(w, closed, take, index, heard, text, fn(closed) {
+        handle_part(w, closed, take, index, heard, until, text, fn(closed) {
           Recording(draft, closed~, dest~, latched~, down_ms~)
         }),
       )
@@ -857,9 +859,9 @@ fn step_transcribing(
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
-    PartFinal(take~, index~, heard~, text) =>
+    PartFinal(take~, index~, heard~, until~, text) =>
       Some(
-        handle_part(w, closed, take, index, heard, text, fn(closed) {
+        handle_part(w, closed, take, index, heard, until, text, fn(closed) {
           Transcribing(draft, closed~, dest~)
         }),
       )
@@ -970,6 +972,48 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
           record: { ..w.record, config: { ..w.record.config, dictate: key, }, },
         },
         [SaveConfig],
+      )
+    }
+    SetDictateTap(tap) => {
+      guard tap != w.record.config.dictate_tap else { return (w, []) }
+      (
+        {
+          ..w,
+          record: {
+            ..w.record,
+            config: { ..w.record.config, dictate_tap: tap, },
+          },
+        },
+        [SaveConfig],
+      )
+    }
+    Recovered(pending, heard~, parts) => {
+      let notes : Array[Note] = []
+      for i, part in pending {
+        let spoken = if i < parts.length() {
+          transcript_text(parts[i], heard~, w.record.config)
+        } else {
+          ""
+        }
+        let body = joined(part.note.body, spoken)
+        if !trimmed(body).is_empty() {
+          notes.push({ ..part.note, body: trimmed(body), })
+        }
+      }
+      guard !notes.is_empty() else { return (w, []) }
+      let next_w = w.with_active_stack(fn(s) {
+        Stack::with_notes(s.notes + notes)
+      })
+      // Say so only where nothing is open to cover.
+      guard w.mode.is_resting() else { return (next_w, [Save]) }
+      let next_seq = w.toast_seq + 1
+      (
+        {
+          ..next_w,
+          toast_seq: next_seq,
+          mode: Notice(recovered_notice(notes.length()), notice_id=next_seq),
+        },
+        [Save, ExpirePreview(next_seq)],
       )
     }
     SetAppearance(a) => {

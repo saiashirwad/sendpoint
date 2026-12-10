@@ -1516,7 +1516,7 @@ test "ShowNotice shows on a resting card and never over an open draft" {
 ///|
 test "a closed part is saved as soon as its transcript arrives" {
   let (w, fx) = run(
-    [@core.PartFinal(take=1, index=0, heard=true, " one ")],
+    [@core.PartFinal(take=1, index=0, heard=true, until=100, " one ")],
     start=session(start=keeping()),
   )
   assert_eq(w.stack(stack_id(0)).notes, [
@@ -1543,17 +1543,17 @@ test "a closed part is saved as soon as its transcript arrives" {
 test "a part transcript for another take, or one already saved, is ignored" {
   let w = session(start=keeping())
   let (stale, fx) = run(
-    [@core.PartFinal(take=7, index=0, heard=true, "one")],
+    [@core.PartFinal(take=7, index=0, heard=true, until=100, "one")],
     start=w,
   )
   assert_eq(stale, w)
   assert_eq(fx, [])
   let (once, _) = run(
-    [@core.PartFinal(take=1, index=0, heard=true, "one")],
+    [@core.PartFinal(take=1, index=0, heard=true, until=100, "one")],
     start=w,
   )
   let (twice, fx) = run(
-    [@core.PartFinal(take=1, index=0, heard=true, "one again")],
+    [@core.PartFinal(take=1, index=0, heard=true, until=100, "one again")],
     start=once,
   )
   assert_eq(twice, once)
@@ -1565,7 +1565,7 @@ test "a part that arrives after the take stopped is still saved first" {
   let (w, fx) = run(
     [
       talk_down(at=3000L),
-      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      @core.PartFinal(take=1, index=0, heard=true, until=100, "one"),
       @core.Final(take=1, heard=true, ["", "two"]),
     ],
     start=session(start=keeping()),
@@ -1581,7 +1581,7 @@ test "a part that arrives after the take stopped is still saved first" {
 test "a silent last part after saved parts ends quietly" {
   let (w, fx) = run(
     [
-      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      @core.PartFinal(take=1, index=0, heard=true, until=100, "one"),
       talk_down(at=3000L),
       @core.Final(take=1, heard=false, ["", "uh"]),
     ],
@@ -1596,7 +1596,7 @@ test "a silent last part after saved parts ends quietly" {
 test "a pasting session pastes parts saved early with the rest" {
   let (w, fx) = run(
     [
-      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      @core.PartFinal(take=1, index=0, heard=true, until=100, "one"),
       talk_down(at=3000L),
       @core.Final(take=1, heard=true, ["", "two"]),
     ],
@@ -1613,7 +1613,10 @@ test "a pasting session pastes parts saved early with the rest" {
 ///|
 test "cancelling a session keeps the parts already saved" {
   let (w, fx) = run(
-    [@core.PartFinal(take=1, index=0, heard=true, "one"), @core.Cancel],
+    [
+      @core.PartFinal(take=1, index=0, heard=true, until=100, "one"),
+      @core.Cancel,
+    ],
     start=session(),
   )
   assert_eq(w.mode, @core.Idle)
@@ -1621,4 +1624,100 @@ test "cancelling a session keeps the parts already saved" {
     @core.Note::new(anchor=Passage("first"), body="one"),
   ])
   assert_eq(fx, [@core.Save, @core.MicCancel])
+}
+
+///|
+test "recovery: a session's unsaved parts and where each starts" {
+  let w = session()
+  assert_eq(w.mode.pending_parts(), [
+    { note: @core.Note::new(anchor=Passage("first")), from_frame: 0, },
+    { note: @core.Note::new(anchor=Passage("second")), from_frame: 100, },
+  ])
+  // A part saved while the take ran is no longer at risk; the next one
+  // starts where its cut landed, not at the selection's mark.
+  let (saved, _) = run(
+    [@core.PartFinal(take=1, index=0, heard=true, until=130, "one")],
+    start=w,
+  )
+  assert_eq(saved.mode.pending_parts(), [
+    { note: @core.Note::new(anchor=Passage("second")), from_frame: 130, },
+  ])
+  // Still at risk while the last part transcribes, pasting or not.
+  let (stopped, _) = run([talk_down(at=3000L)], start=saved)
+  assert_true(stopped.mode is Transcribing(_, dest=PasteQueue(_), ..))
+  assert_eq(stopped.mode.pending_parts(), saved.mode.pending_parts())
+}
+
+///|
+test "recovery: held talk takes and finished takes leave nothing to recover" {
+  let (held, _) = run([talk_down(selection="the line")])
+  assert_eq(held.mode.pending_parts(), [])
+  let (done, _) = run(
+    [talk_down(at=3000L), @core.Final(take=1, heard=true, ["one", "two"])],
+    start=session(),
+  )
+  assert_eq(done.mode.pending_parts(), [])
+}
+
+///|
+test "recovery: the document round-trips every anchor, empty bodies included" {
+  let parts : Array[@core.PendingPart] = [
+    { note: @core.Note::new(anchor=Passage("a \"quote\"")), from_frame: 0, },
+    {
+      note: @core.Note::new(
+        anchor=Element(button_anchor("Share")),
+        body="typed",
+      ),
+      from_frame: 120,
+    },
+    { note: @core.Note::new(), from_frame: 4500, },
+  ]
+  assert_eq(@core.parse_recovery_json(@core.recovery_json(parts)), Ok(parts))
+  assert_true(
+    @core.parse_recovery_json("{\"version\":2,\"parts\":[]}") is Err(_),
+  )
+  assert_true(@core.parse_recovery_json("not json") is Err(_))
+}
+
+///|
+test "recovery: decoded parts become notes on the active queue" {
+  let pending : Array[@core.PendingPart] = [
+    { note: @core.Note::new(anchor=Passage("first")), from_frame: 0, },
+    { note: @core.Note::new(), from_frame: 100, },
+    { note: @core.Note::new(anchor=Passage("third")), from_frame: 200, },
+  ]
+  let (w, fx) = run([@core.Recovered(pending, heard=true, ["one", "two", ""])])
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(body="two"),
+  ])
+  assert_eq(w.mode, @core.Notice(@core.recovered_notice(2), notice_id=1))
+  assert_eq(fx, [@core.Save, @core.ExpirePreview(1)])
+}
+
+///|
+test "recovery: nothing heard adds nothing, and a running take is not covered" {
+  let pending : Array[@core.PendingPart] = [
+    { note: @core.Note::new(), from_frame: 0, },
+  ]
+  let (quiet, fx) = run([@core.Recovered(pending, heard=true, [""])])
+  assert_eq(quiet.mode, @core.Idle)
+  assert_eq(fx, [])
+  let w = session()
+  let (busy, fx) = run(
+    [@core.Recovered(pending, heard=true, ["older words"])],
+    start=w,
+  )
+  assert_eq(busy.mode, w.mode)
+  assert_eq(busy.stack(stack_id(0)).notes, [@core.Note::new(body="older words")])
+  assert_eq(fx, [@core.Save])
+}
+
+///|
+test "settings: picking the second tap saves the config" {
+  let (w, fx) = run([@core.SetDictateTap(TapKeeps)])
+  assert_eq(w.record.config.dictate_tap, TapKeeps)
+  assert_eq(fx, [@core.SaveConfig])
+  let (_, fx) = run([@core.SetDictateTap(TapKeeps)], start=w)
+  assert_eq(fx, [])
 }

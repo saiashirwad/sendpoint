@@ -89,9 +89,10 @@ pub fn Draft::pointing(self : Draft) -> Bool {
 
 ///|
 /// A closed part of a splitting take: its draft, and the take's audio frame
-/// (20 ms frames from the take's first sample) where the next part begins.
-/// `saved` once its transcript arrived while the take ran and its note went
-/// onto the stack; the take's final transcripts then skip it.
+/// (20 ms frames from the take's first sample) where the next part begins:
+/// the mark, then where the cut landed once the part was decoded. `saved`
+/// once its transcript arrived while the take ran and its note went onto the
+/// stack; the take's final transcripts then skip it.
 #derive(Eq, Debug)
 pub(all) struct Slice {
   draft : Draft
@@ -382,8 +383,15 @@ pub(all) enum Event {
   /// The selected text changed during a take; `frame` is the take's audio
   /// frame when the new selection was first seen.
   Reselect(selection~ : String, frame~ : Int32)
-  /// Closed part `index` of a running take, decoded before the take ended.
-  PartFinal(take~ : Int32, index~ : Int32, heard~ : Bool, String)
+  /// Closed part `index` of a running take, decoded before the take ended;
+  /// its cut landed on frame `until`.
+  PartFinal(
+    take~ : Int32,
+    index~ : Int32,
+    heard~ : Bool,
+    until~ : Int32,
+    String,
+  )
   /// A take's transcripts, one per part in order; `heard` is whether the
   /// voice activity detector heard speech in the take.
   Final(take~ : Int32, heard~ : Bool, Array[String])
@@ -409,6 +417,11 @@ pub(all) enum Event {
   ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
+  /// What the talk key's tap that ends a note session does (Settings).
+  SetDictateTap(DictateTap)
+  /// A launch decoded the audio of a take the app did not finish: one
+  /// transcript per pending part, in order.
+  Recovered(Array[PendingPart], heard~ : Bool, Array[String])
   /// Follow the system's light or dark mode, or keep one (Settings).
   SetAppearance(Appearance)
   SetVoiceModel(VoiceModel)

@@ -63,11 +63,17 @@ fn main {
         let label = if v == Ready { "ready" } else { v.label() }
         @sys.sp_eprintln("voice: \{label}")
         ctrl.send(@core.VoiceChanged(v))
+        // A take the last run did not finish decodes once voice is ready.
+        if v == Ready && ctrl.take_interrupted() is Some((spool, from, cuts)) {
+          @sys.sp_recover_take(spool, from, FixedArray::from_array(cuts[:]))
+        }
       }
       SpeechFinal(take~, heard~, parts~) =>
         ctrl.send(@core.Final(take~, heard~, parts))
-      SpeechPart(take~, index~, heard~, text~) =>
-        ctrl.send(@core.PartFinal(take~, index~, heard~, text))
+      SpeechPart(take~, index~, heard~, until~, text~) =>
+        ctrl.send(@core.PartFinal(take~, index~, heard~, until~, text))
+      TakeRecovered(ok~, heard~, parts~) =>
+        ctrl.on_take_recovered(ok~, heard~, parts)
       SpeechFailed(take~, reason~, msg~) => {
         let failure : @core.VoiceFailure = if reason == 1 {
           MicUnavailable
@@ -84,6 +90,8 @@ fn main {
     default_voice_model=@core.VoiceModel::parse(@sys.sp_default_voice_model()),
   )
   @sys.sp_keys_bind(ctrl.world.record.config.keys)
+  ctrl.find_interrupted_take()
+  @sys.sp_spool_set_path(@host.take_spool_path(ctrl.data_dir))
   @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
     signal,
     at_ms,

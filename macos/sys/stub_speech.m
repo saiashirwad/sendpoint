@@ -1496,6 +1496,84 @@ static char *sp_join_parts(char **parts, int n) {
   return joined;
 }
 
+/* ---- Spooling the take to disk ----
+ *
+ * Once a second the running take's new audio is appended to the spool file
+ * as 16 kHz mono int16 (and once more when it stops), so a take the app never
+ * finishes can be decoded on the next launch (`core/recovery.mbt`). Each take
+ * starts the file over. Only the spool queue touches the file; the host
+ * deletes it once the take's notes are saved. */
+static char *s_spool_path = NULL;
+static FILE *s_spool = NULL;
+static int32_t s_spool_take = 0;
+static size_t s_spool_written = 0;
+
+static dispatch_queue_t sp_spool_queue(void) {
+  static dispatch_queue_t q = NULL;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    q = dispatch_queue_create("app.sendpoint.spool", DISPATCH_QUEUE_SERIAL);
+  });
+  return q;
+}
+
+static void sp_spool_tick(void *unused) {
+  (void)unused;
+  pthread_mutex_lock(&s_samples_mu);
+  if (!s_capturing || s_spool_path == NULL) {
+    pthread_mutex_unlock(&s_samples_mu);
+    return;
+  }
+  int32_t take = s_capture_take;
+  size_t from = take == s_spool_take ? s_spool_written : 0;
+  if (from > s_sample_len) from = s_sample_len;
+  size_t n = s_sample_len - from;
+  int16_t *pcm = n > 0 ? (int16_t *)malloc(n * sizeof(int16_t)) : NULL;
+  if (pcm != NULL) {
+    for (size_t i = 0; i < n; i++) {
+      float v = s_samples[from + i];
+      v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+      pcm[i] = (int16_t)lrintf(v * 32767.0f);
+    }
+  }
+  pthread_mutex_unlock(&s_samples_mu);
+  if (take != s_spool_take) {
+    if (s_spool != NULL) fclose(s_spool);
+    s_spool = fopen(s_spool_path, "wb");
+    s_spool_take = take;
+    s_spool_written = 0;
+  }
+  if (s_spool != NULL && pcm != NULL &&
+      fwrite(pcm, sizeof(int16_t), n, s_spool) == n) {
+    fflush(s_spool);
+    s_spool_written = from + n;
+  }
+  free(pcm);
+}
+
+/* Writes what the running take has not spooled yet, before it ends. */
+static void sp_spool_flush(void) {
+  if (s_spool_path != NULL) dispatch_sync_f(sp_spool_queue(), NULL, sp_spool_tick);
+}
+
+/* Spools every take to `path` from now on. */
+void mbt_sp_spool_set_path(const char *path) {
+  static dispatch_source_t timer = NULL;
+  char *copy = strdup(path);
+  dispatch_sync(sp_spool_queue(), ^{
+    free(s_spool_path);
+    s_spool_path = copy;
+    s_spool_take = 0;
+  });
+  if (timer == NULL) {
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, sp_spool_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
+                              NSEC_PER_SEC, NSEC_PER_SEC / 10);
+    dispatch_source_set_event_handler_f(timer, sp_spool_tick);
+    dispatch_resume(timer);
+  }
+}
+
 /* ---- Decoding parts while the take runs ----
  *
  * A note session closes a part each time the selection changes. The part is
@@ -1535,6 +1613,17 @@ typedef struct {
   size_t cut;
 } sp_part_job_t;
 
+/* Posts part `index`'s transcript with the frame its cut landed on. */
+static void sp_part_post(int32_t take, int32_t index, int heard, size_t end,
+                         const char *text) {
+  size_t n = strlen(text) + 24;
+  char *msg = (char *)malloc(n);
+  if (msg == NULL) return;
+  snprintf(msg, n, "%zu\x1f%s", end / SP_FRAME, text);
+  sp_evt_push(SP_EVT_SPEECH_PART, take, (index << 1) | (heard ? 1 : 0), msg);
+  free(msg);
+}
+
 static void sp_part_job(void *arg) {
   sp_part_job_t *job = (sp_part_job_t *)arg;
   sp_parts_follow(job->take);
@@ -1567,7 +1656,7 @@ static void sp_part_job(void *arg) {
   }
   if (job->cut <= start) {
     /* The last cut snapped past this one: the part holds no audio. */
-    sp_evt_push(SP_EVT_SPEECH_PART, job->take, job->index << 1, "");
+    sp_part_post(job->take, job->index, 0, start, "");
     s_parts_done++;
   } else if (window != NULL) {
     size_t rel = job->cut - start;
@@ -1576,8 +1665,7 @@ static void sp_part_job(void *arg) {
     int n_parts = 0;
     int heard = 0;
     if (sp_transcribe(window, len, &rel, 1, &parts, &n_parts, &heard, &snapped)) {
-      sp_evt_push(SP_EVT_SPEECH_PART, job->take, (job->index << 1) | (heard ? 1 : 0),
-                  parts[0]);
+      sp_part_post(job->take, job->index, heard, start + snapped, parts[0]);
       for (int i = 0; i < n_parts; i++) free(parts[i]);
       free(parts);
       s_parts_done++;
@@ -1656,6 +1744,7 @@ void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames,
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
     if (s_has_active_take && s_active_take == take) {
+      sp_spool_flush();
       sp_take_end(1);
       pthread_mutex_lock(&s_samples_mu);
       size_t keep = (s_release_samples / SP_FRAME + (size_t)(tail_frames > 0 ? tail_frames : 0)) * SP_FRAME;
@@ -1834,9 +1923,12 @@ static void sp_sim_tap(int32_t kind, int32_t arg1, int32_t arg2, const char *tex
   (void)arg1;
   double t = sp_now_s();
   if (kind == SP_EVT_SPEECH_PART) {
-    printf("%7.2fs  part %d decoded (heard %d): %s\n", t - s_sim_t0, arg2 >> 1, arg2 & 1, text);
-  } else if (kind == SP_EVT_SPEECH_FINAL) {
-    printf("final %.2fs after stop (heard %d)\n", t - s_sim_stop, arg2);
+    const char *said = strchr(text, '\x1f');
+    printf("%7.2fs  part %d decoded (heard %d, ends at frame %.*s): %s\n", t - s_sim_t0,
+           arg2 >> 1, arg2 & 1, said ? (int)(said - text) : 0, text, said ? said + 1 : text);
+  } else if (kind == SP_EVT_SPEECH_FINAL || kind == SP_EVT_RECOVERED) {
+    printf("%s %.2fs after stop (heard %d)\n",
+           kind == SP_EVT_RECOVERED ? "recovered" : "final", t - s_sim_stop, arg2);
     int idx = 0;
     const char *at = text;
     for (;;) {
@@ -1855,7 +1947,8 @@ static void sp_sim_tap(int32_t kind, int32_t arg1, int32_t arg2, const char *tex
 }
 
 int32_t mbt_sp_simulate_session(const char *path, const char *repo, const int32_t *cuts,
-                                int32_t n_cuts, int32_t speed, int32_t early) {
+                                int32_t n_cuts, int32_t speed, int32_t early,
+                                const char *spool_path, int32_t crash_frame) {
   int32_t tok = objc2_gil_release();
   int32_t ok = 0;
   @autoreleasepool {
@@ -1869,6 +1962,7 @@ int32_t mbt_sp_simulate_session(const char *path, const char *repo, const int32_
       fprintf(stderr, "read failed: %s\n", err);
     } else {
       const int32_t take = 1;
+      if (spool_path != NULL && spool_path[0] != '\0') mbt_sp_spool_set_path(spool_path);
       s_evt_tap = sp_sim_tap;
       atomic_store(&s_sim_done, 0);
       pthread_mutex_lock(&s_samples_mu);
@@ -1889,6 +1983,13 @@ int32_t mbt_sp_simulate_session(const char *path, const char *repo, const int32_
           next_cut++;
         }
         usleep((useconds_t)(100000 / (speed > 0 ? speed : 1)));
+        /* A crash: the process ends here with the take still running. */
+        if (crash_frame > 0 && at + n >= (size_t)crash_frame * SP_FRAME) {
+          printf("%7.2fs  crash at %.1f s of audio\n", sp_now_s() - s_sim_t0,
+                 (double)(at + n) / SP_RATE);
+          fflush(stdout);
+          _exit(3);
+        }
       }
       pthread_mutex_lock(&s_samples_mu);
       s_release_samples = s_sample_len;
@@ -1903,6 +2004,109 @@ int32_t mbt_sp_simulate_session(const char *path, const char *repo, const int32_
       ok = 1;
     }
     free(samples);
+  }
+  objc2_gil_restore(tok);
+  return ok;
+}
+
+/* ---- Recovering a spooled take ----
+ *
+ * Decodes the spool file at `path` (16 kHz mono int16) from `from_frame`,
+ * split at `cuts` (absolute frames), on the decode queue, and posts
+ * SP_EVT_RECOVERED. A missing or short file decodes to empty parts. */
+typedef struct {
+  char *path;
+  size_t from;
+  size_t *cuts;
+  int n_cuts;
+} sp_recover_job_t;
+
+static float *sp_read_spool(const char *path, size_t *len_out) {
+  *len_out = 0;
+  FILE *f = fopen(path, "rb");
+  if (f == NULL) return NULL;
+  float *samples = NULL;
+  if (fseek(f, 0, SEEK_END) == 0) {
+    long bytes = ftell(f);
+    size_t n = bytes > 0 ? (size_t)bytes / sizeof(int16_t) : 0;
+    int16_t *pcm = n > 0 ? (int16_t *)malloc(n * sizeof(int16_t)) : NULL;
+    if (pcm != NULL && fseek(f, 0, SEEK_SET) == 0 &&
+        fread(pcm, sizeof(int16_t), n, f) == n) {
+      samples = (float *)malloc(n * sizeof(float));
+      if (samples != NULL) {
+        for (size_t i = 0; i < n; i++) samples[i] = (float)pcm[i] / 32767.0f;
+        *len_out = n;
+      }
+    }
+    free(pcm);
+  }
+  fclose(f);
+  return samples;
+}
+
+static void sp_recover_job(void *arg) {
+  sp_recover_job_t *job = (sp_recover_job_t *)arg;
+  size_t len = 0;
+  float *samples = sp_read_spool(job->path, &len);
+  size_t from = job->from < len ? job->from : len;
+  for (int i = 0; i < job->n_cuts; i++) {
+    job->cuts[i] = job->cuts[i] > from ? job->cuts[i] - from : 0;
+  }
+  char **parts = NULL;
+  int n_parts = 0;
+  int heard = 0;
+  if (sp_transcribe(samples != NULL ? samples + from : NULL, len - from, job->cuts,
+                    job->n_cuts, &parts, &n_parts, &heard, NULL)) {
+    char *joined = sp_join_parts(parts, n_parts);
+    sp_evt_push(SP_EVT_RECOVERED, 1, heard, joined ? joined : "");
+    free(joined);
+    for (int i = 0; i < n_parts; i++) free(parts[i]);
+    free(parts);
+  } else {
+    sp_evt_push(SP_EVT_RECOVERED, 0, 0, "");
+  }
+  free(samples);
+  free(job->cuts);
+  free(job->path);
+  free(job);
+}
+
+void mbt_sp_recover_take(const char *path, int32_t from_frame, const int32_t *cuts,
+                         int32_t n_cuts) {
+  sp_recover_job_t *job = (sp_recover_job_t *)calloc(1, sizeof(sp_recover_job_t));
+  if (job == NULL) return;
+  job->path = strdup(path);
+  job->from = from_frame > 0 ? (size_t)from_frame * SP_FRAME : 0;
+  job->n_cuts = cuts != NULL && n_cuts > 0 ? n_cuts : 0;
+  if (job->n_cuts > 0) {
+    job->cuts = (size_t *)malloc((size_t)job->n_cuts * sizeof(size_t));
+    for (int i = 0; i < job->n_cuts; i++) {
+      job->cuts[i] = cuts[i] > 0 ? (size_t)cuts[i] * SP_FRAME : 0;
+    }
+  }
+  dispatch_async_f(sp_decode_queue(), job, sp_recover_job);
+}
+
+/* Smoke runner: loads `repo`, then recovers the spool at `path` as above and
+   prints the parts. */
+int32_t mbt_sp_simulate_recovery(const char *path, const char *repo, int32_t from_frame,
+                                 const int32_t *cuts, int32_t n_cuts) {
+  int32_t tok = objc2_gil_release();
+  int32_t ok = 0;
+  @autoreleasepool {
+    char err[512];
+    int32_t gen = atomic_fetch_add(&s_load_gen, 1) + 1;
+    if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
+      fprintf(stderr, "load failed: %s\n", err);
+    } else {
+      s_evt_tap = sp_sim_tap;
+      atomic_store(&s_sim_done, 0);
+      s_sim_stop = sp_now_s();
+      mbt_sp_recover_take(path, from_frame, cuts, n_cuts);
+      while (!atomic_load(&s_sim_done)) usleep(20000);
+      s_evt_tap = NULL;
+      ok = 1;
+    }
   }
   objc2_gil_restore(tok);
   return ok;

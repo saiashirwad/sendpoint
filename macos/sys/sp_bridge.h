@@ -10,8 +10,12 @@ enum {
   SP_EVT_VOICE_STATE = 3,
   SP_EVT_SPEECH_FINAL = 4,
   SP_EVT_SPEECH_FAILED = 5,
-  /* One closed part of a running take: arg1 take, arg2 (index << 1) | heard. */
+  /* One closed part of a running take: arg1 take, arg2 (index << 1) | heard,
+     text "<frame its cut landed on>\x1f<transcript>". */
   SP_EVT_SPEECH_PART = 6,
+  /* A spooled take decoded at launch: arg1 1 (0: no voice model), arg2 heard,
+     text the parts joined by the unit separator. */
+  SP_EVT_RECOVERED = 7,
 };
 
 /* SP_EVT_SPEECH_FAILED reasons (arg2). */

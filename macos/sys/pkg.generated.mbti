@@ -66,6 +66,8 @@ pub fn sp_own_pid() -> Int32
 
 pub fn sp_post_command_key(Int32) -> Unit
 
+pub fn sp_recover_take(String, Int32, FixedArray[Int32]) -> Unit
+
 pub fn sp_restore_enhanced_ui() -> Unit
 
 pub fn sp_selection_capture(allow_enhanced_ui? : Bool) -> (SelectionGeometry?, SelectionTarget?, Bool)
@@ -76,7 +78,9 @@ pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
 
 pub fn sp_selection_read() -> String?
 
-pub fn sp_simulate_session(String, String, FixedArray[Int32], speed~ : Int32, early~ : Bool) -> Bool
+pub fn sp_simulate_recovery(String, String, Int32, FixedArray[Int32]) -> Bool
+
+pub fn sp_simulate_session(String, String, FixedArray[Int32], speed~ : Int32, early~ : Bool, spool? : String, crash_frame? : Int32) -> Bool
 
 pub fn sp_speech_cancel() -> Unit
 
@@ -100,6 +104,8 @@ pub fn sp_speech_start(Int32) -> Unit
 
 pub fn sp_speech_stop(Int32, String, Int32, FixedArray[Int32]) -> Unit
 
+pub fn sp_spool_set_path(String) -> Unit
+
 pub fn sp_transcribe_file(String, String, FixedArray[Int32]) -> Result[(Bool, Array[String]), String]
 
 pub fn sp_window_pids_at(Double, Double) -> Array[Int32]
@@ -120,7 +126,8 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
-  SpeechPart(take~ : Int32, index~ : Int32, heard~ : Bool, text~ : String)
+  SpeechPart(take~ : Int32, index~ : Int32, heard~ : Bool, until~ : Int32, text~ : String)
+  TakeRecovered(ok~ : Bool, heard~ : Bool, parts~ : Array[String])
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 

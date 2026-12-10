@@ -85,6 +85,7 @@ pub(all) enum CardMsg {
   SetVoiceModel(@core.VoiceModel)
   SetAppearance(@core.Appearance)
   ToggleDictate
+  SetDictateTap(@core.DictateTap)
   SetHintsVisible(Bool)
   SetReduceMotion(Bool)
   SetTheme(Theme)

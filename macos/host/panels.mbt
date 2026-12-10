@@ -430,8 +430,9 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    // One row per shortcut, plus Talk, Voice language and Appearance.
-    let rows = (@core.Action::all().length() + 3).to_double()
+    // One row per shortcut, plus Talk, Second tap, Voice language and
+    // Appearance.
+    let rows = (@core.Action::all().length() + 4).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
   let line_h = @ui.note_line_h
