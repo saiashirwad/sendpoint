@@ -95,14 +95,14 @@ test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, heard=true, "hello there"),
+    @core.Final(take=1, heard=true, ["hello there"]),
   ])
   let expected_note = @core.Note::new(quote="sel", body="hello there")
   assert_eq(w.mode, @core.VoicePreview(expected_note, preview_id=1))
   assert_eq(w.stack(stack_id(0)).notes, [expected_note])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="sel"),
+    @core.MicStop(take=1, quote="sel", cuts=[]),
     @core.Save,
     @core.ExpirePreview(1),
   ])
@@ -113,7 +113,7 @@ test "VoicePreview closes when PreviewElapsed matches" {
   let (w, _) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, heard=true, "hello there"),
+    @core.Final(take=1, heard=true, ["hello there"]),
   ])
   let (stale, _) = run([@core.PreviewElapsed(99)], start=w)
   let (done, _) = run([@core.PreviewElapsed(1)], start=stale)
@@ -126,7 +126,7 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
   let (w, _) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, heard=true, "keep this note"),
+    @core.Final(take=1, heard=true, ["keep this note"]),
   ])
   let expected_note = @core.Note::new(quote="sel", body="keep this note")
   assert_eq(
@@ -209,7 +209,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
     [
       @core.SpeakDown(selection="", now_ms=2000L, aim=Off),
       @core.SpeakUp(now_ms=2080L),
-      @core.Final(take=1, heard=true, "said"),
+      @core.Final(take=1, heard=true, ["said"]),
     ],
     start=w,
   )
@@ -217,7 +217,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
   assert_eq(done.mode, @core.VoicePreview(expected, preview_id=1))
   assert_eq(done.stack(stack_id(0)).notes, [expected])
   assert_eq(more, [
-    @core.MicStop(take=1, quote="sel"),
+    @core.MicStop(take=1, quote="sel", cuts=[]),
     @core.Save,
     @core.ExpirePreview(1),
   ])
@@ -228,7 +228,7 @@ test "EditVoicePreview pops saved note back into Drafting without duplicating" {
   let (w1, _) = run([
     @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
     @core.SpeakUp(now_ms=500L),
-    @core.Final(take=1, heard=true, "typo text"),
+    @core.Final(take=1, heard=true, ["typo text"]),
   ])
   let (w2, fx2) = run(
     [@core.EditVoicePreview, @core.Edit("fixed text"), @core.Commit],
@@ -246,7 +246,7 @@ test "DiscardVoicePreview removes just-saved note and returns to Idle" {
   let (w1, _) = run([
     @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
     @core.SpeakUp(now_ms=500L),
-    @core.Final(take=1, heard=true, "accidental"),
+    @core.Final(take=1, heard=true, ["accidental"]),
   ])
   let (w2, fx2) = run([@core.DiscardVoicePreview], start=w1)
   assert_eq(w2.mode, @core.Idle)
@@ -261,7 +261,7 @@ test "speaking into an open card appends and keeps it open" {
     @core.Edit("typed"),
     @core.SpeakDown(selection="ignored", now_ms=0L, aim=Off),
     @core.SpeakUp(now_ms=400L),
-    @core.Final(take=1, heard=true, "hello there"),
+    @core.Final(take=1, heard=true, ["hello there"]),
   ])
   assert_eq(
     w.mode,
@@ -272,7 +272,10 @@ test "speaking into an open card appends and keeps it open" {
     ),
   )
   assert_eq(w.stack(stack_id(0)).notes, [])
-  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, quote="q")])
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote="q", cuts=[]),
+  ])
 }
 
 ///|
@@ -280,14 +283,14 @@ test "hearing nothing shows a brief notice, saves nothing, then closes" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=0L, aim=Off),
     @core.SpeakUp(now_ms=400L),
-    @core.Final(take=1, heard=true, " "),
+    @core.Final(take=1, heard=true, [" "]),
   ])
   let (closed, _) = @core.step(w, @core.PreviewElapsed(1))
   assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
   assert_eq(w.stack(stack_id(0)).notes, [])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="sel"),
+    @core.MicStop(take=1, quote="sel", cuts=[]),
     @core.ExpirePreview(1),
   ])
   assert_eq(closed.mode, @core.Idle)
@@ -479,7 +482,7 @@ test "a phantom phrase from a take with no speech records nothing" {
   let (w, _) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=2000L),
-    @core.Final(take=1, heard=false, "Thank you."),
+    @core.Final(take=1, heard=false, ["Thank you."]),
   ])
   assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
 }
@@ -489,13 +492,13 @@ test "dictation: hold types the transcript into the focused app" {
   let (w, fx) = run([
     @core.DictateDown(now_ms=1000L, target_editable=true),
     @core.DictateUp(now_ms=1600L),
-    @core.Final(take=1, heard=true, "  hello there "),
+    @core.Final(take=1, heard=true, ["  hello there "]),
   ])
   assert_eq(w.mode, @core.Idle)
   assert_eq(w.stack(stack_id(0)).notes, [])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote=""),
+    @core.MicStop(take=1, quote="", cuts=[]),
     @core.PasteText("hello there"),
   ])
 }
@@ -529,7 +532,7 @@ test "dictation: a quick tap latches until the next tap" {
       dest=@core.IntoApp(editable=true),
     ),
   )
-  assert_eq(fx, [@core.MicStop(take=1, quote="")])
+  assert_eq(fx, [@core.MicStop(take=1, quote="", cuts=[])])
 }
 
 ///|
@@ -548,12 +551,12 @@ test "dictation: no text field copies the transcript and says so" {
   let (w, fx) = run([
     @core.DictateDown(now_ms=0L, target_editable=false),
     @core.DictateUp(now_ms=500L),
-    @core.Final(take=1, heard=true, "hello"),
+    @core.Final(take=1, heard=true, ["hello"]),
   ])
   assert_eq(w.mode, @core.Notice(@core.no_text_field_copied, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote=""),
+    @core.MicStop(take=1, quote="", cuts=[]),
     @core.CopyText("hello"),
     @core.ExpirePreview(1),
   ])
@@ -564,12 +567,12 @@ test "dictation: hearing nothing types nothing" {
   let (w, fx) = run([
     @core.DictateDown(now_ms=0L, target_editable=true),
     @core.DictateUp(now_ms=500L),
-    @core.Final(take=1, heard=false, "uh"),
+    @core.Final(take=1, heard=false, ["uh"]),
   ])
   assert_eq(w.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote=""),
+    @core.MicStop(take=1, quote="", cuts=[]),
     @core.ExpirePreview(1),
   ])
 }
@@ -663,7 +666,7 @@ test "point speak take saves an element note with the transcript" {
   let (w, fx) = run([
     @core.SpeakDown(selection="ignored", now_ms=100L, aim=On(el)),
     @core.SpeakUp(now_ms=900L),
-    @core.Final(take=1, heard=true, "this is wrong"),
+    @core.Final(take=1, heard=true, ["this is wrong"]),
   ])
   let expected = @core.Note::new(body="this is wrong", element=el)
   assert_eq(w.stack(stack_id(0)).notes, [expected])
@@ -787,7 +790,7 @@ test "a seeking point take records, then takes the first element that answers" {
   let (w, _) = @core.step(w, @core.AimElement(el))
   assert_true(!@core.floats_voice_tab(w.mode))
   let (w, _) = @core.step(w, @core.SpeakUp(now_ms=900L))
-  let (w, _) = @core.step(w, @core.Final(take=1, heard=true, "too small"))
+  let (w, _) = @core.step(w, @core.Final(take=1, heard=true, ["too small"]))
   assert_eq(w.stack(stack_id(0)).notes, [
     @core.Note::new(body="too small", element=el),
   ])
@@ -819,7 +822,177 @@ test "a point take where no element ever answered keeps its words" {
   let (w, _) = run([
     @core.SpeakDown(selection="", now_ms=100L, aim=Seeking),
     @core.SpeakUp(now_ms=900L),
-    @core.Final(take=1, heard=true, "still here"),
+    @core.Final(take=1, heard=true, ["still here"]),
   ])
   assert_eq(w.stack(stack_id(0)).notes, [@core.Note::new(body="still here")])
+}
+
+///|
+test "a latched take split twice saves three notes and previews the last" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+    @core.Reselect(selection="third", frame=200),
+    @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+    @core.Final(take=1, heard=true, ["one", "two", "three"]),
+  ])
+  let notes = [
+    @core.Note::new(quote="first", body="one"),
+    @core.Note::new(quote="second", body="two"),
+    @core.Note::new(quote="third", body="three"),
+  ]
+  assert_eq(w.stack(stack_id(0)).notes, notes)
+  assert_eq(w.mode, @core.VoicePreview(notes[2], preview_id=1))
+  assert_eq(w.slices, [])
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote="third", cuts=[100, 200]),
+    @core.Save,
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "a split take drops a silent part and keeps the rest" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+    @core.Reselect(selection="third", frame=200),
+    @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+    @core.Final(take=1, heard=true, ["one", " ", "three"]),
+  ])
+  let notes = [
+    @core.Note::new(quote="first", body="one"),
+    @core.Note::new(quote="third", body="three"),
+  ]
+  assert_eq(w.stack(stack_id(0)).notes, notes)
+  assert_eq(w.mode, @core.VoicePreview(notes[1], preview_id=1))
+  assert_eq(w.slices, [])
+}
+
+///|
+test "a split take with every part empty shows the notice" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+    @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+    @core.Final(take=1, heard=true, ["", " "]),
+  ])
+  assert_eq(w.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
+  assert_eq(w.stack(stack_id(0)).notes, [])
+  assert_eq(w.slices, [])
+}
+
+///|
+test "only a latched stack take reselects: held, dictation and point takes ignore it" {
+  let (held, fx) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.Reselect(selection="second", frame=100),
+  ])
+  assert_eq(
+    held.mode,
+    @core.Recording(
+      @core.Draft::new(quote="first"),
+      dest=@core.IntoStack,
+      latched=false,
+      down_ms=1000L,
+    ),
+  )
+  assert_eq(held.slices, [])
+  assert_eq(fx, [@core.MicStart(take=1)])
+
+  let (dictating, _) = run([
+    @core.DictateDown(now_ms=1000L, target_editable=true),
+    @core.DictateUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+  ])
+  assert_eq(
+    dictating.mode,
+    @core.Recording(
+      @core.Draft::new(quote=""),
+      dest=@core.IntoApp(editable=true),
+      latched=true,
+      down_ms=1000L,
+    ),
+  )
+  assert_eq(dictating.slices, [])
+
+  let (pointing, _) = run([
+    @core.SpeakDown(selection="", now_ms=1000L, aim=On(button_anchor("Share"))),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+  ])
+  match pointing.mode {
+    @core.Recording(d, ..) => assert_eq(d.quote, "")
+    _ => fail("expected Recording")
+  }
+  assert_eq(pointing.slices, [])
+}
+
+///|
+test "a reselect to the same text, or at a non-later frame, does not split" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection=" first ", frame=100),
+    @core.Reselect(selection="", frame=100),
+    @core.Reselect(selection="second", frame=0),
+    @core.Reselect(selection="second", frame=100),
+    @core.Reselect(selection="third", frame=100),
+    @core.Reselect(selection="third", frame=50),
+  ])
+  match w.mode {
+    @core.Recording(d, ..) => assert_eq(d.quote, "second")
+    _ => fail("expected Recording")
+  }
+  assert_eq(w.slices.length(), 1)
+  assert_eq(w.slices[0].until_frame, 100)
+  assert_eq(w.slices[0].draft.quote, "first")
+}
+
+///|
+test "a reselect outside a take is ignored" {
+  let (w, fx) = run([@core.Reselect(selection="second", frame=100)])
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(w.slices, [])
+  assert_eq(fx, [])
+}
+
+///|
+test "a part count that does not match the slices falls back to one note" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+    @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+    @core.Final(take=1, heard=true, ["one", "", "three"]),
+  ])
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(quote="second", body="one three"),
+  ])
+  assert_eq(w.slices, [])
+}
+
+///|
+test "slices are cleared by Cancel and by a voice failure" {
+  let (recording, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+  ])
+  assert_eq(recording.slices.length(), 1)
+  let (cancelled, fx) = run([@core.Cancel], start=recording)
+  assert_eq(cancelled.mode, @core.Idle)
+  assert_eq(cancelled.slices, [])
+  assert_eq(fx, [@core.MicCancel])
+
+  let (failed, _) = run(
+    [@core.VoiceFailed(take=1, MicUnavailable)],
+    start=recording,
+  )
+  assert_eq(failed.slices, [])
+  assert_eq(failed.mode, @core.Notice("Microphone didn't start", notice_id=1))
 }

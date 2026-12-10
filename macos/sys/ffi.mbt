@@ -6,7 +6,8 @@ pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
-  SpeechFinal(take~ : Int32, heard~ : Bool, text~ : String)
+  /// One transcript per part of the take, in order.
+  SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
   /// A take failed: `reason` 1 = microphone did not start, 2 = no voice model.
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
@@ -49,6 +50,16 @@ fn frontmost_pid() -> Int32 {
 }
 
 ///|
+pub fn sp_frontmost_pid() -> Int32 {
+  frontmost_pid()
+}
+
+///|
+pub fn sp_own_pid() -> Int32 {
+  @Foundation.NSProcessInfo::process_info().process_identifier()
+}
+
+///|
 extern "C" fn cc_sp_set_event_queue(raw_q : @Objc2Runtime.Ptr) -> Unit = "mbt_sp_set_event_queue"
 
 ///|
@@ -76,11 +87,13 @@ extern "C" fn cc_sp_default_voice_model() -> Bytes = "mbt_sp_default_voice_model
 extern "C" fn cc_sp_speech_start(take : Int32) -> Unit = "mbt_sp_speech_start"
 
 ///|
-#borrow(quote)
+#borrow(quote, cuts)
 extern "C" fn cc_sp_speech_stop(
   take : Int32,
   quote : Bytes,
   tail_frames : Int32,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
 ) -> Unit = "mbt_sp_speech_stop"
 
 ///|
@@ -103,8 +116,13 @@ extern "C" fn cc_sp_speech_frame_levels(
 extern "C" fn cc_sp_mic_set_warm(want : Int32) -> Unit = "mbt_sp_mic_set_warm"
 
 ///|
-#borrow(path, repo)
-extern "C" fn cc_sp_transcribe_file(path : Bytes, repo : Bytes) -> Bytes = "mbt_sp_transcribe_file"
+#borrow(path, repo, cuts)
+extern "C" fn cc_sp_transcribe_file(
+  path : Bytes,
+  repo : Bytes,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
+) -> Bytes = "mbt_sp_transcribe_file"
 
 ///|
 extern "C" fn cc_sp_speech_cancel() -> Unit = "mbt_sp_speech_cancel"
@@ -128,7 +146,10 @@ fn decode_native_event(
     1 => Some(Hotkey(action=arg1, down=arg2 != 0))
     2 => Some(KeyProblem(text))
     3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
-    4 => Some(SpeechFinal(take=arg1, heard=arg2 != 0, text~))
+    4 => {
+      let parts = text.split("\u{1f}").map(v => v.to_owned()).collect()
+      Some(SpeechFinal(take=arg1, heard=arg2 != 0, parts~))
+    }
     5 => Some(SpeechFailed(take=arg1, reason=arg2, msg=text))
     _ => None
   }
@@ -281,13 +302,15 @@ pub fn sp_speech_start(take : Int32) -> Unit {
 
 ///|
 /// Finish `take`, keeping `tail_frames` 20 ms frames after its release, and
-/// transcribe it.
+/// transcribe it, splitting at `cuts` (20 ms frames from the take's first
+/// sample).
 pub fn sp_speech_stop(
   take : Int32,
   quote : String,
   tail_frames : Int32,
+  cuts : FixedArray[Int32],
 ) -> Unit {
-  cc_sp_speech_stop(take, cstr_bytes(quote), tail_frames)
+  cc_sp_speech_stop(take, cstr_bytes(quote), tail_frames, cuts, cuts.length())
 }
 
 ///|
@@ -309,6 +332,12 @@ pub fn sp_speech_press_frame() -> Int32 {
 }
 
 ///|
+/// How many 20 ms frames the running take holds so far, pre-roll included.
+pub fn sp_speech_frame_count() -> Int32 {
+  cc_sp_speech_frame_count()
+}
+
+///|
 /// One DC-removed level (dBFS) per 20 ms frame of the running take so far.
 pub fn sp_speech_frame_levels() -> ArrayView[Double] {
   let buf = FixedArray::make(cc_sp_speech_frame_count(), 0.0)
@@ -324,17 +353,28 @@ pub fn sp_mic_set_warm(want : Bool) -> Unit {
 
 ///|
 /// Load `model` and run the post-capture path (level gate, VAD, pause chunks,
-/// padding, decode) over the audio file at `path`: whether the VAD heard
-/// speech and the raw transcript, or an error message.
+/// padding, decode) over the audio file at `path`, splitting at `cuts`
+/// (20 ms frames): whether the VAD heard speech and one raw transcript per
+/// part, or an error message.
 pub fn sp_transcribe_file(
   path : String,
   model : String,
-) -> Result[(Bool, String), String] {
+  cuts : FixedArray[Int32],
+) -> Result[(Bool, Array[String]), String] {
   let out = @utf8.decode_lossy(
-    cc_sp_transcribe_file(cstr_bytes(path), cstr_bytes(model))[:],
+    cc_sp_transcribe_file(
+      cstr_bytes(path),
+      cstr_bytes(model),
+      cuts,
+      cuts.length(),
+    )[:],
   )
   match out[:] {
-    [heard, 'T', .. text] => Ok((heard == '1', text.to_owned()))
+    [heard, 'T', .. text] => {
+      let raw = text.to_owned()
+      let parts = raw.split("\u{1f}").map(v => v.to_owned()).collect()
+      Ok((heard == '1', parts))
+    }
     ['E', .. err] => Err(err.to_owned())
     _ => Err("no result")
   }

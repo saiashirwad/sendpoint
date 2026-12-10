@@ -127,7 +127,7 @@ pub fn[H : Host] AppController::perform_effect(
 ) -> Unit {
   match effect {
     MicStart(take~) => self.host.mic_start(take)
-    MicStop(take~, quote~) => self.host.mic_stop(take, quote)
+    MicStop(take~, quote~, cuts~) => self.host.mic_stop(take, quote, cuts)
     MicCancel => self.host.mic_cancel()
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text) => self.host.paste_text(text)

@@ -344,6 +344,12 @@ pub struct Panels {
   /// page or window.
   priv mut aim_pointer : (Double, Double)
   priv mut aim_retries : Int32
+  /// Watches the selection during a latched stack take, splitting it at each
+  /// confirmed change (`@core.SelectionWatch`).
+  priv mut reselect_timer : @Foundation.NSTimer?
+  /// Watcher ticks to sit out after a slow selection read, as `follow_skip`.
+  priv mut reselect_skip : Int32
+  priv mut selection_watch : @core.SelectionWatch
 }
 
 ///|
@@ -669,6 +675,9 @@ pub fn Panels::new(
     aim_locked: false,
     aim_pointer: (-1.0, -1.0),
     aim_retries: 0,
+    reselect_timer: None,
+    reselect_skip: 0,
+    selection_watch: @core.SelectionWatch::new(),
     tally: EdgeTally::new(
       Timers::new(),
       emit~,
@@ -1661,6 +1670,33 @@ fn Panels::sync_follow(self : Panels) -> Unit {
 let aim_period_s : Double = 0.066
 
 ///|
+/// How often a latched take re-reads the selection for a split.
+let reselect_period_s : Double = 0.25
+
+///|
+/// Whether `mode` is a latched stack take that splits at selection changes:
+/// only those, never a held take, dictation, a note being spoken into, or a
+/// point take.
+fn reselect_wanted(mode : @core.Mode) -> Bool {
+  match mode {
+    Recording(d, dest~, latched~, ..) =>
+      latched && dest is IntoStack && d.aim is Off
+    _ => false
+  }
+}
+
+///|
+/// Whether the take moved to a new passage between two renders: both
+/// recordings, about the selected text, with a different quote.
+fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
+  match (prev, next) {
+    (Recording(a, ..), Recording(b, ..)) =>
+      a.quote != b.quote && a.aim is Off && b.aim is Off
+    _ => false
+  }
+}
+
+///|
 /// Re-aims at a pointer that has not moved while the app still answers with
 /// only a page or window (a fresh Electron or Chromium tree fills in).
 let aim_retries_max : Int32 = 15
@@ -1823,6 +1859,56 @@ fn Panels::aim(self : Panels) -> Unit {
 }
 
 ///|
+/// Run the selection watcher while a latched stack take can split, modelled
+/// on the aim loop: a timer that exists only in that mode.
+fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
+  let want = !self.offscreen && reselect_wanted(world.mode)
+  if want && self.reselect_timer is None {
+    self.selection_watch = @core.SelectionWatch::new()
+    self.reselect_skip = 0
+    self.reselect_timer = Some(
+      self.timers.every(reselect_period_s, fn(_t) { self.reselect() }),
+    )
+  } else if !want && self.reselect_timer is Some(t) {
+    t.invalidate()
+    self.reselect_timer = None
+  }
+}
+
+///|
+/// One watcher tick: read the frontmost selection (never our own card) and
+/// emit a `Reselect` once two reads agree, dated by the watch to the first.
+fn Panels::reselect(self : Panels) -> Unit {
+  let mode = self.current_mode.val
+  guard reselect_wanted(mode) else { return }
+  let current = match mode {
+    Recording(d, ..) => d.quote
+    _ => return
+  }
+  guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
+  if self.reselect_skip > 0 {
+    self.reselect_skip -= 1
+    return
+  }
+  let t0 = @QuartzCore.ca_current_media_time()
+  let read = @sys.sp_selection_read()
+  // Slow apps are asked less often, as the follow poll does.
+  self.reselect_skip = @core.follow_skip_ticks(
+    @QuartzCore.ca_current_media_time() - t0,
+    period_s=reselect_period_s,
+  )
+  let (watch, ev) = self.selection_watch.read(
+    current~,
+    read~,
+    frame=@sys.sp_speech_frame_count(),
+  )
+  self.selection_watch = watch
+  if ev is Some(event) {
+    (self.emit)(@ui.Core(event))
+  }
+}
+
+///|
 /// Offscreen shots only: ring `frame` (screen points, y up) with `chip`
 /// text over `backdrop` on a stand-in `screen`.
 pub fn Panels::stage_element_ring(
@@ -1882,6 +1968,9 @@ fn Panels::sync_rail(
     } else {
       rail.capture(allow_enhanced_ui~)
     }
+  } else if take_reselected(prev, next) {
+    // The take split onto a new passage: snapshot it as a fresh note would.
+    rail.capture(allow_enhanced_ui~)
   }
 }
 
@@ -1903,6 +1992,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   ignore(self.sync_theme())
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
   self.sync_element(world)
+  self.sync_reselect(world)
   if self.underline.is_shown() &&
     world.mode is Notice(notice, ..) &&
     (
@@ -1936,11 +2026,16 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     (
       starts_note ||
       gained_quote ||
+      take_reselected(true_prev_mode, world.mode) ||
       (@core.mode_ends_note(world.mode) && !was_shown && !self.on_screen)
     ) {
     let old_pin = self.pin
     self.tie_card(world.mode)
-    if !fresh && !(old_pin is BottomCentre && self.pin is BottomCentre) {
+    // A take that split onto a new passage hops without flashing the card:
+    // `sync_underline` below re-anchors the same tab, meter and timer.
+    if !fresh &&
+      !take_reselected(true_prev_mode, world.mode) &&
+      !(old_pin is BottomCentre && self.pin is BottomCentre) {
       self.tweens.clear()
       self.tween_exits = false
       self.card_win.order_out()
@@ -2207,6 +2302,10 @@ pub fn Panels::close(self : Panels) -> Unit {
   if self.aim_timer is Some(t) {
     t.invalidate()
     self.aim_timer = None
+  }
+  if self.reselect_timer is Some(t) {
+    t.invalidate()
+    self.reselect_timer = None
   }
   self.tally.close()
   self.card_root.dispose()

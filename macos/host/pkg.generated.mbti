@@ -288,7 +288,7 @@ pub fn UnderlineView::view(Self) -> @AppKit.NSView
 pub(open) trait Host {
   fn render(Self, @core.World) -> Unit
   fn mic_start(Self, Int32) -> Unit
-  fn mic_stop(Self, Int32, String) -> Unit
+  fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
   fn mic_warm(Self, Bool) -> Unit
   fn reload_voice_model(Self, String) -> Unit

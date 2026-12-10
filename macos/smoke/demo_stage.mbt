@@ -1288,11 +1288,9 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     set_world(
       @core.step(
         st.val.world,
-        @core.Final(
-          take=st.val.world.take,
-          heard=true,
+        @core.Final(take=st.val.world.take, heard=true, [
           "Don't put tokens in localStorage — use an HttpOnly cookie instead.",
-        ),
+        ]),
       ).0,
     )
     play(0.32, _ => ())

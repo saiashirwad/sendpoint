@@ -416,7 +416,7 @@ pub fn Draft::pointing(Self) -> Bool
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
   MicStart(take~ : Int32)
-  MicStop(take~ : Int32, quote~ : String)
+  MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
   ReloadVoiceModel(String)
   PasteText(String)
@@ -459,7 +459,8 @@ pub(all) enum Event {
   DictateUp(now_ms~ : Int64)
   DictateAbort
   MeterTick(Double)
-  Final(take~ : Int32, heard~ : Bool, String)
+  Reselect(selection~ : String, frame~ : Int32)
+  Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt
@@ -603,6 +604,13 @@ pub fn Pin::grow_shift(Self, Double, Double) -> (Double, Double)
 pub fn Pin::rest(Self, canvas_w~ : Double, canvas_h~ : Double, margin~ : Double, w~ : Double, h~ : Double) -> PanelFrame
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SelectionWatch {
+  pending : (String, Int32)?
+}
+pub fn SelectionWatch::new() -> Self
+pub fn SelectionWatch::read(Self, current~ : String, read~ : String?, frame~ : Int32) -> (Self, Event?)
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Shortcut {
   code : Int32
   mods : Mods
@@ -610,6 +618,12 @@ pub(all) struct Shortcut {
 pub fn Shortcut::label(Self) -> String
 pub fn Shortcut::parse(StringView) -> Self raise ConfigError
 pub fn Shortcut::to_toml(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Slice {
+  draft : Draft
+  until_frame : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SlipsHoverState {
@@ -723,6 +737,7 @@ pub(all) struct World {
   voice : Voice
   paste_archive : PasteArchive?
   toast_seq : Int32
+  slices : Array[Slice]
 }
 pub fn World::active_stack(Self) -> Stack
 pub fn World::default() -> Self

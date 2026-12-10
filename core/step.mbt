@@ -133,15 +133,11 @@ fn handle_final(
   draft : Draft,
   dest : VoiceDest,
   take : Int32,
-  text : String,
+  heard : Bool,
+  parts : Array[String],
 ) -> (World, Array[Effect]) {
   guard take == w.take else { return (w, []) }
-  let next_draft = Draft::new(
-    quote=draft.quote,
-    detached_quote=draft.detached_quote,
-    body=joined(draft.body, text),
-    aim=draft.aim,
-  )
+  let cleaned = parts.map(fn(p) { transcript_text(p, heard~, w.config) })
   let notice = fn(message : String, effects : Array[Effect]) {
     let next_seq = w.toast_seq + 1
     effects.push(ExpirePreview(next_seq))
@@ -151,10 +147,52 @@ fn handle_final(
         toast_seq: next_seq,
         mode: Notice(message, notice_id=next_seq),
         meter: Meter::empty(),
+        slices: [],
       },
       effects,
     )
   }
+  // A split take saved to the stack: pair each closed slice (and the open
+  // draft) with its part, in order. An empty part leaves no note.
+  if dest is IntoStack &&
+    !w.slices.is_empty() &&
+    parts.length() == w.slices.length() + 1 {
+    let drafts = w.slices.map(fn(s) { s.draft })
+    drafts.push(draft)
+    let notes : Array[Note] = []
+    for i in 0..<drafts.length() {
+      if !trimmed(cleaned[i]).is_empty() {
+        let d = drafts[i]
+        let next_draft = Draft::new(
+          quote=d.quote,
+          detached_quote=d.detached_quote,
+          body=joined(d.body, cleaned[i]),
+          aim=d.aim,
+        )
+        notes.push(draft_to_note(next_draft))
+      }
+    }
+    guard !notes.is_empty() else { return notice(nothing_recorded, []) }
+    let next_seq = w.toast_seq + 1
+    let next_w = w.with_active_stack(fn(s) { s.with_notes(s.notes + notes) })
+    return (
+      {
+        ..next_w,
+        toast_seq: next_seq,
+        mode: VoicePreview(notes.last().unwrap(), preview_id=next_seq),
+        meter: Meter::empty(),
+        slices: [],
+      },
+      [Save, ExpirePreview(next_seq)],
+    )
+  }
+  let kept = cleaned.filter(fn(p) { !trimmed(p).is_empty() })
+  let next_draft = Draft::new(
+    quote=draft.quote,
+    detached_quote=draft.detached_quote,
+    body=joined(draft.body, kept.join(" ")),
+    aim=draft.aim,
+  )
   match dest {
     IntoNote =>
       (
@@ -162,13 +200,14 @@ fn handle_final(
           ..w,
           mode: Drafting(next_draft, queue_open=false, view=Capture),
           meter: Meter::empty(),
+          slices: [],
         },
         [],
       )
     _ if trimmed(next_draft.body).is_empty() => notice(nothing_recorded, [])
     IntoApp(editable=true) =>
       (
-        { ..w, mode: Idle, meter: Meter::empty(), },
+        { ..w, mode: Idle, meter: Meter::empty(), slices: [], },
         [PasteText(trimmed(next_draft.body))],
       )
     IntoApp(editable=false) =>
@@ -183,6 +222,7 @@ fn handle_final(
           toast_seq: next_seq,
           mode: VoicePreview(note, preview_id=next_seq),
           meter: Meter::empty(),
+          slices: [],
         },
         [Save, ExpirePreview(next_seq)],
       )
@@ -213,6 +253,7 @@ fn handle_voice_failure(
         toast_seq: next_seq,
         mode: Notice(failure.message(), notice_id=next_seq),
         meter: Meter::empty(),
+        slices: [],
       },
       [ExpirePreview(next_seq)],
     )
@@ -223,6 +264,7 @@ fn handle_voice_failure(
         voice,
         mode: VoiceSetup(draft, save=false),
         meter: Meter::empty(),
+        slices: [],
       },
       [],
     )
@@ -255,6 +297,7 @@ fn start_take(
       take: next_take,
       mode: Recording(draft, dest~, latched=false, down_ms~),
       meter: Meter::empty(),
+      slices: [],
     },
     [MicStart(take=next_take)],
   )
@@ -566,6 +609,7 @@ fn step_voice_setup(
               down_ms=0L,
             ),
             meter: Meter::empty(),
+            slices: [],
           },
           [MicStart(take=next_take)],
         ),
@@ -612,10 +656,11 @@ fn step_recording(
   // Each take answers only the key that started it.
   let dictating = dest is IntoApp(..)
   let stop = fn() {
+    let cuts = w.slices.map(fn(s) { s.until_frame })
     Some(
       (
         { ..w, mode: Transcribing(draft, dest~), },
-        [MicStop(take=w.take, quote=draft.quote)],
+        [MicStop(take=w.take, quote=draft.quote, cuts~)],
       ),
     )
   }
@@ -634,19 +679,46 @@ fn step_recording(
     SpeakUp(now_ms~) if !latched && !dictating => release(now_ms)
     DictateUp(now_ms~) if !latched && dictating => release(now_ms)
     DictateAbort if !latched && dictating =>
-      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+      Some(
+        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
+      )
     SpeakStopNow => stop()
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
-    Final(take~, heard~, text) =>
-      Some(
-        handle_final(
-          w,
-          draft,
-          dest,
-          take,
-          transcript_text(text, heard~, w.config),
-        ),
-      )
+    Reselect(selection~, frame~) => {
+      let last_frame = match w.slices.last() {
+        Some(s) => s.until_frame
+        None => 0
+      }
+      if latched &&
+        dest is IntoStack &&
+        draft.aim is Off &&
+        !trimmed(selection).is_empty() &&
+        trimmed(selection) != trimmed(draft.quote) &&
+        frame > 0 &&
+        frame > last_frame {
+        let slices = w.slices.copy()
+        slices.push({ draft, until_frame: frame, })
+        Some(
+          (
+            {
+              ..w,
+              slices,
+              mode: Recording(
+                Draft::new(quote=selection),
+                dest~,
+                latched~,
+                down_ms~,
+              ),
+            },
+            [],
+          ),
+        )
+      } else {
+        Some((w, []))
+      }
+    }
+    Final(take~, heard~, parts) =>
+      Some(handle_final(w, draft, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
@@ -670,7 +742,10 @@ fn step_recording(
           [],
         ),
       )
-    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    Cancel =>
+      Some(
+        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
+      )
     _ => None
   }
 }
@@ -683,16 +758,8 @@ fn step_transcribing(
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
-    Final(take~, heard~, text) =>
-      Some(
-        handle_final(
-          w,
-          draft,
-          dest,
-          take,
-          transcript_text(text, heard~, w.config),
-        ),
-      )
+    Final(take~, heard~, parts) =>
+      Some(handle_final(w, draft, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
@@ -701,7 +768,10 @@ fn step_transcribing(
           Some(({ ..w, mode: Transcribing(next_draft, dest~), }, []))
         None => Some((w, []))
       }
-    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    Cancel =>
+      Some(
+        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
+      )
     _ => None
   }
 }
