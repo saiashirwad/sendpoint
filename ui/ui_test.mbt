@@ -591,8 +591,8 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
   let host = @UiNativeTesting.MockNativeHost::new()
   let root = @UiNativeReconciler.mount_root(host.host_ops(), app, ())
 
-  let world = @core.World::default().with_stack(sid(0), fn(s) {
-    s.with_notes([
+  let world = @core.World::default().with_stack(sid(0), fn(_) {
+    @core.Stack::with_notes([
       @core.Note::new(
         anchor=Passage("Cache tokens in localStorage"),
         body="Use an HttpOnly cookie.",

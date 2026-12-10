@@ -362,6 +362,7 @@ test "Config::set is newest wins and names the action it displaced" {
   assert_eq(next.key(Speak), None)
   assert_eq(next.holder(sc), Some(Note))
   assert_eq(next.set(Note, None).key(Note), None)
+  // A file line overriding a default holder clears it silently.
   let (parsed, warnings) = @core.parse_config(
     (
       #|[keys]
@@ -370,7 +371,27 @@ test "Config::set is newest wins and names the action it displaced" {
   )
   assert_eq(parsed.key(Clear), Some(sc))
   assert_eq(parsed.key(Speak), None)
+  assert_eq(warnings, [])
+  // Two lines of the same file clashing do warn.
+  let (parsed, warnings) = @core.parse_config(
+    (
+      #|[keys]
+      #|speak = "cmd+e"
+      #|clear = "cmd+e"
+    ),
+  )
+  assert_eq(parsed.key(Clear), Some(sc))
+  assert_eq(parsed.key(Speak), None)
   assert_eq(warnings, [
-    { line: 2, message: "shortcut cmd+e moved to 'clear'; cleared on 'speak'", },
+    { line: 3, message: "shortcut cmd+e moved to 'clear'; cleared on 'speak'", },
   ])
+}
+
+///|
+test "a written config parses back without warnings" {
+  let sc = @core.Shortcut::parse("cmd+e")
+  let cfg = @core.Config::default().set(Note, Some(sc)).set(Speak, None)
+  let (back, warnings) = @core.parse_config(@core.format_config(cfg))
+  assert_eq(warnings, [])
+  assert_eq(back.keys, cfg.keys)
 }

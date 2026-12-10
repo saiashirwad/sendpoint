@@ -66,11 +66,6 @@ pub fn Action::name(self : Action) -> String {
 }
 
 ///|
-pub fn Action::default_shortcut(self : Action) -> Shortcut? {
-  bindings[self.index()].2
-}
-
-///|
 #derive(Eq, Debug)
 pub suberror ConfigError {
   EmptyShortcut
@@ -481,6 +476,9 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
   let mut line_no : Int32 = 0
+  // Actions given a shortcut by a line of this file: only a clash with one
+  // of these is worth a warning (a default holder is cleared silently).
+  let from_file : Array[Action] = []
 
   for raw_line in text.split("\n") {
     line_no += 1
@@ -537,13 +535,16 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
               })
           } noraise {
             sc => {
-              if cfg.holder(sc) is Some(other) && other != action {
+              if cfg.holder(sc) is Some(other) &&
+                other != action &&
+                from_file.contains(other) {
                 warnings.push({
                   line: line_no,
                   message: "shortcut \{sc.to_toml()} moved to '\{k}'; cleared on '\{other.name()}'",
                 })
               }
               cfg = cfg.set(action, Some(sc))
+              from_file.push(action)
             }
           }
         }

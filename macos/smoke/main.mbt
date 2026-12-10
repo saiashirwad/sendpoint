@@ -723,7 +723,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let (slips_page, slips_rect, slips_screen) = tally_slips_backdrop()
     panels.stage_tally_backdrop(slips_page, slips_rect, screen=slips_screen)
     let w_slips : @core.World = {
-      ..w_draft.with_active_stack(fn(s) { s.with_notes(slips_notes) }),
+      ..w_draft.with_active_stack(fn(_) { @core.Stack::with_notes(slips_notes) }),
       mode: @core.Drafting(
         @core.Draft::new(
           target=Passage("let final_w = if next_w.mode != Idle"),
@@ -888,8 +888,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ),
     ]
     let expected_widths = @core.tick_widths(tally_notes)
-    let w_tally = @core.World::default().with_active_stack(fn(s) {
-      s.with_notes(tally_notes)
+    let w_tally = @core.World::default().with_active_stack(fn(_) {
+      @core.Stack::with_notes(tally_notes)
     })
     panels.render(w_tally)
     if panels.card_shown() ||

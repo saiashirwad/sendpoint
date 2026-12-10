@@ -287,7 +287,6 @@ pub(all) enum Action {
   PointSpeak
 }
 pub fn Action::all() -> Array[Self]
-pub fn Action::default_shortcut(Self) -> Shortcut?
 pub fn Action::from_index(Int32) -> Self?
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
@@ -657,7 +656,7 @@ pub fn Stack::default_all() -> FixedArray[Self]
 pub fn Stack::empty() -> Self
 pub fn Stack::push_note(Self, Note) -> Self
 pub fn Stack::remove_note(Self, Int32) -> (Self, Note?)
-pub fn Stack::with_notes(Self, Array[Note]) -> Self
+pub fn Stack::with_notes(Array[Note]) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct StackId(Int32)

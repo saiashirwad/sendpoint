@@ -36,7 +36,7 @@ pub let element_tab_drop : Double
 
 pub fn element_tab_line(@core.ElementAnchor, screens~ : Array[@core.PanelFrame]) -> @core.PanelFrame?
 
-pub fn load_world_from_disk(String) -> (@core.World, FixedArray[String])
+pub fn load_world_from_disk(String) -> (@core.World, FixedArray[String?])
 
 pub fn mkdir_p(String) -> Unit raise IoError
 
@@ -45,6 +45,8 @@ pub fn mkdtemp(String) -> String raise IoError
 pub fn mode_aim(@core.Mode) -> @core.Aim
 
 pub fn mode_element(@core.Mode) -> @core.ElementAnchor?
+
+pub fn move_file(String, String) -> Unit raise IoError
 
 pub let note_inset : Double
 
@@ -96,6 +98,7 @@ pub suberror IoError {
   EmptyPath
   MkdirFailed(String)
   WriteFailed(String)
+  MoveFailed(String)
 }
 pub impl Show for IoError
 
@@ -104,7 +107,7 @@ pub struct AppController[H] {
   mut world : @core.World
   data_dir : String
   config_path : String
-  stack_files : FixedArray[String]
+  stack_files : FixedArray[String?]
   mut config_text : String?
   host : H
 }

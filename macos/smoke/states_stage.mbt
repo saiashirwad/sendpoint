@@ -408,7 +408,9 @@ fn run_states_stage(
         body="Restore the prior clipboard after Cmd+V completes.",
       ),
     ]
-    let w_three = base.with_active_stack(fn(s) { s.with_notes(three_notes) })
+    let w_three = base.with_active_stack(fn(_) {
+      @core.Stack::with_notes(three_notes)
+    })
 
     // 1. Note under a passage
     let w_note : @core.World = {

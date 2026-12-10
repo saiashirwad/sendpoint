@@ -90,7 +90,9 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
     @core.Note::new(body="Fix typo"),
     @core.Note::new(body="Cap retries at 2 and add jitter."),
   ]
-  let with_notes = empty.with_active_stack(fn(s) { s.with_notes(notes) })
+  let with_notes = empty.with_active_stack(fn(_) {
+    @core.Stack::with_notes(notes)
+  })
   let expected_w = @core.tick_widths(notes)
 
   // Shown in every mode when the active stack has notes.

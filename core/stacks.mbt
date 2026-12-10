@@ -123,7 +123,7 @@ pub fn Stack::default_all() -> FixedArray[Stack] {
 }
 
 ///|
-pub fn Stack::with_notes(_self : Stack, notes : Array[Note]) -> Stack {
+pub fn Stack::with_notes(notes : Array[Note]) -> Stack {
   { notes: notes.copy(), }
 }
 

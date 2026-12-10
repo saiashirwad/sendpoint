@@ -1,5 +1,13 @@
 # Clean-slate model — approved reshapes
 
+> **Implemented.** This shipped on branch `clean-slate-model`, with these differences from the text below:
+> - Old `stack-*.md` files are not imported; they are ignored. Stacks are `stack-N.json`.
+> - `active` is session state on `World`, not part of `Record`.
+> - Undo keeps the cleared notes (the only copy lives in `World.undo`).
+> - `World` stays flat: one `record` field plus the session fields, no separate `Session` type.
+> - Queues stay 4 fixed slots with names derived from the slot ("Queue N"); there is no `QueueId`.
+> - config.toml is read once at startup, with a clobber guard on save (no live poll, no replacements editor yet).
+
 ## 1. Note/Draft anchor: bag of nullables → sum type
 
 Today `Note{quote, body, element?}` and `Draft{quote, detached_quote, body, aim}` allow illegal states (quote + element both set, or neither; all three draft quote states at once), enforced only by comments and per-site guards.

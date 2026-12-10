@@ -93,7 +93,7 @@ fn perform_paste(
     notes: cur.notes.copy(),
     cleared: false,
   }
-  let next_w = w1.with_active_stack(fn(s) { s.with_notes([]) })
+  let next_w = w1.with_active_stack(fn(_) { Stack::with_notes([]) })
   (
     {
       ..next_w,
@@ -111,7 +111,7 @@ fn perform_clear(w : World) -> (World, Array[Effect]) {
   guard !cur.notes.is_empty() else { return (w, []) }
   let undo : Undo = { stack: w.active, notes: cur.notes.copy(), cleared: true, }
   let next_seq = w.toast_seq + 1
-  let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
+  let next_w = w.with_active_stack(fn(_) { Stack::with_notes([]) })
   (
     {
       ..next_w,
@@ -153,7 +153,9 @@ fn handle_final(
   let preview = fn(notes : Array[Note]) {
     let first = w.active_stack().notes.length()
     let next_seq = w.toast_seq + 1
-    let next_w = w.with_active_stack(fn(s) { s.with_notes(s.notes + notes) })
+    let next_w = w.with_active_stack(fn(s) {
+      Stack::with_notes(s.notes + notes)
+    })
     (
       {
         ..next_w,
