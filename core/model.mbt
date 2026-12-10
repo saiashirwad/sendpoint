@@ -55,6 +55,15 @@ pub fn Draft::pointing(self : Draft) -> Bool {
 }
 
 ///|
+/// A closed part of a splitting take: its draft, and the take's audio frame
+/// (20 ms frames from the take's first sample) where the next part begins.
+#derive(Eq, Debug)
+pub(all) struct Slice {
+  draft : Draft
+  until_frame : Int32
+}
+
+///|
 pub fn Draft::has_content(self : Draft) -> Bool {
   self.element() is Some(_) ||
   !trimmed(self.quote).is_empty() ||
@@ -198,6 +207,10 @@ pub(all) struct World {
   voice : Voice
   paste_archive : PasteArchive?
   toast_seq : Int32
+  /// Closed parts of the running take, oldest first; the draft in
+  /// `Recording`/`Transcribing` is the open (last) part. Empty whenever the
+  /// mode is not `Recording` or `Transcribing`.
+  slices : Array[Slice]
 }
 
 ///|
@@ -214,6 +227,7 @@ pub fn World::default() -> World {
     voice: NotLoaded,
     paste_archive: None,
     toast_seq: 0,
+    slices: [],
   }
 }
 
@@ -273,9 +287,12 @@ pub(all) enum Event {
   /// Another key joined the held dictate key: it was a shortcut.
   DictateAbort
   MeterTick(Double)
-  /// A take's transcript; `heard` is whether the voice activity detector
-  /// heard speech in it.
-  Final(take~ : Int32, heard~ : Bool, String)
+  /// The selected text changed during a take; `frame` is the take's audio
+  /// frame when the new selection was first seen.
+  Reselect(selection~ : String, frame~ : Int32)
+  /// A take's transcripts, one per part in order; `heard` is whether the
+  /// voice activity detector heard speech in the take.
+  Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt
@@ -312,7 +329,9 @@ pub(all) enum Event {
 #derive(Eq, Debug)
 pub(all) enum Effect {
   MicStart(take~ : Int32)
-  MicStop(take~ : Int32, quote~ : String)
+  /// `cuts` is the `until_frame` of each closed slice, empty when the take
+  /// never split.
+  MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
   ReloadVoiceModel(String)
   PasteText(String)

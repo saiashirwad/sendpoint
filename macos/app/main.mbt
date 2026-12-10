@@ -63,8 +63,8 @@ fn main {
         @sys.sp_eprintln("voice: \{label}")
         ctrl.send(@core.VoiceChanged(v))
       }
-      SpeechFinal(take~, heard~, text~) =>
-        ctrl.send(@core.Final(take~, heard~, text))
+      SpeechFinal(take~, heard~, parts~) =>
+        ctrl.send(@core.Final(take~, heard~, parts))
       SpeechFailed(take~, reason~, msg~) => {
         let failure : @core.VoiceFailure = if reason == 1 {
           MicUnavailable

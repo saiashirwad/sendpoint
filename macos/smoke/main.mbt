@@ -54,7 +54,7 @@ impl @host.Host for MockHost with fn mic_start(self, take) {
 }
 
 ///|
-impl @host.Host for MockHost with fn mic_stop(self, take, quote) {
+impl @host.Host for MockHost with fn mic_stop(self, take, quote, _cuts) {
   self.stopped_quotes.push((take, quote))
 }
 
@@ -306,7 +306,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "mic stop receives late quote context",
   )
-  ctrl.send(@core.Final(take=take1, heard=true, "Spoken note"))
+  ctrl.send(@core.Final(take=take1, heard=true, ["Spoken note"]))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
     [@core.Note::new(quote="Fallback speech quote", body="Spoken note")],
@@ -341,7 +341,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
   ctrl.send(@core.Cancel)
-  ctrl.send(@core.Final(take=take2, heard=true, "Cancelled result"))
+  ctrl.send(@core.Final(take=take2, heard=true, ["Cancelled result"]))
   smoke_require(
     mock.cancelled &&
     ctrl.world.stack(sid(0)).notes.length() == 1 &&
@@ -381,7 +381,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "point speak re-aims and stops on release",
   )
-  ctrl.send(@core.Final(take=take3, heard=true, "Rename this"))
+  ctrl.send(@core.Final(take=take3, heard=true, ["Rename this"]))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.last() is Some(n) &&
     n.element == Some(aimed) &&
@@ -1416,7 +1416,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       let (w2, _) = @core.step(w1, @core.SpeakUp(now_ms=1400L))
       let (w3, _) = @core.step(
         w2,
-        @core.Final(take=w2.take, heard=true, spoken),
+        @core.Final(take=w2.take, heard=true, [spoken]),
       )
       click_world.val = w3
       panels.stage_passage(Some(last_line.w), last_line~)
@@ -2024,23 +2024,54 @@ fn main {
     if arg == "--transcribe-wav" {
       // Offscreen post-capture path over an audio file: level gate, VAD,
       // pause chunks, padding, decode, then the transcript cleanup. Optional
-      // second argument: voice model id.
+      // voice model id and `--cuts S1,S2,...` (seconds) splitting the take.
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
-        @sys.sp_eprintln("--transcribe-wav needs PATH [MODEL]")
+        @sys.sp_eprintln(
+          "--transcribe-wav needs PATH [MODEL] [--cuts S1,S2,...]",
+        )
         @sys.sp_exit(2)
         return
       }
-      let config = if i + 2 < args.length() {
-        @core.Config::default().with_voice_model(args[i + 2])
-      } else {
-        @core.Config::default()
+      let mut model : String? = None
+      let cut_frames : Array[Int32] = []
+      let mut j = i + 2
+      while j < args.length() {
+        if args[j] == "--cuts" {
+          guard j + 1 < args.length() else {
+            @sys.sp_eprintln("--cuts needs S1,S2,...")
+            @sys.sp_exit(2)
+            return
+          }
+          for piece in args[j + 1].split(",") {
+            let secs = @string.parse_double(piece.trim()) catch { _ => 0.0 }
+            // 20 ms frames: 50 per second.
+            cut_frames.push((secs * 50.0).round().to_int())
+          }
+          j += 2
+        } else {
+          model = Some(args[j])
+          j += 1
+        }
       }
-      match @sys.sp_transcribe_file(args[i + 1], config.voice_model) {
-        Ok((heard, text)) => {
+      let config = match model {
+        Some(m) => @core.Config::default().with_voice_model(m)
+        None => @core.Config::default()
+      }
+      match
+        @sys.sp_transcribe_file(
+          args[i + 1],
+          config.voice_model,
+          FixedArray::from_array(cut_frames[:]),
+        ) {
+        Ok((heard, parts)) => {
           println("heard speech: \{heard}")
-          println("raw: \{text}")
-          println("final: \{@core.transcript_text(text, heard~, config)}")
+          for idx, part in parts {
+            println("raw[\{idx}]: \{part}")
+            println(
+              "final[\{idx}]: \{@core.transcript_text(part, heard~, config)}",
+            )
+          }
           @sys.sp_exit(0)
         }
         Err(err) => {

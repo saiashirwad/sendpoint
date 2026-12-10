@@ -52,6 +52,8 @@ pub fn sp_eprintln(String) -> Unit
 
 pub fn sp_exit(Int32) -> Unit
 
+pub fn sp_frontmost_pid() -> Int32
+
 pub fn sp_held_modifiers() -> Bool
 
 pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
@@ -59,6 +61,8 @@ pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
 pub fn sp_mic_set_warm(Bool) -> Unit
 
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
+
+pub fn sp_own_pid() -> Int32
 
 pub fn sp_post_command_key(Int32) -> Unit
 
@@ -74,6 +78,8 @@ pub fn sp_selection_read() -> String?
 
 pub fn sp_speech_cancel() -> Unit
 
+pub fn sp_speech_frame_count() -> Int32
+
 pub fn sp_speech_frame_levels() -> ArrayView[Double]
 
 pub fn sp_speech_level() -> Double
@@ -88,9 +94,9 @@ pub fn sp_speech_release(Int32) -> Int32?
 
 pub fn sp_speech_start(Int32) -> Unit
 
-pub fn sp_speech_stop(Int32, String, Int32) -> Unit
+pub fn sp_speech_stop(Int32, String, Int32, FixedArray[Int32]) -> Unit
 
-pub fn sp_transcribe_file(String, String) -> Result[(Bool, String), String]
+pub fn sp_transcribe_file(String, String, FixedArray[Int32]) -> Result[(Bool, Array[String]), String]
 
 pub fn sp_window_pids_at(Double, Double) -> Array[Int32]
 
@@ -109,7 +115,7 @@ pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
-  SpeechFinal(take~ : Int32, heard~ : Bool, text~ : String)
+  SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 

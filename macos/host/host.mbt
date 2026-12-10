@@ -6,7 +6,7 @@
 pub(open) trait Host {
   fn render(Self, @core.World) -> Unit
   fn mic_start(Self, Int32) -> Unit
-  fn mic_stop(Self, Int32, String) -> Unit
+  fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
   /// Keep the microphone open between takes or not; called after every event
   /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
@@ -83,7 +83,7 @@ pub impl Host for LiveHost with fn mic_start(_self, take) {
 ///|
 /// The key is up: keep recording through the adaptive release tail
 /// (`@core.release_tail_frames`), then finish the take.
-pub impl Host for LiveHost with fn mic_stop(self, take, quote) {
+pub impl Host for LiveHost with fn mic_stop(self, take, quote, cuts) {
   self.stop_tail()
   guard @sys.sp_speech_release(take) is Some(release) else { return }
   let press = @sys.sp_speech_press_frame()
@@ -98,7 +98,7 @@ pub impl Host for LiveHost with fn mic_stop(self, take, quote) {
         waited_ms~,
       ) {
       Some(tail) => {
-        @sys.sp_speech_stop(take, quote, tail)
+        @sys.sp_speech_stop(take, quote, tail, FixedArray::from_array(cuts[:]))
         true
       }
       None => false

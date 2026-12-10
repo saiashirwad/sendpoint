@@ -1317,64 +1317,203 @@ static char *sp_join_text(char *text, const char *piece) {
   return next;
 }
 
-/* The whole post-capture path for one take's 16 kHz samples: level gate,
-   VAD, pause chunks, decode. Returns 0 when no voice model is loaded;
-   otherwise `*text_out` is the transcript (malloc'd, NULL for nothing) and
+/* A pause this long around a cut is the pause the selection was made in. */
+#define SP_CUT_OWN_PAUSE (SP_RATE * 300 / 1000)
+
+/* Snaps each cut (sample marks) to a pause. A cut that falls inside a VAD
+   gap of 300 ms or more lands at that gap's midpoint: nothing was being said
+   when the selection changed. Otherwise, among the gaps (leading and
+   trailing included) overlapping `[cut - 2 s, cut + 1 s]`, the longest wins
+   and the cut lands at its midpoint; when none overlaps, the midpoint of the
+   gap nearest the cut. Snapped cuts stay non-decreasing. With no segments
+   the marks are used as given (clamped). */
+static void sp_snap_cuts(size_t len, const sp_span_t *segs, int n_segs,
+                         const size_t *cuts, int n_cuts, size_t *snapped) {
+  size_t prev = 0;
+  for (int i = 0; i < n_cuts; i++) {
+    size_t cut = cuts[i] < len ? cuts[i] : len;
+    size_t at = cut;
+    if (n_segs > 0) {
+      size_t win_lo = cut > (size_t)SP_RATE * 2 ? cut - (size_t)SP_RATE * 2 : 0;
+      size_t win_hi = cut + (size_t)SP_RATE < len ? cut + (size_t)SP_RATE : len;
+      int found = 0;
+      size_t best_len = 0;
+      size_t best_mid = cut;
+      int have_near = 0;
+      size_t near_dist = 0;
+      size_t near_mid = cut;
+      for (int g = 0; g <= n_segs; g++) {
+        size_t gs = g == 0 ? 0 : segs[g - 1].end;
+        size_t ge = g < n_segs ? segs[g].start : len;
+        if (ge < gs) ge = gs;
+        size_t mid = gs + (ge - gs) / 2;
+        if (cut >= gs && cut <= ge && ge - gs >= (size_t)SP_CUT_OWN_PAUSE) {
+          found = 1;
+          best_mid = mid;
+          break;
+        }
+        if (gs < win_hi && ge > win_lo && (!found || ge - gs > best_len)) {
+          found = 1;
+          best_len = ge - gs;
+          best_mid = mid;
+        }
+        size_t dist = cut < gs ? gs - cut : (cut > ge ? cut - ge : 0);
+        if (!have_near || dist < near_dist) {
+          have_near = 1;
+          near_dist = dist;
+          near_mid = mid;
+        }
+      }
+      at = found ? best_mid : near_mid;
+    }
+    if (at < prev) at = prev;
+    if (at > len) at = len;
+    prev = at;
+    snapped[i] = at;
+  }
+}
+
+/* The whole post-capture path for one take's 16 kHz samples: level gate and
+   VAD once over the whole take, then one transcript per part between the
+   snapped cuts (always `n_cuts + 1` parts; a part holding no VAD segment
+   stays empty and is never decoded). With no cuts this is exactly the
+   unsplit path. Returns 0 when no voice model is loaded; otherwise
+   `*parts_out` holds the parts (malloc'd array of malloc'd strings) and
    `*heard_out` whether the VAD heard speech (1 when no VAD is loaded). */
-static int sp_transcribe(const float *samples, size_t len, char **text_out, int *heard_out) {
-  *text_out = NULL;
+static int sp_transcribe(const float *samples, size_t len, const size_t *cuts,
+                         int n_cuts, char ***parts_out, int *n_parts_out,
+                         int *heard_out) {
+  *parts_out = NULL;
+  *n_parts_out = n_cuts + 1;
   *heard_out = 0;
   pthread_mutex_lock(&s_engine_mu);
   if (s_asr_engine == NULL || !sp_ensure_asr_loaded()) {
     pthread_mutex_unlock(&s_engine_mu);
     return 0;
   }
+  int n_parts = n_cuts + 1;
+  char **parts = (char **)calloc((size_t)n_parts, sizeof(char *));
+  if (parts == NULL) {
+    pthread_mutex_unlock(&s_engine_mu);
+    return 0;
+  }
+  for (int i = 0; i < n_parts; i++) parts[i] = strdup("");
   sp_gate_t gate = sp_level_gate(samples, len);
   sp_span_t *segs = NULL;
   int n_segs = gate == SP_GATE_SILENT ? 0 : sp_vad_segments_locked(samples, len, &segs);
   *heard_out = n_segs != 0;
   if (gate == SP_GATE_LOUD || (gate == SP_GATE_RELATIVE && n_segs > 0)) {
-    sp_span_t *chunks = (sp_span_t *)malloc((size_t)(n_segs > 0 ? n_segs + 1 : 1) * sizeof(sp_span_t));
-    if (chunks != NULL) {
+    size_t *snapped = n_cuts > 0 ? (size_t *)malloc((size_t)n_cuts * sizeof(size_t)) : NULL;
+    if (n_cuts == 0 || snapped != NULL) {
+      if (n_cuts > 0) sp_snap_cuts(len, segs, n_segs > 0 ? n_segs : 0, cuts, n_cuts, snapped);
       const sp_chunk_rules_t *rules = s_asr_is_qwen3 ? &SP_QWEN_CHUNKS : &SP_PARAKEET_CHUNKS;
-      int n_chunks = sp_plan_chunks(len, segs, n_segs > 0 ? n_segs : 0, rules, chunks);
-      for (int i = 0; i < n_chunks; i++) {
-        char *piece = sp_decode_clip_locked(samples + chunks[i].start, chunks[i].end - chunks[i].start);
-        *text_out = sp_join_text(*text_out, piece);
-        free(piece);
+      for (int p = 0; p < n_parts; p++) {
+        size_t a = p == 0 ? 0 : snapped[p - 1];
+        size_t b = p < n_cuts ? snapped[p] : len;
+        if (b < a) b = a;
+        /* This part's own segments (midpoint inside), shifted to its start. */
+        sp_span_t *part_segs =
+            (sp_span_t *)malloc((size_t)(n_segs > 0 ? n_segs : 1) * sizeof(sp_span_t));
+        int n_part_segs = 0;
+        if (part_segs == NULL) continue;
+        if (n_segs > 0) {
+          for (int i = 0; i < n_segs; i++) {
+            size_t mid = segs[i].start + (segs[i].end - segs[i].start) / 2;
+            if (mid >= a && mid < b) {
+              size_t s0 = segs[i].start > a ? segs[i].start - a : 0;
+              size_t s1 = segs[i].end > a ? segs[i].end - a : 0;
+              if (s1 > b - a) s1 = b - a;
+              part_segs[n_part_segs].start = s0;
+              part_segs[n_part_segs].end = s1 < s0 ? s0 : s1;
+              n_part_segs++;
+            }
+          }
+          /* Speech the VAD heard, but none of it in this part: stay empty. */
+          if (n_part_segs == 0) {
+            free(part_segs);
+            continue;
+          }
+        }
+        sp_span_t *chunks =
+            (sp_span_t *)malloc((size_t)(n_part_segs + 1) * sizeof(sp_span_t));
+        if (chunks != NULL) {
+          int n_chunks = sp_plan_chunks(b - a, part_segs, n_part_segs, rules, chunks);
+          char *text = NULL;
+          for (int i = 0; i < n_chunks; i++) {
+            char *piece = sp_decode_clip_locked(samples + a + chunks[i].start,
+                                                chunks[i].end - chunks[i].start);
+            text = sp_join_text(text, piece);
+            free(piece);
+          }
+          free(chunks);
+          if (text != NULL) {
+            free(parts[p]);
+            parts[p] = text;
+          }
+        }
+        free(part_segs);
       }
-      free(chunks);
     }
+    free(snapped);
   }
   free(segs);
+  *parts_out = parts;
   pthread_mutex_unlock(&s_engine_mu);
   return 1;
+}
+
+/* Joins `n` parts with the ASCII unit separator; caller frees the result. */
+static char *sp_join_parts(char **parts, int n) {
+  size_t total = 1;
+  for (int i = 0; i < n; i++) total += strlen(parts[i]) + 1;
+  char *joined = (char *)malloc(total);
+  if (joined == NULL) return NULL;
+  joined[0] = '\0';
+  size_t at = 0;
+  for (int i = 0; i < n; i++) {
+    if (i > 0) joined[at++] = '\x1f';
+    size_t len = strlen(parts[i]);
+    memcpy(joined + at, parts[i], len);
+    at += len;
+  }
+  joined[at] = '\0';
+  return joined;
 }
 
 typedef struct {
   int32_t take;
   float *samples;
   size_t len;
+  size_t *cuts;
+  int n_cuts;
 } sp_transcribe_ctx_t;
 
 static void *sp_transcribe_worker(void *arg) {
   sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)arg;
-  char *text = NULL;
+  char **parts = NULL;
+  int n_parts = 0;
   int heard = 0;
-  if (sp_transcribe(ctx->samples, ctx->len, &text, &heard)) {
-    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, heard, text ? text : "");
+  if (sp_transcribe(ctx->samples, ctx->len, ctx->cuts, ctx->n_cuts, &parts,
+                    &n_parts, &heard)) {
+    char *joined = sp_join_parts(parts, n_parts);
+    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, heard, joined ? joined : "");
+    free(joined);
+    for (int i = 0; i < n_parts; i++) free(parts[i]);
+    free(parts);
   } else {
     sp_evt_push(SP_EVT_SPEECH_FAILED, ctx->take, SP_FAIL_MODEL, "");
   }
-  free(text);
+  free(ctx->cuts);
   free(ctx->samples);
   free(ctx);
   return NULL;
 }
 
 /* Finishes `take` keeping `tail_frames` of audio after its release frame, and
-   transcribes it. */
-void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames) {
+   transcribes it, splitting at `cuts` (20 ms frames, as counted by
+   `mbt_sp_speech_frame_count`). */
+void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames,
+                        const int32_t *cuts, int32_t n_cuts) {
   (void)quote;
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
@@ -1393,6 +1532,13 @@ void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames) {
       ctx->take = take;
       ctx->samples = copied;
       ctx->len = copied != NULL ? len : 0;
+      ctx->n_cuts = cuts != NULL && n_cuts > 0 ? n_cuts : 0;
+      if (ctx->n_cuts > 0) {
+        ctx->cuts = (size_t *)malloc((size_t)ctx->n_cuts * sizeof(size_t));
+        for (int i = 0; i < ctx->n_cuts; i++) {
+          ctx->cuts[i] = cuts[i] > 0 ? (size_t)cuts[i] * SP_FRAME : 0;
+        }
+      }
       pthread_t th;
       pthread_create(&th, NULL, sp_transcribe_worker, ctx);
       pthread_detach(th);
@@ -1472,9 +1618,11 @@ static float *sp_read_audio_file(const char *path, size_t *len_out, char *err, s
   return samples;
 }
 
-/* Loads `repo` and runs the post-capture path over the audio file at `path`.
-   Returns "<heard>T<text>" (heard is 0 or 1) or "E<error>". */
-void *mbt_sp_transcribe_file(const char *path, const char *repo) {
+/* Loads `repo` and runs the post-capture path over the audio file at `path`,
+   splitting at `cuts` (20 ms frames). Returns "<heard>T<parts>" (heard is 0
+   or 1; parts joined by the unit separator) or "E<error>". */
+void *mbt_sp_transcribe_file(const char *path, const char *repo,
+                             const int32_t *cuts, int32_t n_cuts) {
   int32_t tok = objc2_gil_release();
   char err[512];
   char *result = NULL;
@@ -1482,21 +1630,40 @@ void *mbt_sp_transcribe_file(const char *path, const char *repo) {
     int32_t gen = atomic_fetch_add(&s_load_gen, 1) + 1;
     size_t len = 0;
     float *samples = NULL;
-    char *text = NULL;
+    char **parts = NULL;
+    int n_parts = 0;
     int heard = 0;
+    size_t *marks = NULL;
+    int n_marks = cuts != NULL && n_cuts > 0 ? n_cuts : 0;
+    if (n_marks > 0) {
+      marks = (size_t *)malloc((size_t)n_marks * sizeof(size_t));
+      if (marks != NULL) {
+        for (int i = 0; i < n_marks; i++) {
+          marks[i] = cuts[i] > 0 ? (size_t)cuts[i] * SP_FRAME : 0;
+        }
+      } else {
+        n_marks = 0;
+      }
+    }
     if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
       if (err[0] == '\0') snprintf(err, sizeof(err), "voice model load superseded");
     } else if ((samples = sp_read_audio_file(path, &len, err, sizeof(err))) == NULL) {
-    } else if (!sp_transcribe(samples, len, &text, &heard)) {
+    } else if (!sp_transcribe(samples, len, marks, n_marks, &parts, &n_parts, &heard)) {
       snprintf(err, sizeof(err), "voice model not loaded");
     } else {
-      size_t n = text ? strlen(text) : 0;
+      char *joined = sp_join_parts(parts, n_parts);
+      size_t n = joined ? strlen(joined) : 0;
       result = (char *)malloc(n + 3);
       result[0] = heard ? '1' : '0';
       result[1] = 'T';
-      memcpy(result + 2, text ? text : "", n + 1);
+      memcpy(result + 2, joined ? joined : "", n + 1);
+      free(joined);
     }
-    free(text);
+    if (parts != NULL) {
+      for (int i = 0; i < n_parts; i++) free(parts[i]);
+      free(parts);
+    }
+    free(marks);
     free(samples);
   }
   if (result == NULL) {
