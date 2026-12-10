@@ -6,7 +6,7 @@
 // API; the DMG URL is built from it, checked, and cached for ten minutes.
 // Anything unexpected falls back to the releases page.
 
-const REPO = "saiashirwad/sendpoint-mbt";
+const REPO = "saiashirwad/sendpoint";
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const CACHE_KEY = "https://sendpoint.app/__latest-dmg";
 
