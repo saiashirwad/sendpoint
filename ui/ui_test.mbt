@@ -353,15 +353,15 @@ test "queue toggle, hint fade, and recording capsule" {
 ///|
 test "note size follows the passage and the text" {
   let cfg = @core.Config::default()
-  // Default 15 pt text advances 22 pt a line; 9 pt padding above and below
+  // Default 13.5 pt text advances 20 pt a line; 9 pt padding above and below
   // keeps the text clear of the ceramic lip.
-  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 40.0)
-  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=false), 40.0)
-  assert_eq(@ui.note_height(cfg, content_h=44.0, excerpt=false), 62.0)
+  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 38.0)
+  assert_eq(@ui.note_height(cfg, content_h=20.0, excerpt=false), 38.0)
+  assert_eq(@ui.note_height(cfg, content_h=40.0, excerpt=false), 58.0)
   // Past `config.lines` the editor scrolls instead of growing.
-  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 84.0)
+  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 78.0)
   // The pointer excerpt adds one mono row above the editor.
-  assert_eq(@ui.note_height(cfg, content_h=22.0, excerpt=true), 56.0)
+  assert_eq(@ui.note_height(cfg, content_h=20.0, excerpt=true), 54.0)
 
   assert_eq(@ui.note_width(cfg, None), cfg.width)
   // The passage plus 14 pt either side.

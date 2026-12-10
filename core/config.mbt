@@ -110,7 +110,7 @@ pub fn Config::default() -> Config {
     remove_fillers: true,
     replacements: [],
     lines: 3,
-    font_size: 15.0,
+    font_size: 13.5,
     opacity: 1.0,
     width: 480.0,
   }

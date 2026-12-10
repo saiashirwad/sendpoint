@@ -489,13 +489,13 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
 
     let cs = panels.card_surface()
-    // One note row: 9 + 22 + 9 tall, the passage plus 14 pt either side.
+    // One note row: 9 + 20 + 9 tall, the passage plus 14 pt either side.
     let note_ok = (w : Double, h : Double) => {
       let r = cs.frame_by_testid("card-root").unwrap()
       let e = cs.frame_by_testid("note-editor").unwrap()
-      r.w == w && r.h == h && e.h >= 22.0 && e.w > 200.0
+      r.w == w && r.h == h && e.h >= 20.0 && e.w > 200.0
     }
-    if !note_ok(388.0, 40.0) {
+    if !note_ok(388.0, 38.0) {
       @sys.sp_eprintln("UI smoke failed: one-line note frame invalid")
       @sys.sp_exit(1)
     }
@@ -543,7 +543,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_two)
     panels.flush()
-    if !note_ok(388.0, 62.0) {
+    if !note_ok(388.0, 58.0) {
       @sys.sp_eprintln("UI smoke failed: two-line note did not grow")
       @sys.sp_exit(1)
     }
@@ -557,7 +557,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.stage_passage(None)
     panels.render(w_draft)
     panels.flush()
-    if !note_ok(w_draft.config.width, 56.0) ||
+    if !note_ok(w_draft.config.width, 54.0) ||
       cs.text_by_testid("excerpt-text") !=
       Some("let final_w = if next_w.mode != Idle") {
       @sys.sp_eprintln("UI smoke failed: pointer note excerpt mismatch")
@@ -593,7 +593,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_slips)
     panels.flush()
-    if !note_ok(w_slips.config.width, 56.0) ||
+    if !note_ok(w_slips.config.width, 54.0) ||
       cs.node_by_testid("card-footer") is Some(_) {
       @sys.sp_eprintln(
         "UI smoke failed: queue-open state did not keep slim note without footer",
@@ -1003,7 +1003,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     line_shot("voice-setup")
     if cs.node_by_testid("voice-setup-body") is Some(_) ||
-      !note_ok(@ui.note_width(w_setup.config, Some(last_line.w)), 40.0) {
+      !note_ok(@ui.note_width(w_setup.config, Some(last_line.w)), 38.0) {
       fail("voice setup note frame invalid")
     }
     if !cs.capture_window_png("\{shot_dir}/card-voice-setup-note.png") {

@@ -25,8 +25,8 @@ pub let ink_shade : String = "#3A2E1C"
 ///|
 /// The four materials, plus the small cast parts built from them. Ceramic
 /// holds (note, slips, tally, settings, notice), smoked glass acts (the open
-/// microphone, action pills), clear glass is the voice tab once the
-/// microphone closes, and the crimson sphere is the open microphone.
+/// microphone, action pills), clear glass is the voice tab while it
+/// transcribes or downloads, and the crimson sphere is the open microphone.
 #derive(Eq, Debug)
 pub(all) enum Material {
   /// Matte alabaster plate with a raised lip, engraved groove and warm shadow.

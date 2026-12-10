@@ -23,8 +23,9 @@ let tally_win_pad_y : Double = 22.0
 let tally_fillet_r : Double = 10.0
 
 ///|
-/// Clear margin left of the `⌘Z` undo chip inside the overlay window.
-let tally_undo_pad_left : Double = 8.0
+/// Clear margin left of the `⌘Z` undo chip inside the overlay window: room
+/// for its shadow to fade out instead of stopping at the window's edge.
+let tally_undo_pad_left : Double = 14.0
 
 ///|
 let tally_undo_font_size : Double = 11.0
@@ -681,10 +682,12 @@ fn TallyView::layout_in(
         layer.set_bounds(
           @CoreFoundation.CGRect::new(0.0, 0.0, tf.w, tf.h + tally_hollow_grow),
         )
+        layer.set_corner_radius((tf.h + tally_hollow_grow) * 0.5)
         layer.set_background_color(None)
-        layer.set_border_width(1.1)
+        layer.set_border_width(1.2)
         layer.set_border_color(Some(tick_cg))
       } else {
+        layer.set_corner_radius(@core.tally_tick_radius)
         layer.set_background_color(Some(tick_cg))
         layer.set_border_width(0.0)
         layer.set_border_color(None)

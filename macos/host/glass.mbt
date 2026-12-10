@@ -7,12 +7,13 @@
 ///   edge with a fine engraved groove inside it, a hairline warm rim and a
 ///   soft warm cast shadow. Opaque, so it reads the same over light and dark
 ///   windows and needs no system blur.
-/// - Smoked glass acts (the open microphone, action pills): a dark warm tint
-///   under a bright top sheen, darker at the rim, with a light hairline that
-///   keeps its edge over dark windows. On screen the system glass blurs what
-///   is behind it.
-/// - Clear glass is the voice tab once the microphone closes: the same pill
-///   with nothing in it, a light frosted tint under a white sheen.
+/// - Smoked glass acts (the open microphone, action pills): a thick round
+///   capsule of dark warm glass, with a bright streak along its top, light
+///   pooling on its floor, a darker rim, and a light hairline that keeps its
+///   edge over dark windows. On screen the system glass blurs what is behind
+///   it.
+/// - Clear glass is the voice tab while it transcribes or downloads: the
+///   same pill with nothing in it, a light frosted tint under a white sheen.
 /// - Key and Well are small cast parts of the ceramic (a raised key, a
 ///   recessed well); Sphere is the crimson open-microphone dot.
 ///
@@ -83,6 +84,11 @@ priv struct Finish {
   /// Light over the fill (empty: none).
   sheen : FixedArray[Rgba]
   sheen_stops : FixedArray[Double]
+  /// Glass only: the bright streak lying along the top of the pill, and the
+  /// light pooling along its bottom, as white alphas (0: none). They are what
+  /// make the pill read as a thick round capsule rather than a flat tint.
+  shine : Double
+  pool : Double
   /// Band just inside the edge: the ceramic's raised lip, the smoke's
   /// darker rim.
   band_w : Double
@@ -102,6 +108,9 @@ priv struct Finish {
   shadow_opacity : Double
   shadow_radius : Double
   shadow_y : Double
+  /// How far the shadow's caster is pulled in from the surface's edge, so
+  /// the shadow gathers beneath a pill instead of ringing it.
+  shadow_inset : Double
   /// The system blur sits under it on screen.
   system : Bool
   /// Tint alpha offscreen, where no blur is captured to hold back what is
@@ -119,6 +128,8 @@ let ceramic_finish : Finish = {
   fill_stops: [0.0, 0.46, 1.0],
   sheen: [],
   sheen_stops: [],
+  shine: 0.0,
+  pool: 0.0,
   band_w: 3.5,
   band: hex_rgba("#F8F6F0", 1.0),
   groove: shade(0.2),
@@ -131,20 +142,23 @@ let ceramic_finish : Finish = {
   shadow_opacity: 0.34,
   shadow_radius: 8.0,
   shadow_y: -5.0,
+  shadow_inset: 0.0,
   system: false,
   offscreen_alpha: 1.0,
 }
 
 ///|
 /// Smoked glass tint: dark and warm.
-let smoke_tint : Rgba = (52.0 / 255.0, 47.0 / 255.0, 44.0 / 255.0, 0.84)
+let smoke_tint : Rgba = (52.0 / 255.0, 47.0 / 255.0, 44.0 / 255.0, 0.66)
 
 ///|
 let smoke_finish : Finish = {
   fill: [smoke_tint, smoke_tint],
   fill_stops: [0.0, 1.0],
-  sheen: [white(0.34), white(0.07), white(0.0), white(0.1)],
+  sheen: [white(0.14), white(0.03), white(0.0), white(0.1)],
   sheen_stops: [0.0, 0.38, 0.56, 1.0],
+  shine: 0.6,
+  pool: 0.22,
   band_w: 2.0,
   band: (16.0 / 255.0, 12.0 / 255.0, 10.0 / 255.0, 0.32),
   groove: white(0.0),
@@ -155,9 +169,10 @@ let smoke_finish : Finish = {
   rim: white(0.3),
   rim_lit: white(0.6),
   shadow: shade(1.0),
-  shadow_opacity: 0.5,
-  shadow_radius: 7.0,
+  shadow_opacity: 0.45,
+  shadow_radius: 5.0,
   shadow_y: -4.0,
+  shadow_inset: 4.0,
   system: true,
   offscreen_alpha: 0.93,
 }
@@ -170,8 +185,10 @@ let clear_tint : Rgba = (196.0 / 255.0, 190.0 / 255.0, 180.0 / 255.0, 0.55)
 let clear_finish : Finish = {
   fill: [clear_tint, clear_tint],
   fill_stops: [0.0, 1.0],
-  sheen: [white(0.85), white(0.2), white(0.42)],
+  sheen: [white(0.5), white(0.15), white(0.4)],
   sheen_stops: [0.0, 0.44, 1.0],
+  shine: 0.9,
+  pool: 0.4,
   band_w: 2.0,
   band: shade(0.1),
   groove: white(0.0),
@@ -181,9 +198,10 @@ let clear_finish : Finish = {
   rim: shade(0.36),
   rim_lit: shade(0.6),
   shadow: shade(1.0),
-  shadow_opacity: 0.4,
-  shadow_radius: 7.0,
+  shadow_opacity: 0.36,
+  shadow_radius: 5.0,
   shadow_y: -4.0,
+  shadow_inset: 4.0,
   system: true,
   offscreen_alpha: 0.94,
 }
@@ -196,6 +214,8 @@ let key_finish : Finish = {
   fill_stops: [0.0, 1.0],
   sheen: [],
   sheen_stops: [],
+  shine: 0.0,
+  pool: 0.0,
   band_w: 0.0,
   band: white(0.0),
   groove: white(0.0),
@@ -208,6 +228,7 @@ let key_finish : Finish = {
   shadow_opacity: 0.3,
   shadow_radius: 1.2,
   shadow_y: -1.2,
+  shadow_inset: 0.0,
   system: false,
   offscreen_alpha: 1.0,
 }
@@ -220,6 +241,8 @@ let well_finish : Finish = {
   fill_stops: [0.0, 1.0],
   sheen: [],
   sheen_stops: [],
+  shine: 0.0,
+  pool: 0.0,
   band_w: 0.0,
   band: white(0.0),
   groove: white(0.0),
@@ -232,6 +255,7 @@ let well_finish : Finish = {
   shadow_opacity: 0.9,
   shadow_radius: 0.0,
   shadow_y: -1.0,
+  shadow_inset: 0.0,
   system: false,
   offscreen_alpha: 1.0,
 }
@@ -257,6 +281,8 @@ let sphere_finish : Finish = {
   fill_stops: sphere_stops,
   sheen: [],
   sheen_stops: [],
+  shine: 0.0,
+  pool: 0.0,
   band_w: 0.0,
   band: white(0.0),
   groove: white(0.0),
@@ -269,6 +295,7 @@ let sphere_finish : Finish = {
   shadow_opacity: 0.45,
   shadow_radius: 1.5,
   shadow_y: -1.0,
+  shadow_inset: 0.0,
   system: false,
   offscreen_alpha: 1.0,
 }
@@ -363,6 +390,8 @@ pub struct GlassView {
   priv live : Bool
   priv fill : @QuartzCore.CAGradientLayer
   priv sheen : @QuartzCore.CAGradientLayer
+  priv shine : @QuartzCore.CAGradientLayer
+  priv pool : @QuartzCore.CAGradientLayer
   priv band : @QuartzCore.CALayer
   priv groove : @QuartzCore.CALayer
   priv glint : TopRing
@@ -468,11 +497,21 @@ pub fn GlassView::new(
       }
     }
   }
+  // The material's own layers live in a view above the system glass. As
+  // sublayers of `root` they sat beside the glass view's layer, and on
+  // screen the system glass covered them: only its tint showed.
+  let paint = make_passthrough_view(rect)
+  paint.set_autoresizing_mask(
+    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
+    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
+  )
+  root.add_subview(paint)
   let fill = @QuartzCore.CAGradientLayer::new()
-  fill.as_calayer().set_masks_to_bounds(true)
   let sheen = @QuartzCore.CAGradientLayer::new()
-  sheen.as_calayer().set_masks_to_bounds(true)
-  for g in [fill, sheen] {
+  let shine = @QuartzCore.CAGradientLayer::new()
+  let pool = @QuartzCore.CAGradientLayer::new()
+  for g in [fill, sheen, shine, pool] {
+    g.as_calayer().set_masks_to_bounds(true)
     // Layer space is y-up on macOS: start at the top edge.
     g.set_start_point(@CoreFoundation.CGPoint::new(0.5, 1.0))
     g.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
@@ -486,6 +525,8 @@ pub fn GlassView::new(
     l in [
       fill.as_calayer(),
       sheen.as_calayer(),
+      shine.as_calayer(),
+      pool.as_calayer(),
       band,
       groove,
       glint.ring,
@@ -494,7 +535,7 @@ pub fn GlassView::new(
     ] {
     continuous_corners(l)
     l.set_contents_scale(2.0)
-    if root.layer() is Some(host) {
+    if paint.layer() is Some(host) {
       host.add_sublayer(l)
     }
   }
@@ -505,6 +546,8 @@ pub fn GlassView::new(
     live,
     fill,
     sheen,
+    shine,
+    pool,
     band,
     groove,
     glint,
@@ -656,6 +699,54 @@ fn GlassView::fit_sheen(self : GlassView) -> Unit {
 }
 
 ///|
+/// The glass's streak and pool for the current size: two soft capsules
+/// inside the pill, the streak under its top edge and the pool on its floor,
+/// each pulled in from the ends so it follows the pill's curve.
+fn GlassView::fit_gloss(self : GlassView, f : Finish) -> Unit {
+  let (w, h) = (self.w, self.h)
+  let edge = (h * 0.09).max(1.5)
+  let side = (h * 0.24).max(3.0)
+  let place = fn(
+    layer : @QuartzCore.CAGradientLayer,
+    alpha : Double,
+    side : Double,
+    y : Double,
+    height : Double,
+    colors : Array[Rgba],
+    stops : Array[Double],
+  ) {
+    let l = layer.as_calayer()
+    let lw = w - 2.0 * side
+    l.set_hidden(alpha <= 0.0 || lw <= height)
+    l.set_frame(@CoreFoundation.CGRect::new(side, y, lw, height))
+    l.set_corner_radius(height * 0.5)
+    fit_corner_curve(l, lw, height, height * 0.5)
+    layer.set_colors_rgba(colors[:])
+    layer.set_location_stops(stops[:])
+  }
+  // Layer space is y-up: the streak hangs from the top edge.
+  let streak_h = h * 0.4
+  place(
+    self.shine,
+    f.shine,
+    side,
+    h - edge - streak_h,
+    streak_h,
+    [white(f.shine), white(f.shine * 0.2), white(0.0)],
+    [0.0, 0.55, 1.0],
+  )
+  place(
+    self.pool,
+    f.pool,
+    side * 1.4,
+    edge,
+    h * 0.22,
+    [white(0.0), white(f.pool)],
+    [0.0, 1.0],
+  )
+}
+
+///|
 /// Lay every layer out for the current size, radius and material.
 fn GlassView::layout(self : GlassView) -> Unit {
   let f = finish_of(self.material)
@@ -713,6 +804,7 @@ fn GlassView::layout(self : GlassView) -> Unit {
       ] {
       fit_corner_curve(l, w, h, radius)
     }
+    self.fit_gloss(f)
     if self.blur is Some(b) && b.layer() is Some(l) {
       l.set_corner_radius(radius)
       fit_corner_curve(l, w, h, radius)
@@ -780,11 +872,14 @@ fn GlassView::fit_shadow(
   guard self.root.layer() is Some(layer) && layer.shadow_opacity() > 0.0 else {
     return
   }
+  let inset = finish_of(self.material).shadow_inset.min(w * 0.25).min(h * 0.25)
+  let (cw, ch) = (w - 2.0 * inset, h - 2.0 * inset)
+  let r = (radius - inset).max(0.0).min(cw * 0.5).min(ch * 0.5)
   match
     @CoreGraphics.cg_path_create_with_rounded_rect(
-      @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
-      radius.min(w * 0.5).min(h * 0.5),
-      radius.min(w * 0.5).min(h * 0.5),
+      @CoreFoundation.CGRect::new(inset, inset, cw, ch),
+      r,
+      r,
       None,
     ) {
     Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))

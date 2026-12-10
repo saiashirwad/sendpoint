@@ -3,9 +3,9 @@
 /// ends with nothing kept, a small pill hangs just under the passage's last
 /// line (see `@core.Underline`). While the microphone is open it is smoked
 /// glass with the crimson sphere, bone level bars and the timer; once it
-/// closes the glass clears, with graphite bars shimmering, then `nothing
-/// heard` or the failure notice. While the voice model downloads, the tab sits past the line's end
-/// and fills. It lives in its own transparent, click-through, non-activating
+/// closes the glass clears, with graphite bars shimmering, then a ceramic
+/// pill reads `nothing heard` or the failure notice. While the voice model
+/// downloads, the tab sits past the line's end and fills. It lives in its own transparent, click-through, non-activating
 /// overlay panel that never becomes key.
 
 ///|
@@ -24,7 +24,7 @@ let underline_fade_out_s : Double = 0.16
 
 ///|
 /// Ink on the tab: bone on smoked glass while the microphone is open,
-/// graphite on clear glass after.
+/// graphite on clear glass and ceramic after.
 fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
   match state {
     Wave(_, ..) => ink_color(@ui.ink_bone, alpha~)
@@ -34,12 +34,14 @@ fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
 }
 
 ///|
-/// The tab's material: smoked while the microphone is open, clear after.
+/// The tab's material: smoked glass while the microphone is open, clear
+/// glass while it works (transcribing, downloading), and a ceramic pill for
+/// the words it ends on (`nothing heard`, a failure).
 fn tab_material(state : @core.Underline) -> @ui.Material {
-  if state is Wave(_, ..) {
-    Smoke
-  } else {
-    Clear
+  match state {
+    Wave(_, ..) => Smoke
+    Ended(_) => Ceramic
+    _ => Clear
   }
 }
 
