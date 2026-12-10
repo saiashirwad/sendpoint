@@ -1,9 +1,15 @@
 /* The page plays one reading session: a Claude Code window whose reply gets
-   annotated with Sendpoint, spoken and typed, then pasted back. The page's
-   own type is Geist on warm paper; everything Sendpoint draws (notes, the
-   voice tab, the edge tally, slips) is the app's dark glass, in the system
-   font, at the app's sizes (macos/host/glass.mbt, core/tally.mbt,
-   core/underline.mbt, ui/view_note.mbt). */
+   annotated with Sendpoint, spoken and typed, then pasted back.
+
+   Everything is "Ceramic Light", the look of the app icon and of the app
+   (macos/host/glass.mbt, ui/theme.mbt). Four materials, each with one job:
+     ceramic       holds   the window, the note, slips, the tally, the cast keys
+     graphite      marks   type and ticks
+     smoked glass  acts    the voice tab, and buttons (Download, Undo, Unmute)
+     crimson       voice   one sphere, lit while the microphone is open
+   Light comes from the top left; shadows are warm. The page's own type is
+   Geist; what Sendpoint draws is in the system font, at the app's sizes
+   (core/tally.mbt, core/underline.mbt, ui/view_note.mbt). */
 
 @font-face { font-family: "Geist"; font-weight: 400; font-display: swap; src: url(/fonts/Geist-Regular.ttf) format("truetype"); }
 @font-face { font-family: "Geist"; font-weight: 500; font-display: swap; src: url(/fonts/Geist-Medium.ttf) format("truetype"); }
@@ -12,50 +18,54 @@
 @font-face { font-family: "Martian Mono Narrow"; font-weight: 500; font-display: swap; src: url(/fonts/MartianMono-NrMd.ttf) format("truetype"); }
 
 :root {
-  --paper: #f4f2ee;
-  --ink: #1b1b1a;
-  --ink-2: #5d5b57;
-  --ink-3: #8f8c85;
-  --rule: rgba(0, 0, 0, 0.09);
-  --sel: rgba(46, 111, 230, 0.24);
-  --term: #fdfcfa;
-  --term-bar: #efeeeb;
-  --term-ink: #1b1b1a;
-  --term-dim: #6f6c66;
-  --term-you: #ecebe8;
-  --term-edge: rgba(0, 0, 0, 0.12);
+  --shade: 58 46 28; /* the warm shadow, as r g b */
+  --paper: #e8e5de;
+  --ink: #2c2c2e; /* graphite */
+  --ink-2: #5f5c56;
+  --ink-3: #8c887f;
+  --bone: #f7f4ee; /* type and bars on smoked glass */
+  --sel: rgba(84, 138, 226, 0.24);
+  --term-dim: #7a766d;
+  --term-you: rgb(var(--shade) / 0.07);
   --claude: #c8603d;
-  --dot: #db1a66;
+
+  /* ceramic: a matte plate, a raised lip round it, a soft cast shadow */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3  0 0 0 0 .25  0 0 0 0 .16  0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --plate: linear-gradient(165deg, #fcfaf6, #f3f0e9 46%, #ece8df);
+  --lip: inset 0 1px 0 #fff, inset 0 0 0 3.5px #f8f6f0, inset 0 0 0 4.1px rgb(var(--shade) / 0.17), inset 0 1.4px 0 4.1px rgba(255, 255, 255, 0.9);
+  --raise: 0 0 0 0.5px rgb(var(--shade) / 0.2), 0 1px 1.5px rgb(var(--shade) / 0.18), 0 10px 18px -7px rgb(var(--shade) / 0.36);
+  --key-face: linear-gradient(180deg, #fefdfa, #ebe7de);
+  --key: inset 0 1px 0 #fff, inset 0 -1.5px 0 rgb(var(--shade) / 0.13), 0 0 0 0.5px rgb(var(--shade) / 0.26), 0 1.5px 2px rgb(var(--shade) / 0.24);
+
+  /* smoked glass: a dark tint, a bright streak along the top, darker at the rim */
+  --smoke:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0) 56%, rgba(255, 255, 255, 0.1)),
+    rgba(52, 47, 44, 0.84);
+  --smoke-edge: inset 0 1px 0 rgba(255, 255, 255, 0.44), inset 0 -1px 0 rgba(255, 255, 255, 0.16), inset 0 0 7px rgba(16, 12, 10, 0.45),
+    0 0 0 0.5px rgba(22, 18, 16, 0.75), 0 1px 1.5px rgb(var(--shade) / 0.4), 0 9px 14px -6px rgb(var(--shade) / 0.5);
+  /* clear glass: the same pill with nothing in it */
+  --clear:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.2) 44%, rgba(255, 255, 255, 0.42)),
+    rgba(196, 190, 180, 0.55);
+  --clear-edge: inset 0 1px 0 #fff, inset 0 -1px 2px rgb(var(--shade) / 0.2), inset 0 0 6px rgb(var(--shade) / 0.16),
+    0 0 0 0.5px rgb(var(--shade) / 0.36), 0 1px 1.5px rgb(var(--shade) / 0.24), 0 9px 14px -6px rgb(var(--shade) / 0.4);
+
+  --sphere: radial-gradient(circle at 36% 30%, #ffa3b3 0, #f23659 30%, #d81642 66%, #a30d2f 100%);
+  --sphere-edge: 0 0 0 0.5px rgba(120, 0, 28, 0.5), 0 1px 2px rgba(110, 0, 24, 0.45);
+
   --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --label: "Martian Mono Narrow", ui-monospace, "SF Mono", Menlo, monospace;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   --system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #101011;
-    --ink: #ecebe8;
-    --ink-2: #a9a7a1;
-    --ink-3: #75736d;
-    --rule: rgba(255, 255, 255, 0.09);
-    --sel: rgba(84, 140, 255, 0.36);
-    --term: #171717;
-    --term-bar: #1f1f1f;
-    --term-ink: #ecebe8;
-    --term-dim: #8d8b85;
-    --term-you: #2e2e2e;
-    --term-edge: rgba(255, 255, 255, 0.11);
-    --claude: #d77757;
-    --dot: #fa5c99;
-  }
+  /* ceramic is a light material: the page does not follow dark mode */
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--grain), radial-gradient(130% 100% at 12% 0%, #f0ede7, var(--paper) 48%, #ddd9d0) fixed;
   color: var(--ink);
   font-family: var(--sans);
   font-size: 17px;
@@ -65,39 +75,48 @@ body {
 a { color: inherit; }
 ::selection { background: var(--sel); }
 
+/* ── the materials ── */
+.ceramic { color: var(--ink); background: var(--plate); box-shadow: var(--lip), var(--raise); }
+.smoke, .clear { -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+.smoke { color: var(--bone); background: var(--smoke); box-shadow: var(--smoke-edge); }
+.clear { color: var(--ink); background: var(--clear); box-shadow: var(--clear-edge); }
+
 /* ── the page ── */
 .page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 28px; }
 /* --head is the page's top padding plus the header's height: the film slides
    up under it so its window centres on the viewport */
 :root { --head: 60px; }
 .top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-/* the one call to action: a quiet ink pill just above the demo window */
+.brand {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-weight: 600; font-size: 1.16rem; letter-spacing: -0.038em; line-height: 1; text-decoration: none;
+}
+.mark { width: 30px; height: 30px; filter: drop-shadow(0 0.5px 0.5px rgb(var(--shade) / 0.4)) drop-shadow(0 4px 5px rgb(var(--shade) / 0.24)); }
+/* the header's links: one small glass capsule, the icon's pill again */
+.links { display: flex; height: 32px; padding: 0 5px; border-radius: 16px; }
+.links a { position: relative; display: grid; place-items: center; width: 33px; opacity: 0.86; transition: opacity 0.15s, translate 0.08s; }
+.links a + a::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: rgba(255, 255, 255, 0.2); box-shadow: -1px 0 0 rgba(0, 0, 0, 0.25); }
+.links svg { width: 14px; height: 14px; fill: currentColor; filter: drop-shadow(0 1px 0.5px rgba(0, 0, 0, 0.4)); }
+/* X fills its box, so it runs a touch smaller than GitHub's mark */
+.links a[href*="x.com"] svg { width: 12.5px; height: 12.5px; }
+.links a:hover { opacity: 1; background: radial-gradient(circle closest-side, rgba(255, 255, 255, 0.2), transparent); }
+.links a:active { translate: 0 0.5px; }
+.links a:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; border-radius: 12px; }
+
+/* the one call to action: the icon's smoked-glass pill, just above the demo window */
 .cta { flex: 1 1 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 10px; padding: 20px 0; }
 .cta .req { margin: 0 0 0 4px; font: 450 12.5px/1.4 var(--sans); color: var(--ink-3); letter-spacing: 0.005em; }
 .get {
-  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 17px 0 15px;
-  border-radius: 999px; background: var(--ink); color: var(--paper); text-decoration: none;
-  font: 500 0.86rem/1 var(--sans); letter-spacing: -0.005em;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px rgba(0, 0, 0, 0.08);
-  transition: opacity 0.15s, translate 0.08s;
+  display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 20px 0 17px;
+  border-radius: 999px; text-decoration: none;
+  font: 500 0.86rem/1 var(--sans); letter-spacing: -0.005em; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  transition: filter 0.15s, translate 0.08s;
 }
-.get:hover { opacity: 0.86; }
+.get:hover { filter: brightness(1.14); }
 .get:active { translate: 0 1px; }
 .get:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 /* the Apple mark's leaf lifts its box: centre its body on the capitals */
 .get svg { width: 14px; height: 14px; fill: currentColor; translate: 0 -0.12em; }
-.actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; }
-.actions.small .btn { height: 32px; padding: 0 12px; gap: 4px; font-size: 0.8rem; box-shadow: none; transition: background 0.15s; }
-.actions.small .btn:hover { box-shadow: none; background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.actions.small .btn.icon { width: 30px; padding: 0; justify-content: center; }
-/* the same weight as the Apple mark in Download; X fills its box, so it runs a touch smaller */
-.actions.small .btn.icon svg { width: 14px; height: 14px; margin: 0; }
-.actions.small .btn.icon[href*="x.com"] svg { width: 12.5px; height: 12.5px; }
-.brand {
-  display: inline-flex; align-items: center; gap: 0.16em;
-  font-weight: 600; font-size: 1.2rem; letter-spacing: -0.038em; line-height: 1; text-decoration: none;
-}
-.brand i { width: 0.2em; height: 0.2em; margin-top: 0.12em; border-radius: 50%; background: var(--dot); }
 
 /* ── the film: one Claude Code window ── */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -113,16 +132,23 @@ a { color: inherit; }
 }
 .film::after { content: ""; flex: 1 1 0; }
 .term {
-  /* a fixed window: a long paste grows the prompt into the transcript, not the page */
-  position: relative; display: flex; flex-direction: column; height: 540px;
-  border-radius: 12px; overflow: hidden; background: var(--term); color: var(--term-ink);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--term-edge);
+  /* a fixed window: a long paste grows the prompt into the transcript, not the page.
+     It is the icon's plate: an 8px raised lip round an inner plate */
+  position: relative; display: flex; flex-direction: column; height: 556px; padding: 8px;
+  border-radius: 24px; overflow: hidden; color: var(--ink);
+  background: var(--grain), linear-gradient(165deg, #fcfaf6, #f1eee7 50%, #e9e5dc);
+  box-shadow: inset 0 1.5px 0 #fff, inset 1px 0 0 rgba(255, 255, 255, 0.7), inset 0 -1.5px 1px rgb(var(--shade) / 0.1),
+    0 0 0 0.5px rgb(var(--shade) / 0.2), 0 2px 3px rgb(var(--shade) / 0.12), 0 24px 38px -16px rgb(var(--shade) / 0.36), 0 54px 72px -34px rgb(var(--shade) / 0.3);
   font: 13px/19px var(--mono);
 }
-@media (prefers-color-scheme: dark) { .term { box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--term-edge); } }
-.term-title { position: relative; flex: none; height: 30px; background: var(--term-bar); border-bottom: 1px solid var(--term-edge); }
+.term::before {
+  content: ""; position: absolute; inset: 8px; border-radius: 16px; pointer-events: none;
+  background: linear-gradient(170deg, #faf8f3, #f4f1ea);
+  box-shadow: 0 0 0 0.6px rgb(var(--shade) / 0.24), 0 1.2px 0 0.6px rgba(255, 255, 255, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.term-title { position: relative; flex: none; height: 30px; border-bottom: 1px solid rgb(var(--shade) / 0.1); }
 .lights { position: absolute; left: 12px; top: 9px; display: flex; gap: 8px; }
-.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14); }
 .lights i:nth-child(2) { background: #febc2e; }
 .lights i:nth-child(3) { background: #28c840; }
 .term-name { position: absolute; inset: 0; text-align: center; font: 500 12.5px/30px var(--system); color: var(--term-dim); }
@@ -134,13 +160,12 @@ a { color: inherit; }
   display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 22px;
   border: 0; border-radius: 999px; cursor: pointer;
   font: 600 17px/1 var(--system); letter-spacing: -0.01em;
-  transition: opacity 0.3s, scale 0.35s cubic-bezier(.2,1.2,.4,1), box-shadow 0.2s;
+  transition: opacity 0.3s, scale 0.35s cubic-bezier(.2,1.2,.4,1), filter 0.2s;
 }
-.unmute:hover { scale: 1.04; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.42); }
+.unmute:hover { scale: 1.04; filter: brightness(1.12); }
 .unmute:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 .unmute::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 30%, transparent);
   animation: halo 2.4s ease-out infinite;
 }
 @keyframes halo { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 28%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
@@ -149,11 +174,6 @@ a { color: inherit; }
 .unmute .cone, .mute .cone { fill: currentColor; stroke: none; }
 .ubars { display: inline-flex; align-items: center; gap: 3px; height: 18px; margin-left: 2px; }
 .ubars i { width: 3px; height: 4px; border-radius: 2px; background: currentColor; opacity: 0.85; transition: height 0.08s linear; }
-/* on the dark terminal the dark glass would vanish: the button turns light */
-@media (prefers-color-scheme: dark) {
-  .unmute.glass { color: #121212; background: rgba(245, 245, 247, 0.94); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.6); }
-  .unmute.glass:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 0 0 1px #fff; }
-}
 /* stays hittable while it fades, so the press that unlocks sound still lands on it */
 .unmute.gone { opacity: 0; scale: 0.9; visibility: hidden; transition: opacity 0.3s, scale 0.35s, visibility 0s 0.3s; }
 .mute {
@@ -162,7 +182,7 @@ a { color: inherit; }
   color: var(--term-dim); opacity: 0; pointer-events: none; transition: opacity 0.3s, color 0.15s;
 }
 .mute.on { opacity: 1; pointer-events: auto; }
-.mute:hover { color: var(--term-ink); }
+.mute:hover { color: var(--ink); }
 .mute svg { width: 16px; height: 16px; }
 .mute .waves { display: none; }
 .mute[aria-pressed="true"] .waves { display: inline; }
@@ -178,70 +198,56 @@ a { color: inherit; }
 .head { position: relative; padding-left: 11ch; }
 .clawd { position: absolute; left: 4px; top: 3px; width: 68px; height: 42px; }
 .bullet { display: inline-block; width: 2ch; }
-.bullet::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--term-ink); vertical-align: 1px; }
+.bullet::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); vertical-align: 1px; }
 .spin { color: var(--claude); }
 .marks { position: absolute; inset: 0; pointer-events: none; }
 .hl { position: absolute; background: var(--sel); border-radius: 2px; }
-.prompt { flex: none; padding: 0 20px 10px; background: var(--term); }
+.prompt { position: relative; flex: none; padding: 0 20px 10px; }
 .prompt .rule { display: flex; align-items: center; gap: 8px; height: 19px; color: var(--term-dim); }
 .prompt .rule::before, .prompt .rule::after { content: ""; flex: 1; height: 1px; background: var(--term-dim); opacity: 0.55; }
 .prompt .rule::after { flex: 0 0 14px; }
 .prompt .rule:empty::after { display: none; }
 .prompt .input { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 19px; max-height: calc(19px * 9); overflow: hidden; }
-.caret { display: inline-block; width: 0.62em; height: 15px; vertical-align: -3px; background: var(--term-ink); opacity: 0.85; animation: blink 1.1s steps(1) infinite; }
+.caret { display: inline-block; width: 0.62em; height: 15px; vertical-align: -3px; background: var(--ink); opacity: 0.85; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* every keystroke, cast under the window the way KeyCastr shows them */
+/* every keystroke, cast under the window the way KeyCastr shows them: one
+   wide ceramic key */
 .keys { position: relative; height: 64px; pointer-events: none; }
 .cast {
   position: absolute; left: 50%; bottom: 6px; translate: -50% 0; max-width: 100%; overflow: hidden;
-  padding: 7px 16px 8px; border-radius: 12px; white-space: pre;
-  background: rgba(22, 22, 24, 0.86); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  color: #fff; font: 600 21px/1.2 var(--system); letter-spacing: 0.01em;
+  padding: 7px 16px 8px; border-radius: 11px; white-space: pre;
+  background: var(--key-face); box-shadow: var(--key), 0 8px 14px -6px rgb(var(--shade) / 0.32);
+  font: 500 19px/1.2 var(--system); letter-spacing: 0.01em;
   animation: cast-in 0.12s ease-out; transition: opacity 0.3s, translate 0.3s;
 }
 .cast .sp { display: inline-block; font-size: 0.72em; font-weight: 400; opacity: 0.45; margin: 0 0.08em; vertical-align: 0.05em; }
 .cast.out { opacity: 0; translate: -50% -10px; }
 @keyframes cast-in { from { opacity: 0; scale: 0.96; } }
 
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.btn {
-  display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 999px;
-  font-weight: 500; font-size: 0.9rem; line-height: 1; text-decoration: none; color: var(--ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
-  transition: opacity 0.15s, box-shadow 0.15s;
-}
-.btn svg { width: 1.05em; height: 1.05em; fill: currentColor; margin-top: -0.05em; }
-.btn.primary { background: var(--ink); color: var(--paper); box-shadow: none; }
-.btn:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 26%, transparent); }
-.btn.primary:hover { opacity: 0.86; }
-
 .lost { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--ink-2); }
 .lost p { margin: 0; font: 500 0.78rem var(--label); letter-spacing: 0.2em; text-transform: uppercase; }
 
-/* ── Sendpoint's glass: dark in both schemes, as in the app ── */
-.glass {
-  color: #f5f5f7; font-family: var(--system);
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 42%, rgba(255,255,255,.02) 80%, rgba(255,255,255,.06)),
-    rgba(14, 14, 17, 0.74);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-}
-
+/* ── what Sendpoint draws ── */
+/* the note: a ceramic card under the passage (ui/view_note.mbt) */
 .note {
-  position: absolute; z-index: 2; min-height: 36px; border-radius: 14px; padding: 7px 10px 7px 12px;
-  display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 22px;
+  position: absolute; z-index: 2; min-height: 38px; border-radius: 15px; padding: 9px 9px 9px 14px;
+  display: flex; align-items: flex-start; gap: 10px; font: 13.5px/20px var(--system);
   transform-origin: 20% 0; animation: rise 0.2s cubic-bezier(.2,1.2,.4,1);
   transition: opacity 0.2s, transform 0.2s;
 }
 @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
 .note .text { flex: 1; min-width: 0; white-space: pre-wrap; }
-.note .text.typing::after { content: ""; display: inline-block; width: 1.5px; height: 17px; margin-left: 1px; vertical-align: -3px; background: #fff; animation: blink 1s steps(1) infinite; }
-.note .hint { color: #9b9ba2; font-size: 13px; white-space: nowrap; }
+.note .text.typing::after { content: ""; display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--ink); animation: blink 1s steps(1) infinite; }
+/* ↩ and ␣ edit: a raised key at the note's bottom right */
+.note .hint {
+  align-self: flex-end; display: grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 5.5px;
+  background: var(--key-face); box-shadow: var(--key); color: var(--ink-2); font: 500 11.5px/1 var(--system); white-space: nowrap;
+}
 .note.out { opacity: 0; transform: scale(0.96); }
 
+/* the voice tab (core/underline.mbt): smoked glass with the crimson sphere
+   while the microphone is open, clear glass while it transcribes */
 .vtab {
   position: absolute; z-index: 2; height: 24px; border-radius: 12px; padding: 0 11px;
   display: flex; align-items: center; gap: 8px;
@@ -249,31 +255,42 @@ a { color: inherit; }
   animation: rise 0.18s ease-out; transition: opacity 0.16s;
 }
 .vtab.out { opacity: 0; }
-.vtab .live { width: 7px; height: 7px; border-radius: 50%; background: #f5f5f7; }
+.vtab .live { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--sphere); box-shadow: var(--sphere-edge), 0 0 6px rgba(242, 54, 89, 0.5); animation: live 1.5s ease-in-out infinite; }
+@keyframes live { 50% { box-shadow: var(--sphere-edge), 0 0 11px rgba(242, 54, 89, 0.9); } }
 .vtab .bars { display: flex; align-items: center; gap: 2px; height: 14px; }
-.vtab .bars i { width: 2.5px; height: 3px; border-radius: 2px; background: #f5f5f7; }
+.vtab .bars i { width: 2.5px; height: 3px; border-radius: 2px; background: currentColor; }
 
+/* the edge tally (core/tally.mbt): a ceramic tab flared into the screen
+   edge, one graphite tick per kept note */
 .edge { position: fixed; right: 0; top: 50%; z-index: 30; }
 .tally {
   position: absolute; right: 0; transform: translateY(-50%);
-  width: 26px; padding: 7px 5px 7px 6px; border-radius: 10px 0 0 10px;
-  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  width: 30px; padding: 11px 7px 11px 8px; border-radius: 11px 0 0 11px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 5.5px;
+  background: linear-gradient(180deg, #fcfaf6, #ece8df);
+  box-shadow: inset 0 1px 0 #fff, inset 1px 0 0 rgba(255, 255, 255, 0.85);
+  filter: drop-shadow(-0.5px 0 0 rgb(var(--shade) / 0.28)) drop-shadow(-2px 3px 4px rgb(var(--shade) / 0.3));
   transition: opacity 0.25s, translate 0.25s;
 }
 .tally[data-n="0"] { opacity: 0; translate: 8px 0; }
-.tally i { display: block; height: 2.5px; border-radius: 2px; background: #f5f5f7; transform-origin: right center; }
+.tally.lit { filter: drop-shadow(-0.5px 0 0 rgb(var(--shade) / 0.3)) drop-shadow(-3px 5px 8px rgb(var(--shade) / 0.42)); }
+/* the fillets that flare the tab's top and bottom into the edge */
+.tally::before, .tally::after { content: ""; position: absolute; right: 0; width: 10px; height: 10px; }
+.tally::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent 9.5px, #fcfaf6 10px); }
+.tally::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent 9.5px, #ece8df 10px); }
+.tally i { display: block; height: 3.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0.6px 0 rgba(255, 255, 255, 0.9); transform-origin: right center; }
 .tally i.pop { animation: pop 0.3s cubic-bezier(.2,1.4,.4,1); }
-.tally.lit { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.42); }
-.tally.hollow i { background: none; box-shadow: inset 0 0 0 0.9px rgba(255, 255, 255, 0.75); }
+/* pasted: hollow outlines, a little taller so the hole shows */
+.tally.hollow i { height: 5px; border-radius: 3px; background: none; box-shadow: inset 0 0 0 1.3px var(--ink); }
 @keyframes pop { from { transform: scaleX(2.6); opacity: 0; } }
 .undo {
-  position: absolute; right: 32px; transform: translateY(-50%); height: 22px; padding: 0 7px; border-radius: 9px;
-  font: 600 11px/22px var(--system); opacity: 0; transition: opacity 0.2s;
+  position: absolute; right: 38px; transform: translateY(-50%); height: 24px; padding: 0 10px; border-radius: 12px;
+  font: 600 11px/24px var(--system); white-space: nowrap; opacity: 0; transition: opacity 0.2s;
 }
 .undo.on { opacity: 1; }
-.slips { position: absolute; right: 33px; transform: translateY(-50%); width: 262px; display: flex; flex-direction: column; gap: 5px; }
+.slips { position: absolute; right: 40px; transform: translateY(-50%); width: 262px; display: flex; flex-direction: column; gap: 8px; }
 .slip {
-  border-radius: 14px; padding: 9px 12px 10px;
+  border-radius: 15px; padding: 10px 14px 11px;
   opacity: 0; translate: 14px 0; transition: opacity 0.2s, translate 0.28s cubic-bezier(.2,1.3,.4,1);
 }
 .slips.on .slip { opacity: 1; translate: 0 0; }
@@ -281,7 +298,7 @@ a { color: inherit; }
 .slips.on .slip:nth-child(3) { transition-delay: 0.08s; }
 .slips.on .slip:nth-child(4) { transition-delay: 0.12s; }
 .slips.on .slip:nth-child(n+5) { transition-delay: 0.16s; }
-.slip .quote { font: 10.5px/1.4 var(--mono); color: #9b9ba2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+.slip .quote { font: 10.5px/1.4 var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
 .slip .body { font: 500 13px/1.35 var(--system); }
 
 .cursor {
@@ -297,13 +314,11 @@ a { color: inherit; }
   :root { --head: 52px; }
   .film { padding-bottom: 20px; }
   .cta { padding: 16px 0; }
-  .term { font-size: 11.5px; line-height: 17px; }
+  .term { height: 536px; font-size: 11.5px; line-height: 17px; }
   .row { min-height: 17px; }
-  .term { height: 520px; }
   .screen { padding: 0 12px; }
   .prompt { padding: 0 12px 8px; }
-  .slips { width: min(262px, calc(100vw - 48px)); }
-  .note { font-size: 14px; line-height: 20px; }
+  .slips { width: min(262px, calc(100vw - 56px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
