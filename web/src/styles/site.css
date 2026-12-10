@@ -69,10 +69,10 @@ a { color: inherit; }
 .page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 28px; }
 /* --head is the page's top padding plus the header's height: the film slides
    up under it so its window centres on the viewport */
-:root { --head: 103px; }
-.top { position: relative; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.lead { display: grid; justify-items: start; gap: 18px; }
-/* the one call to action: a quiet ink pill under the wordmark */
+:root { --head: 60px; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+/* the one call to action: a quiet ink pill just above the demo window */
+.cta { margin-bottom: 24px; }
 .get {
   display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 17px 0 15px;
   border-radius: 999px; background: var(--ink); color: var(--paper); text-decoration: none;
@@ -85,7 +85,7 @@ a { color: inherit; }
 .get:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 /* the Apple mark's leaf lifts its box: centre its body on the capitals */
 .get svg { width: 14px; height: 14px; fill: currentColor; translate: 0 -0.12em; }
-.actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; margin-top: -6px; }
+.actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; }
 .actions.small .btn { height: 32px; padding: 0 12px; gap: 4px; font-size: 0.8rem; box-shadow: none; transition: background 0.15s; }
 .actions.small .btn:hover { box-shadow: none; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .actions.small .btn.icon { width: 30px; padding: 0; justify-content: center; }
@@ -289,7 +289,7 @@ a { color: inherit; }
 @media (max-width: 720px) {
   body { font-size: 16px; }
   .page { padding: 20px 18px 24px; }
-  :root { --head: 95px; }
+  :root { --head: 52px; }
   .film { padding-bottom: 20px; }
   .term { font-size: 11.5px; line-height: 17px; }
   .row { min-height: 17px; }
