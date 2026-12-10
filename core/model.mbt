@@ -90,10 +90,13 @@ pub fn Draft::pointing(self : Draft) -> Bool {
 ///|
 /// A closed part of a splitting take: its draft, and the take's audio frame
 /// (20 ms frames from the take's first sample) where the next part begins.
+/// `saved` once its transcript arrived while the take ran and its note went
+/// onto the stack; the take's final transcripts then skip it.
 #derive(Eq, Debug)
 pub(all) struct Slice {
   draft : Draft
   until_frame : Int32
+  saved : Bool
 }
 
 ///|
@@ -133,6 +136,11 @@ pub(all) enum VoiceDest {
   /// the key went down; without one the take is saved to the stack instead. A
   /// quick tap turns the take into `IntoStack`.
   IntoApp(editable~ : Bool)
+  /// A note session ended by the talk key with `dictate_tap = "paste"`: its
+  /// notes are saved, then the whole active queue pastes. `editable` is
+  /// whether a text field had focus when the key went down; without one the
+  /// queue is copied instead.
+  PasteQueue(editable~ : Bool)
 }
 
 ///|
@@ -364,6 +372,9 @@ pub(all) enum Event {
   DictateUp(now_ms~ : Int64)
   /// Another key joined the held talk key: it was a shortcut.
   DictateAbort
+  /// The voice tab (or capsule) was clicked during a note session: the take
+  /// stops and its notes are saved, as by the Speak key.
+  EndSession
   /// The point key during a latched stack take: the open part ends at `frame`
   /// and a new one begins about the element under the pointer.
   PointMark(aim~ : Aim, frame~ : Int32)
@@ -371,6 +382,8 @@ pub(all) enum Event {
   /// The selected text changed during a take; `frame` is the take's audio
   /// frame when the new selection was first seen.
   Reselect(selection~ : String, frame~ : Int32)
+  /// Closed part `index` of a running take, decoded before the take ended.
+  PartFinal(take~ : Int32, index~ : Int32, heard~ : Bool, String)
   /// A take's transcripts, one per part in order; `heard` is whether the
   /// voice activity detector heard speech in the take.
   Final(take~ : Int32, heard~ : Bool, Array[String])
@@ -416,6 +429,9 @@ pub(all) enum Effect {
   /// never split.
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
+  /// Part `index` of `take` closed at `frame`: decode it now, while the take
+  /// runs, so its note is saved early and the end of the take waits less.
+  ClosePart(take~ : Int32, index~ : Int32, frame~ : Int32)
   ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)

@@ -8,6 +8,8 @@ pub(all) enum NativeEvent {
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   /// One transcript per part of the take, in order.
   SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
+  /// A closed part of a running take, decoded before the take ended.
+  SpeechPart(take~ : Int32, index~ : Int32, heard~ : Bool, text~ : String)
   /// A take failed: `reason` 1 = microphone did not start, 2 = no voice model.
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
@@ -97,6 +99,13 @@ extern "C" fn cc_sp_speech_stop(
 ) -> Unit = "mbt_sp_speech_stop"
 
 ///|
+extern "C" fn cc_sp_speech_close_part(
+  take : Int32,
+  index : Int32,
+  frame : Int32,
+) -> Unit = "mbt_sp_speech_close_part"
+
+///|
 extern "C" fn cc_sp_speech_release(take : Int32) -> Int32 = "mbt_sp_speech_release"
 
 ///|
@@ -154,6 +163,8 @@ fn decode_native_event(
       Some(SpeechFinal(take=arg1, heard=arg2 != 0, parts~))
     }
     5 => Some(SpeechFailed(take=arg1, reason=arg2, msg=text))
+    6 =>
+      Some(SpeechPart(take=arg1, index=arg2 >> 1, heard=(arg2 & 1) != 0, text~))
     _ => None
   }
 }
@@ -312,6 +323,14 @@ pub fn sp_speech_stop(
 }
 
 ///|
+/// Close part `index` of the running `take` at `frame` (20 ms frames from the
+/// take's first sample) and decode it in the background; its transcript
+/// arrives as `SpeechPart`.
+pub fn sp_speech_close_part(take : Int32, index : Int32, frame : Int32) -> Unit {
+  cc_sp_speech_close_part(take, index, frame)
+}
+
+///|
 /// Mark `take`'s key release; the frame it falls in, or `None` when `take` is
 /// not recording.
 pub fn sp_speech_release(take : Int32) -> Int32? {
@@ -347,6 +366,44 @@ pub fn sp_speech_frame_levels() -> ArrayView[Double] {
 /// Keep the microphone open between takes (it stays cold for Bluetooth inputs).
 pub fn sp_mic_set_warm(want : Bool) -> Unit {
   cc_sp_mic_set_warm(if want { 1 } else { 0 })
+}
+
+///|
+#borrow(path, repo, cuts)
+extern "C" fn cc_sp_simulate_session(
+  path : Bytes,
+  repo : Bytes,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
+  speed : Int32,
+  early : Int32,
+) -> Int32 = "mbt_sp_simulate_session"
+
+///|
+/// Play the audio file at `path` into a take `speed` times faster than real
+/// time, closing a part at each of `cuts` (20 ms frames) as the audio reaches
+/// it (only when `early`), then stop it; prints when each part and the final
+/// transcript arrive. False when the model or file did not load.
+pub fn sp_simulate_session(
+  path : String,
+  model : String,
+  cuts : FixedArray[Int32],
+  speed~ : Int32,
+  early~ : Bool,
+) -> Bool {
+  cc_sp_simulate_session(
+    cstr_bytes(path),
+    cstr_bytes(model),
+    cuts,
+    cuts.length(),
+    speed,
+    if early {
+      1
+    } else {
+      0
+    },
+  ) !=
+  0
 }
 
 ///|

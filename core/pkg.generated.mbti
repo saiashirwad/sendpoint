@@ -348,6 +348,7 @@ pub fn AxRect::union(Self, Self) -> Self
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   dictate : DictateKey?
+  dictate_tap : DictateTap
   voice_model : VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
@@ -409,6 +410,14 @@ pub(all) enum DictateSignal {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum DictateTap {
+  TapPastes
+  TapKeeps
+}
+pub fn DictateTap::name(Self) -> String
+pub fn DictateTap::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   target : Target
   body : String
@@ -425,6 +434,7 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
+  ClosePart(take~ : Int32, index~ : Int32, frame~ : Int32)
   ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
@@ -463,9 +473,11 @@ pub(all) enum Event {
   DictateDown(selection~ : String, now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
   DictateAbort
+  EndSession
   PointMark(aim~ : Aim, frame~ : Int32)
   MeterTick(Double)
   Reselect(selection~ : String, frame~ : Int32)
+  PartFinal(take~ : Int32, index~ : Int32, heard~ : Bool, String)
   Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
@@ -632,6 +644,7 @@ pub fn Shortcut::to_toml(Self) -> String
 pub(all) struct Slice {
   draft : Draft
   until_frame : Int32
+  saved : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -742,6 +755,7 @@ pub(all) enum VoiceDest {
   IntoNote
   IntoStack
   IntoApp(editable~ : Bool)
+  PasteQueue(editable~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)

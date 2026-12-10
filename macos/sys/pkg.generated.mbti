@@ -76,7 +76,11 @@ pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
 
 pub fn sp_selection_read() -> String?
 
+pub fn sp_simulate_session(String, String, FixedArray[Int32], speed~ : Int32, early~ : Bool) -> Bool
+
 pub fn sp_speech_cancel() -> Unit
+
+pub fn sp_speech_close_part(Int32, Int32, Int32) -> Unit
 
 pub fn sp_speech_frame_count() -> Int32
 
@@ -116,6 +120,7 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
+  SpeechPart(take~ : Int32, index~ : Int32, heard~ : Bool, text~ : String)
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 

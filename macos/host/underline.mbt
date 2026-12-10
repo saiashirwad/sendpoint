@@ -560,6 +560,30 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
 }
 
 ///|
+/// Let the tab take clicks (a note session ends on one) or pass them through.
+/// The panel never activates the app, so a click leaves focus where it was.
+pub fn PassageUnderline::set_clickable(
+  self : PassageUnderline,
+  on : Bool,
+) -> Unit {
+  if self.win is Some(win) {
+    win.set_ignores_mouse_events(!on)
+  }
+}
+
+///|
+/// Whether `win` is the tab's window.
+pub fn PassageUnderline::owns(
+  self : PassageUnderline,
+  win : @AppKit.NSWindow?,
+) -> Bool {
+  match (self.win, win) {
+    (Some(a), Some(b)) => a.as_object() == b.as_object()
+    _ => false
+  }
+}
+
+///|
 /// The tab shakes once, as the notice pill used to (`@core.shake_offset`).
 fn shake(layer : @QuartzCore.CALayer) -> Unit {
   let n = 12

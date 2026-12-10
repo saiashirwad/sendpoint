@@ -10,6 +10,8 @@ enum {
   SP_EVT_VOICE_STATE = 3,
   SP_EVT_SPEECH_FINAL = 4,
   SP_EVT_SPEECH_FAILED = 5,
+  /* One closed part of a running take: arg1 take, arg2 (index << 1) | heard. */
+  SP_EVT_SPEECH_PART = 6,
 };
 
 /* SP_EVT_SPEECH_FAILED reasons (arg2). */

@@ -8,6 +8,8 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
+  /// Close part `index` of `take` at `frame` and decode it while the take runs.
+  fn mic_close_part(Self, Int32, Int32, Int32) -> Unit
   /// Keep the microphone open between takes or not; called after every event
   /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
   fn mic_warm(Self, Bool) -> Unit
@@ -116,6 +118,11 @@ pub impl Host for LiveHost with fn mic_stop(self, take, quote, cuts) {
 pub impl Host for LiveHost with fn mic_cancel(self) {
   self.stop_tail()
   @sys.sp_speech_cancel()
+}
+
+///|
+pub impl Host for LiveHost with fn mic_close_part(_self, take, index, frame) {
+  @sys.sp_speech_close_part(take, index, frame)
 }
 
 ///|

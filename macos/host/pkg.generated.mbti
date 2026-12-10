@@ -235,7 +235,9 @@ pub fn PassageUnderline::is_shown(Self) -> Bool
 pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
 pub fn PassageUnderline::new(Timers, live~ : Bool) -> Self
 pub fn PassageUnderline::nothing_heard(Self, String, reduce_motion~ : Bool, () -> Unit) -> Unit
+pub fn PassageUnderline::owns(Self, @AppKit.NSWindow?) -> Bool
 pub fn PassageUnderline::set(Self, @core.Underline, @core.TabAnchor, reduce_motion~ : Bool) -> Unit
+pub fn PassageUnderline::set_clickable(Self, Bool) -> Unit
 pub fn PassageUnderline::set_theme(Self, @ui.Theme) -> Unit
 pub fn PassageUnderline::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
 pub fn PassageUnderline::state(Self) -> @core.Underline?
@@ -294,6 +296,7 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
+  fn mic_close_part(Self, Int32, Int32, Int32) -> Unit
   fn mic_warm(Self, Bool) -> Unit
   fn reload_voice_model(Self, @core.VoiceModel) -> Unit
   fn paste_text(Self, String) -> Unit

@@ -170,6 +170,8 @@ pub fn[H : Host] AppController::perform_effect(
     MicStart(take~) => self.host.mic_start(take)
     MicStop(take~, quote~, cuts~) => self.host.mic_stop(take, quote, cuts)
     MicCancel => self.host.mic_cancel()
+    ClosePart(take~, index~, frame~) =>
+      self.host.mic_close_part(take, index, frame)
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text) => self.host.paste_text(text)
     CopyText(text) => self.host.copy_text(text)
@@ -309,7 +311,9 @@ pub fn[H : Host] AppController::on_dictate(
   match signal {
     Press => {
       let starts = self.world.mode.is_resting() && self.world.voice == Ready
-      let editable = starts && self.host.is_editable_focused()
+      // A press that ends a note session may paste the queue.
+      let ends = self.world.mode.is_latched_stack_take()
+      let editable = (starts || ends) && self.host.is_editable_focused()
       let selection = if starts { read_sel().unwrap_or("") } else { "" }
       self.send(
         @core.DictateDown(selection~, now_ms=ts_ms, target_editable=editable),

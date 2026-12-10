@@ -508,6 +508,160 @@ fn talk_down(
 }
 
 ///|
+/// Ready, with the talk key's ending tap keeping a note session's notes.
+fn keeping() -> @core.World {
+  let w = ready()
+  {
+    ..w,
+    record: {
+      ..w.record,
+      config: { ..w.record.config, dictate_tap: TapKeeps, },
+    },
+  }
+}
+
+///|
+/// A note session: the talk key tapped, then the selection moved to "second".
+fn session(start? : @core.World) -> @core.World {
+  let (w, _) = run(
+    [
+      talk_down(selection="first"),
+      @core.DictateUp(now_ms=1100L),
+      @core.Reselect(selection="second", frame=100),
+    ],
+    start?,
+  )
+  w
+}
+
+///|
+test "talk: the tap that ends a note session pastes the whole queue" {
+  let earlier = @core.Note::new(body="from before")
+  let w = session()
+  let w = w.with_active_stack(fn(_) { @core.Stack::with_notes([earlier]) })
+  let (done, fx) = run(
+    [
+      talk_down(at=3000L),
+      @core.DictateUp(now_ms=3050L),
+      @core.Final(take=1, heard=true, ["one", "two"]),
+    ],
+    start=w,
+  )
+  let notes = [
+    earlier,
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ]
+  assert_eq(done.stack(stack_id(0)).notes, [])
+  assert_eq(
+    done.undo,
+    Some({ stack: stack_id(0), notes: notes.copy(), cleared: false, }),
+  )
+  assert_eq(done.mode, @core.PasteToast(toast_id=1))
+  assert_eq(fx, [
+    @core.MicStop(take=1, quote="second", cuts=[100]),
+    @core.PasteText(@core.compose(notes)),
+    @core.Save,
+    @core.ExpireToast(1),
+  ])
+}
+
+///|
+test "talk: a note session ended with no text field copies and keeps its notes" {
+  let (done, fx) = run(
+    [
+      talk_down(at=3000L, field=false),
+      @core.Final(take=1, heard=true, ["one", "two"]),
+    ],
+    start=session(),
+  )
+  let notes = [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ]
+  assert_eq(done.stack(stack_id(0)).notes, notes)
+  assert_eq(done.mode, @core.Notice(@core.no_text_field_copied, notice_id=1))
+  assert_eq(fx, [
+    @core.MicStop(take=1, quote="second", cuts=[100]),
+    @core.Save,
+    @core.CopyText(@core.compose(notes)),
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "talk: a silent note session still pastes the queue it joined" {
+  let earlier = @core.Note::new(body="from before")
+  let (latched, _) = run([talk_down(), @core.DictateUp(now_ms=1100L)])
+  let (done, fx) = run(
+    [talk_down(at=3000L), @core.Final(take=1, heard=false, ["uh"])],
+    start=latched.with_active_stack(fn(_) { @core.Stack::with_notes([earlier]) }),
+  )
+  assert_eq(done.mode, @core.PasteToast(toast_id=1))
+  assert_true(fx.contains(@core.PasteText("from before")))
+  // With nothing queued it says so instead.
+  let (empty, fx) = run(
+    [talk_down(at=3000L), @core.Final(take=1, heard=false, ["uh"])],
+    start=latched,
+  )
+  assert_eq(empty.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
+  assert_eq(fx, [
+    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "talk: clicking the tab ends a note session and keeps its notes" {
+  let (done, fx) = run(
+    [@core.EndSession, @core.Final(take=1, heard=true, ["one", "two"])],
+    start=session(),
+  )
+  assert_eq(done.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ])
+  assert_true(done.mode is @core.VoicePreview(..))
+  assert_true(!fx.iter().any(fn(f) { f is PasteText(_) || f is CopyText(_) }))
+}
+
+///|
+test "talk: a click ends only a note session" {
+  let (held, _) = run([talk_down()])
+  let (same, fx) = run([@core.EndSession], start=held)
+  assert_eq(same.mode, held.mode)
+  assert_eq(fx, [])
+}
+
+///|
+test "talk: the Speak key ends a note session without pasting" {
+  let (done, fx) = run(
+    [
+      @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+      @core.Final(take=1, heard=true, ["one", "two"]),
+    ],
+    start=session(),
+  )
+  assert_eq(done.stack(stack_id(0)).notes.length(), 2)
+  assert_true(!fx.iter().any(fn(f) { f is PasteText(_) }))
+}
+
+///|
+test "talk: a held take never pastes the queue" {
+  let earlier = @core.Note::new(body="from before")
+  let (w, fx) = run(
+    [
+      talk_down(),
+      @core.DictateUp(now_ms=1600L),
+      @core.Final(take=1, heard=true, ["hello"]),
+    ],
+    start=ready().with_active_stack(fn(_) { @core.Stack::with_notes([earlier]) }),
+  )
+  assert_eq(w.stack(stack_id(0)).notes, [earlier])
+  assert_true(fx.contains(@core.PasteText("hello")))
+}
+
+///|
 test "talk: held with nothing selected types the transcript at the caret" {
   let (w, fx) = run([
     talk_down(),
@@ -541,7 +695,10 @@ test "talk: held with text selected pastes the note's paste form" {
 
 ///|
 test "talk: a tap latches into the stack until the next tap" {
-  let (latched, _) = run([talk_down(), @core.DictateUp(now_ms=1100L)])
+  let (latched, _) = run(
+    [talk_down(), @core.DictateUp(now_ms=1100L)],
+    start=keeping(),
+  )
   assert_eq(
     latched.mode,
     @core.Recording(
@@ -570,12 +727,15 @@ test "talk: a tap latches into the stack until the next tap" {
 
 ///|
 test "talk: a tap with text selected collects a note about the passage" {
-  let (w, fx) = run([
-    talk_down(selection="the line"),
-    @core.DictateUp(now_ms=1100L),
-    talk_down(at=3000L),
-    @core.Final(take=1, heard=true, ["too long"]),
-  ])
+  let (w, fx) = run(
+    [
+      talk_down(selection="the line"),
+      @core.DictateUp(now_ms=1100L),
+      talk_down(at=3000L),
+      @core.Final(take=1, heard=true, ["too long"]),
+    ],
+    start=keeping(),
+  )
   assert_eq(w.stack(stack_id(0)).notes, [
     @core.Note::new(anchor=Passage("the line"), body="too long"),
   ])
@@ -673,7 +833,7 @@ test "held talk and Speak takes ignore each other's key" {
 }
 
 ///|
-test "a talk press stops a latched Speak or point take" {
+test "a talk press stops a latched Speak or point take, pasting the queue" {
   for aim in [@core.Off, On(button_anchor("Share"))] {
     let (w, fx) = run([
       @core.SpeakDown(selection="q", now_ms=0L, aim~),
@@ -681,7 +841,9 @@ test "a talk press stops a latched Speak or point take" {
       talk_down(at=900L),
       @core.DictateUp(now_ms=950L),
     ])
-    assert_true(w.mode is @core.Transcribing(_, dest=IntoStack, ..))
+    assert_true(
+      w.mode is @core.Transcribing(_, dest=PasteQueue(editable=true), ..),
+    )
     assert_true(fx.iter().any(fn(f) { f is MicStop(..) }))
   }
 }
@@ -696,13 +858,16 @@ test "talk does nothing while a note is being drafted" {
 
 ///|
 test "a latched talk take splits at each selection, from nothing selected too" {
-  let (w, fx) = run([
-    talk_down(),
-    @core.DictateUp(now_ms=1100L),
-    @core.Reselect(selection="second", frame=100),
-    talk_down(at=3000L),
-    @core.Final(take=1, heard=true, ["one", "two"]),
-  ])
+  let (w, fx) = run(
+    [
+      talk_down(),
+      @core.DictateUp(now_ms=1100L),
+      @core.Reselect(selection="second", frame=100),
+      talk_down(at=3000L),
+      @core.Final(take=1, heard=true, ["one", "two"]),
+    ],
+    start=keeping(),
+  )
   assert_eq(w.stack(stack_id(0)).notes, [
     @core.Note::new(body="one"),
     @core.Note::new(anchor=Passage("second"), body="two"),
@@ -729,7 +894,11 @@ test "a point mark closes the open part and opens an element part" {
     w.mode,
     @core.Recording(
       closed=[
-        { draft: @core.Draft::new(target=Passage("first")), until_frame: 100, },
+        {
+          draft: @core.Draft::new(target=Passage("first")),
+          until_frame: 100,
+          saved: false,
+        },
       ],
       @core.Draft::new(target=Element(el)),
       dest=@core.IntoStack,
@@ -738,7 +907,10 @@ test "a point mark closes the open part and opens an element part" {
     ),
   )
   let (done, fx) = run(
-    [talk_down(), @core.Final(take=1, heard=true, ["one", "two"])],
+    [
+      @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+      @core.Final(take=1, heard=true, ["one", "two"]),
+    ],
     start=w,
   )
   assert_eq(done.stack(stack_id(0)).notes, [
@@ -1084,6 +1256,8 @@ test "a latched take split twice saves three notes and previews the last" {
   )
   assert_eq(fx, [
     @core.MicStart(take=1),
+    @core.ClosePart(take=1, index=0, frame=100),
+    @core.ClosePart(take=1, index=1, frame=200),
     @core.MicStop(take=1, quote="third", cuts=[100, 200]),
     @core.Save,
     @core.ExpirePreview(1),
@@ -1211,6 +1385,7 @@ test "a split take whose part count does not match makes no note and copies the 
   assert_eq(w.mode, @core.Notice(@core.split_failed_copied, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
+    @core.ClosePart(take=1, index=0, frame=100),
     @core.MicStop(take=1, quote="second", cuts=[100]),
     @core.CopyText("one three"),
     @core.ExpirePreview(1),
@@ -1336,4 +1511,114 @@ test "ShowNotice shows on a resting card and never over an open draft" {
   ])
   assert_true(w2.mode is Drafting(_, ..))
   assert_eq(fx2, [])
+}
+
+///|
+test "a closed part is saved as soon as its transcript arrives" {
+  let (w, fx) = run(
+    [@core.PartFinal(take=1, index=0, heard=true, " one ")],
+    start=session(start=keeping()),
+  )
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+  ])
+  assert_eq(fx, [@core.Save])
+  assert_true(w.mode is @core.Recording(_, closed=[{ saved: true, .. }], ..))
+  // The take's end adds only the parts not saved yet.
+  let (done, _) = run(
+    [talk_down(at=3000L), @core.Final(take=1, heard=true, ["", "two"])],
+    start=w,
+  )
+  assert_eq(done.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ])
+  assert_eq(
+    done.mode,
+    @core.VoicePreview(stack=stack_id(0), index=1, preview_id=1),
+  )
+}
+
+///|
+test "a part transcript for another take, or one already saved, is ignored" {
+  let w = session(start=keeping())
+  let (stale, fx) = run(
+    [@core.PartFinal(take=7, index=0, heard=true, "one")],
+    start=w,
+  )
+  assert_eq(stale, w)
+  assert_eq(fx, [])
+  let (once, _) = run(
+    [@core.PartFinal(take=1, index=0, heard=true, "one")],
+    start=w,
+  )
+  let (twice, fx) = run(
+    [@core.PartFinal(take=1, index=0, heard=true, "one again")],
+    start=once,
+  )
+  assert_eq(twice, once)
+  assert_eq(fx, [])
+}
+
+///|
+test "a part that arrives after the take stopped is still saved first" {
+  let (w, fx) = run(
+    [
+      talk_down(at=3000L),
+      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      @core.Final(take=1, heard=true, ["", "two"]),
+    ],
+    start=session(start=keeping()),
+  )
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ])
+  assert_true(fx.contains(@core.Save))
+}
+
+///|
+test "a silent last part after saved parts ends quietly" {
+  let (w, fx) = run(
+    [
+      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      talk_down(at=3000L),
+      @core.Final(take=1, heard=false, ["", "uh"]),
+    ],
+    start=session(start=keeping()),
+  )
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(w.stack(stack_id(0)).notes.length(), 1)
+  assert_true(!fx.iter().any(fn(f) { f is ExpirePreview(_) }))
+}
+
+///|
+test "a pasting session pastes parts saved early with the rest" {
+  let (w, fx) = run(
+    [
+      @core.PartFinal(take=1, index=0, heard=true, "one"),
+      talk_down(at=3000L),
+      @core.Final(take=1, heard=true, ["", "two"]),
+    ],
+    start=session(),
+  )
+  let notes = [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ]
+  assert_eq(w.stack(stack_id(0)).notes, [])
+  assert_true(fx.contains(@core.PasteText(@core.compose(notes))))
+}
+
+///|
+test "cancelling a session keeps the parts already saved" {
+  let (w, fx) = run(
+    [@core.PartFinal(take=1, index=0, heard=true, "one"), @core.Cancel],
+    start=session(),
+  )
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+  ])
+  assert_eq(fx, [@core.Save, @core.MicCancel])
 }

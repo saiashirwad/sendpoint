@@ -32,6 +32,35 @@ pub fn DictateKey::parse(text : StringView) -> DictateKey? {
 }
 
 ///|
+/// What the talk key's next tap does with a note session (a tapped take that
+/// collects notes): `[keys] dictate_tap`.
+#derive(Eq, Debug)
+pub(all) enum DictateTap {
+  /// Save the session's notes, then paste the whole queue into the focused
+  /// field (`"paste"`).
+  TapPastes
+  /// Save the session's notes to the queue; Paste sends them later (`"keep"`).
+  TapKeeps
+}
+
+///|
+pub fn DictateTap::name(self : DictateTap) -> String {
+  match self {
+    TapPastes => "paste"
+    TapKeeps => "keep"
+  }
+}
+
+///|
+pub fn DictateTap::parse(text : StringView) -> DictateTap? {
+  match text.trim().to_owned().to_lower() {
+    "paste" => Some(TapPastes)
+    "keep" => Some(TapKeeps)
+    _ => None
+  }
+}
+
+///|
 /// Virtual key code of the modifier (`kVK_RightOption`).
 fn DictateKey::key_code(self : DictateKey) -> Int32 {
   match self {

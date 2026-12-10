@@ -8,6 +8,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <math.h>
@@ -30,7 +31,14 @@ void mbt_sp_set_event_queue(void *raw_q) {
   }
 }
 
+/* The smoke runner's live session reads speech events here instead. */
+static void (*s_evt_tap)(int32_t, int32_t, int32_t, const char *) = NULL;
+
 void sp_evt_push(int32_t kind, int32_t arg1, int32_t arg2, const char *text) {
+  if (s_evt_tap != NULL) {
+    s_evt_tap(kind, arg1, arg2, text);
+    return;
+  }
   void *q = atomic_load_explicit(&s_sp_mtq, memory_order_acquire);
   if (q != NULL) {
     (void)objc2_mtq_push(q, kind, arg1, arg2, text);
@@ -219,6 +227,8 @@ static size_t s_frame_cap = 0;
 
 static _Atomic uint32_t s_meter_bits = 0;
 static _Atomic int s_meter_live = 0;
+/* The take whose audio s_samples holds while s_capturing; under s_samples_mu. */
+static int32_t s_capture_take = 0;
 static int32_t s_has_active_take = 0;
 static int32_t s_active_take = 0;
 static int s_take_cold = 0;
@@ -1021,6 +1031,7 @@ void mbt_sp_speech_start(int32_t take) {
     int warm = s_engine_running;
     pthread_mutex_lock(&s_samples_mu);
     sp_take_begin_locked(warm ? SP_PRE_ROLL : 0);
+    s_capture_take = take;
     pthread_mutex_unlock(&s_samples_mu);
     s_has_active_take = 1;
     s_active_take = take;
@@ -1379,10 +1390,11 @@ static void sp_snap_cuts(size_t len, const sp_span_t *segs, int n_segs,
    stays empty and is never decoded). With no cuts this is exactly the
    unsplit path. Returns 0 when no voice model is loaded; otherwise
    `*parts_out` holds the parts (malloc'd array of malloc'd strings) and
-   `*heard_out` whether the VAD heard speech (1 when no VAD is loaded). */
+   `*heard_out` whether the VAD heard speech (1 when no VAD is loaded).
+   `snapped_out` (room for `n_cuts`, or NULL) gets where each cut landed. */
 static int sp_transcribe(const float *samples, size_t len, const size_t *cuts,
                          int n_cuts, char ***parts_out, int *n_parts_out,
-                         int *heard_out) {
+                         int *heard_out, size_t *snapped_out) {
   *parts_out = NULL;
   *n_parts_out = n_cuts + 1;
   *heard_out = 0;
@@ -1398,6 +1410,9 @@ static int sp_transcribe(const float *samples, size_t len, const size_t *cuts,
     return 0;
   }
   for (int i = 0; i < n_parts; i++) parts[i] = strdup("");
+  if (snapped_out != NULL) {
+    for (int i = 0; i < n_cuts; i++) snapped_out[i] = cuts[i] < len ? cuts[i] : len;
+  }
   sp_gate_t gate = sp_level_gate(samples, len);
   sp_span_t *segs = NULL;
   int n_segs = gate == SP_GATE_SILENT ? 0 : sp_vad_segments_locked(samples, len, &segs);
@@ -1406,6 +1421,7 @@ static int sp_transcribe(const float *samples, size_t len, const size_t *cuts,
     size_t *snapped = n_cuts > 0 ? (size_t *)malloc((size_t)n_cuts * sizeof(size_t)) : NULL;
     if (n_cuts == 0 || snapped != NULL) {
       if (n_cuts > 0) sp_snap_cuts(len, segs, n_segs > 0 ? n_segs : 0, cuts, n_cuts, snapped);
+      if (snapped_out != NULL && n_cuts > 0) memcpy(snapped_out, snapped, (size_t)n_cuts * sizeof(size_t));
       const sp_chunk_rules_t *rules = s_asr_is_qwen3 ? &SP_QWEN_CHUNKS : &SP_PARAKEET_CHUNKS;
       for (int p = 0; p < n_parts; p++) {
         size_t a = p == 0 ? 0 : snapped[p - 1];
@@ -1480,6 +1496,109 @@ static char *sp_join_parts(char **parts, int n) {
   return joined;
 }
 
+/* ---- Decoding parts while the take runs ----
+ *
+ * A note session closes a part each time the selection changes. The part is
+ * decoded on the decode queue as soon as the audio its cut snaps over has
+ * arrived (1.5 s past the cut: the snap looks 1 s ahead, and the VAD closes a
+ * segment 100 ms into a pause), and its transcript posts as
+ * SP_EVT_SPEECH_PART. Each take's final job runs on the same serial queue
+ * after its part jobs, so it decodes only the parts not done yet and leaves
+ * those empty. The s_part_* state is touched only on the queue. */
+#define SP_PART_LOOKAHEAD (SP_RATE * 3 / 2)
+
+static int32_t s_part_take = 0;
+static int s_parts_done = 0;
+static size_t s_part_start = 0;
+
+static dispatch_queue_t sp_decode_queue(void) {
+  static dispatch_queue_t q = NULL;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    q = dispatch_queue_create("app.sendpoint.decode", DISPATCH_QUEUE_SERIAL);
+  });
+  return q;
+}
+
+/* Part state for `take`, fresh when the queue moves on to a new take. */
+static void sp_parts_follow(int32_t take) {
+  if (s_part_take != take) {
+    s_part_take = take;
+    s_parts_done = 0;
+    s_part_start = 0;
+  }
+}
+
+typedef struct {
+  int32_t take;
+  int32_t index;
+  size_t cut;
+} sp_part_job_t;
+
+static void sp_part_job(void *arg) {
+  sp_part_job_t *job = (sp_part_job_t *)arg;
+  sp_parts_follow(job->take);
+  size_t start = s_part_start;
+  /* In order only: once a part is left to the final job, so are the rest. */
+  if (job->index != s_parts_done) {
+    free(job);
+    return;
+  }
+  size_t need = job->cut + SP_PART_LOOKAHEAD;
+  float *window = NULL;
+  size_t len = 0;
+  for (;;) {
+    pthread_mutex_lock(&s_samples_mu);
+    int live = s_capturing && s_capture_take == job->take;
+    if (live && s_sample_len >= need) {
+      len = need > start ? need - start : 0;
+      window = len > 0 ? (float *)malloc(len * sizeof(float)) : NULL;
+      if (window != NULL) memcpy(window, s_samples + start, len * sizeof(float));
+      pthread_mutex_unlock(&s_samples_mu);
+      break;
+    }
+    pthread_mutex_unlock(&s_samples_mu);
+    /* The take ended first: its final job decodes this part. */
+    if (!live) {
+      free(job);
+      return;
+    }
+    usleep(100 * 1000);
+  }
+  if (job->cut <= start) {
+    /* The last cut snapped past this one: the part holds no audio. */
+    sp_evt_push(SP_EVT_SPEECH_PART, job->take, job->index << 1, "");
+    s_parts_done++;
+  } else if (window != NULL) {
+    size_t rel = job->cut - start;
+    size_t snapped = rel;
+    char **parts = NULL;
+    int n_parts = 0;
+    int heard = 0;
+    if (sp_transcribe(window, len, &rel, 1, &parts, &n_parts, &heard, &snapped)) {
+      sp_evt_push(SP_EVT_SPEECH_PART, job->take, (job->index << 1) | (heard ? 1 : 0),
+                  parts[0]);
+      for (int i = 0; i < n_parts; i++) free(parts[i]);
+      free(parts);
+      s_parts_done++;
+      s_part_start = start + snapped;
+    }
+  }
+  free(window);
+  free(job);
+}
+
+/* Closes part `index` of the running `take` at `frame` (20 ms frames, as
+   counted by `mbt_sp_speech_frame_count`) and decodes it in the background. */
+void mbt_sp_speech_close_part(int32_t take, int32_t index, int32_t frame) {
+  sp_part_job_t *job = (sp_part_job_t *)calloc(1, sizeof(sp_part_job_t));
+  if (job == NULL) return;
+  job->take = take;
+  job->index = index;
+  job->cut = frame > 0 ? (size_t)frame * SP_FRAME : 0;
+  dispatch_async_f(sp_decode_queue(), job, sp_part_job);
+}
+
 typedef struct {
   int32_t take;
   float *samples;
@@ -1488,25 +1607,44 @@ typedef struct {
   int n_cuts;
 } sp_transcribe_ctx_t;
 
-static void *sp_transcribe_worker(void *arg) {
+/* The take's last job: decodes from the first part its part jobs left, and
+   posts every part, the ones already posted as empty. */
+static void sp_final_job(void *arg) {
   sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)arg;
+  sp_parts_follow(ctx->take);
+  int done = s_parts_done < ctx->n_cuts ? s_parts_done : ctx->n_cuts;
+  size_t start = s_part_start < ctx->len ? s_part_start : ctx->len;
+  int n_rest = ctx->n_cuts - done;
+  size_t *rest = n_rest > 0 ? (size_t *)malloc((size_t)n_rest * sizeof(size_t)) : NULL;
+  if (rest == NULL) n_rest = 0;
+  for (int i = 0; i < n_rest; i++) {
+    size_t c = ctx->cuts[done + i];
+    rest[i] = c > start ? c - start : 0;
+  }
   char **parts = NULL;
   int n_parts = 0;
   int heard = 0;
-  if (sp_transcribe(ctx->samples, ctx->len, ctx->cuts, ctx->n_cuts, &parts,
-                    &n_parts, &heard)) {
-    char *joined = sp_join_parts(parts, n_parts);
-    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, heard, joined ? joined : "");
-    free(joined);
+  if (sp_transcribe(ctx->samples != NULL ? ctx->samples + start : NULL, ctx->len - start,
+                    rest, n_rest, &parts, &n_parts, &heard, NULL)) {
+    int total = done + n_parts;
+    char **all = (char **)calloc((size_t)total, sizeof(char *));
+    if (all != NULL) {
+      for (int i = 0; i < done; i++) all[i] = "";
+      for (int i = 0; i < n_parts; i++) all[done + i] = parts[i];
+      char *joined = sp_join_parts(all, total);
+      sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, heard, joined ? joined : "");
+      free(joined);
+      free(all);
+    }
     for (int i = 0; i < n_parts; i++) free(parts[i]);
     free(parts);
   } else {
     sp_evt_push(SP_EVT_SPEECH_FAILED, ctx->take, SP_FAIL_MODEL, "");
   }
+  free(rest);
   free(ctx->cuts);
   free(ctx->samples);
   free(ctx);
-  return NULL;
 }
 
 /* Finishes `take` keeping `tail_frames` of audio after its release frame, and
@@ -1539,9 +1677,7 @@ void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames,
           ctx->cuts[i] = cuts[i] > 0 ? (size_t)cuts[i] * SP_FRAME : 0;
         }
       }
-      pthread_t th;
-      pthread_create(&th, NULL, sp_transcribe_worker, ctx);
-      pthread_detach(th);
+      dispatch_async_f(sp_decode_queue(), ctx, sp_final_job);
     }
   }
   objc2_gil_restore(tok);
@@ -1648,7 +1784,7 @@ void *mbt_sp_transcribe_file(const char *path, const char *repo,
     if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
       if (err[0] == '\0') snprintf(err, sizeof(err), "voice model load superseded");
     } else if ((samples = sp_read_audio_file(path, &len, err, sizeof(err))) == NULL) {
-    } else if (!sp_transcribe(samples, len, marks, n_marks, &parts, &n_parts, &heard)) {
+    } else if (!sp_transcribe(samples, len, marks, n_marks, &parts, &n_parts, &heard, NULL)) {
       snprintf(err, sizeof(err), "voice model not loaded");
     } else {
       char *joined = sp_join_parts(parts, n_parts);
@@ -1675,4 +1811,99 @@ void *mbt_sp_transcribe_file(const char *path, const char *repo,
   void *bytes = objc2_cstr_to_bytes(result);
   free(result);
   return bytes;
+}
+
+/* ---- Offscreen live session (smoke runner) ----
+ *
+ * Plays an audio file into the take buffer as a running take would, `speed`
+ * times faster than real time, closing a part at each cut as the audio
+ * reaches it (as a selection change would), then stops the take. Prints each
+ * part as it arrives and how long the final transcript took after the stop.
+ * With `early` 0 no part is closed before the stop (the old path). */
+static double s_sim_t0 = 0;
+static double s_sim_stop = 0;
+static _Atomic int s_sim_done = 0;
+
+static double sp_now_s(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+static void sp_sim_tap(int32_t kind, int32_t arg1, int32_t arg2, const char *text) {
+  (void)arg1;
+  double t = sp_now_s();
+  if (kind == SP_EVT_SPEECH_PART) {
+    printf("%7.2fs  part %d decoded (heard %d): %s\n", t - s_sim_t0, arg2 >> 1, arg2 & 1, text);
+  } else if (kind == SP_EVT_SPEECH_FINAL) {
+    printf("final %.2fs after stop (heard %d)\n", t - s_sim_stop, arg2);
+    int idx = 0;
+    const char *at = text;
+    for (;;) {
+      const char *end = strchr(at, '\x1f');
+      size_t n = end ? (size_t)(end - at) : strlen(at);
+      printf("  final[%d]: %.*s\n", idx++, (int)n, at);
+      if (end == NULL) break;
+      at = end + 1;
+    }
+    atomic_store(&s_sim_done, 1);
+  } else if (kind == SP_EVT_SPEECH_FAILED) {
+    printf("failed: %s\n", text);
+    atomic_store(&s_sim_done, 1);
+  }
+  fflush(stdout);
+}
+
+int32_t mbt_sp_simulate_session(const char *path, const char *repo, const int32_t *cuts,
+                                int32_t n_cuts, int32_t speed, int32_t early) {
+  int32_t tok = objc2_gil_release();
+  int32_t ok = 0;
+  @autoreleasepool {
+    char err[512];
+    size_t len = 0;
+    float *samples = NULL;
+    int32_t gen = atomic_fetch_add(&s_load_gen, 1) + 1;
+    if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
+      fprintf(stderr, "load failed: %s\n", err);
+    } else if ((samples = sp_read_audio_file(path, &len, err, sizeof(err))) == NULL) {
+      fprintf(stderr, "read failed: %s\n", err);
+    } else {
+      const int32_t take = 1;
+      s_evt_tap = sp_sim_tap;
+      atomic_store(&s_sim_done, 0);
+      pthread_mutex_lock(&s_samples_mu);
+      sp_take_begin_locked(0);
+      s_capture_take = take;
+      pthread_mutex_unlock(&s_samples_mu);
+      s_has_active_take = 1;
+      s_active_take = take;
+      s_take_cold = 0;
+      s_sim_t0 = sp_now_s();
+      int next_cut = 0;
+      size_t step = SP_RATE / 10; /* 100 ms of audio per step */
+      for (size_t at = 0; at < len; at += step) {
+        size_t n = len - at < step ? len - at : step;
+        sp_capture_push(samples + at, n);
+        while (early && next_cut < n_cuts && (size_t)cuts[next_cut] * SP_FRAME <= at + n) {
+          mbt_sp_speech_close_part(take, next_cut, cuts[next_cut]);
+          next_cut++;
+        }
+        usleep((useconds_t)(100000 / (speed > 0 ? speed : 1)));
+      }
+      pthread_mutex_lock(&s_samples_mu);
+      s_release_samples = s_sample_len;
+      pthread_mutex_unlock(&s_samples_mu);
+      s_sim_stop = sp_now_s();
+      printf("%7.2fs  stop (%.0f s of audio, %d cuts)\n", s_sim_stop - s_sim_t0,
+             (double)len / SP_RATE, n_cuts);
+      fflush(stdout);
+      mbt_sp_speech_stop(take, "", 0, cuts, n_cuts);
+      while (!atomic_load(&s_sim_done)) usleep(20000);
+      s_evt_tap = NULL;
+      ok = 1;
+    }
+    free(samples);
+  }
+  objc2_gil_restore(tok);
+  return ok;
 }

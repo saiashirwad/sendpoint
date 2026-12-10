@@ -66,6 +66,8 @@ fn main {
       }
       SpeechFinal(take~, heard~, parts~) =>
         ctrl.send(@core.Final(take~, heard~, parts))
+      SpeechPart(take~, index~, heard~, text~) =>
+        ctrl.send(@core.PartFinal(take~, index~, heard~, text))
       SpeechFailed(take~, reason~, msg~) => {
         let failure : @core.VoiceFailure = if reason == 1 {
           MicUnavailable

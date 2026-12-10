@@ -64,6 +64,16 @@ impl @host.Host for MockHost with fn mic_cancel(self) {
 }
 
 ///|
+impl @host.Host for MockHost with fn mic_close_part(
+  _self,
+  _take,
+  _index,
+  _frame,
+) {
+  ()
+}
+
+///|
 impl @host.Host for MockHost with fn mic_warm(_self, _want) {
   ()
 }
@@ -2184,6 +2194,9 @@ fn main {
       // Offscreen post-capture path over an audio file: level gate, VAD,
       // pause chunks, padding, decode, then the transcript cleanup. Optional
       // voice model id and `--cuts S1,S2,...` (seconds) splitting the take.
+      // `--live SPEED` plays the file in as a running note session instead,
+      // decoding each part as the audio passes its cut; `--live-late SPEED`
+      // plays it the same way but decodes everything after the stop.
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
@@ -2194,9 +2207,15 @@ fn main {
       }
       let mut model : @core.VoiceModel? = None
       let cut_frames : Array[Int32] = []
+      let mut live : (Int32, Bool)? = None
       let mut j = i + 2
       while j < args.length() {
-        if args[j] == "--cuts" {
+        if (args[j] == "--live" || args[j] == "--live-late") &&
+          j + 1 < args.length() {
+          let speed = @string.parse_int(args[j + 1]) catch { _ => 1 }
+          live = Some((speed, args[j] == "--live"))
+          j += 2
+        } else if args[j] == "--cuts" {
           guard j + 1 < args.length() else {
             @sys.sp_eprintln("--cuts needs S1,S2,...")
             @sys.sp_exit(2)
@@ -2221,6 +2240,17 @@ fn main {
       let config = match model {
         Some(m) => @core.Config::default().with_voice_model(m)
         None => @core.Config::default()
+      }
+      if live is Some((speed, early)) {
+        let ok = @sys.sp_simulate_session(
+          args[i + 1],
+          config.voice_model.id(),
+          FixedArray::from_array(cut_frames[:]),
+          speed~,
+          early~,
+        )
+        @sys.sp_exit(if ok { 0 } else { 1 })
+        return
       }
       match
         @sys.sp_transcribe_file(

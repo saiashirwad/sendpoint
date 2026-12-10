@@ -52,6 +52,7 @@ test "format_config and parse_config round-trip" {
       #|point_note = "ctrl+opt+cmd+n"
       #|point_speak = "cmd+`"
       #|dictate = "right_option"
+      #|dictate_tap = "paste"
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
@@ -394,4 +395,19 @@ test "a written config parses back without warnings" {
   let (back, warnings) = @core.parse_config(@core.format_config(cfg))
   assert_eq(warnings, [])
   assert_eq(back.keys, cfg.keys)
+}
+
+///|
+test "dictate tap: defaults to paste, keep parses, unknown warns" {
+  assert_eq(@core.Config::default().dictate_tap, @core.TapPastes)
+  let (keep, warnings) = @core.parse_config("[keys]\ndictate_tap = \"keep\"\n")
+  assert_eq(keep.dictate_tap, @core.TapKeeps)
+  assert_eq(warnings, [])
+  let (bad, bad_warnings) = @core.parse_config(
+    "[keys]\ndictate_tap = \"later\"\n",
+  )
+  assert_eq(bad.dictate_tap, @core.TapPastes)
+  assert_eq(bad_warnings.length(), 1)
+  let (back, _) = @core.parse_config(@core.format_config(keep))
+  assert_eq(back.dictate_tap, @core.TapKeeps)
 }
