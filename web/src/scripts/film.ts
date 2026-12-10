@@ -205,8 +205,8 @@ const rest = (): Vec => {
 
 // ── the keys being pressed ──────────────────────────────────────────────────
 
-const showKeys = (ks: ReadonlyArray<string>, label: string) => {
-  keys.innerHTML = ks.map((k) => `<kbd>${k}</kbd>`).join("") + `<span>${label}</span>`;
+const showKeys = (ks: ReadonlyArray<string>) => {
+  keys.innerHTML = ks.map((k) => `<kbd>${k}</kbd>`).join("");
   keys.classList.add("on");
 };
 /** Each key of a shortcut goes down a beat after the last, as fingers do. */
@@ -217,9 +217,9 @@ const strike = async (ks: ReadonlyArray<string>, onFirst: () => void) => {
     await sleep(45);
   }
 };
-const press = async (ks: ReadonlyArray<string>, label: string, hold = 220) => {
+const press = async (ks: ReadonlyArray<string>, hold = 220) => {
   await strike(ks, () => {
-    showKeys(ks, label);
+    showKeys(ks);
     keys.classList.add("down");
   });
   await sleep(hold);
@@ -292,7 +292,7 @@ const speak = async (n: SpokenNote) => {
   const clip = clips[n.id]!;
   const u = under(n.line);
   await strike(["⌘", "E"], () => {
-    showKeys(["⌘", "E"], "hold to talk");
+    showKeys(["⌘", "E"]);
     keys.classList.add("down");
   });
   const tab = el("div", "glass vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
@@ -346,7 +346,7 @@ const speak = async (n: SpokenNote) => {
 };
 
 const type = async (n: Note) => {
-  await press(["⌃", "⌘", "N"], "new note");
+  await press(["⌃", "⌘", "N"]);
   const note = openNote(n.line, "", "↩");
   const text = note.querySelector<HTMLElement>(".text")!;
   text.classList.add("typing");
@@ -359,7 +359,7 @@ const type = async (n: Note) => {
   }
   await sleep(500);
   text.classList.remove("typing");
-  await press(["↩"], "keep", 260);
+  await press(["↩"], 260);
   return note;
 };
 
@@ -434,14 +434,14 @@ const review = async () => {
 };
 
 const pasteAndSend = async () => {
-  await press(["⌃", "⌘", "V"], "paste notes", 300);
+  await press(["⌃", "⌘", "V"], 300);
   const md = compose(kept);
   input.innerHTML = `❯ ${markdownHTML(md)}${caret}`;
   input.scrollTop = input.scrollHeight;
   tally.classList.add("hollow");
   undoChip.classList.add("on");
   await sleep(2300);
-  await press(["↩"], "send", 260);
+  await press(["↩"], 260);
   hideKeys();
 
   input.innerHTML = `❯ ${caret}`;
