@@ -67,12 +67,27 @@ a { color: inherit; }
 
 /* ── the page ── */
 .page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 28px; }
-.top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; }
+/* --head is the page's top padding plus the header's height: the film slides
+   up under it so its window centres on the viewport */
+:root { --head: 103px; }
+.top { position: relative; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.lead { display: grid; justify-items: start; gap: 18px; }
+/* the one call to action: a quiet ink pill under the wordmark */
+.get {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 17px 0 15px;
+  border-radius: 999px; background: var(--ink); color: var(--paper); text-decoration: none;
+  font: 500 0.86rem/1 var(--sans); letter-spacing: -0.005em;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px rgba(0, 0, 0, 0.08);
+  transition: opacity 0.15s, translate 0.08s;
+}
+.get:hover { opacity: 0.86; }
+.get:active { translate: 0 1px; }
+.get:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
+/* the Apple mark's leaf lifts its box: centre its body on the capitals */
+.get svg { width: 14px; height: 14px; fill: currentColor; translate: 0 -0.12em; }
+.actions.small { gap: 4px; flex-wrap: nowrap; align-items: center; margin-top: -6px; }
 .actions.small .btn { height: 32px; padding: 0 12px; gap: 4px; font-size: 0.8rem; box-shadow: none; transition: background 0.15s; }
 .actions.small .btn:hover { box-shadow: none; background: color-mix(in srgb, var(--ink) 6%, transparent); }
-/* the Apple mark's leaf lifts its box: centre its body on the capitals instead */
-.actions.small .btn:not(.icon) svg { translate: 0 -0.125em; }
 .actions.small .btn.icon { width: 30px; padding: 0; justify-content: center; }
 /* the same weight as the Apple mark in Download; X fills its box, so it runs a touch smaller */
 .actions.small .btn.icon svg { width: 14px; height: 14px; margin: 0; }
@@ -89,7 +104,7 @@ a { color: inherit; }
    it slides up under the header (60px tall), and its top padding clears the
    header so the window, with the keys row under it, sits a hair below centre. */
 .film {
-  position: relative; min-height: 100svh; margin-top: -60px; padding: 84px 0 24px;
+  position: relative; min-height: 100svh; margin-top: calc(-1 * var(--head)); padding: calc(var(--head) + 24px) 0 24px;
   display: flex; flex-direction: column; justify-content: center;
 }
 .term {
@@ -274,7 +289,8 @@ a { color: inherit; }
 @media (max-width: 720px) {
   body { font-size: 16px; }
   .page { padding: 20px 18px 24px; }
-  .film { margin-top: -52px; padding: 72px 0 20px; }
+  :root { --head: 95px; }
+  .film { padding-bottom: 20px; }
   .term { font-size: 11.5px; line-height: 17px; }
   .row { min-height: 17px; }
   .term { height: 520px; }
