@@ -486,6 +486,7 @@ pub struct TallyView {
   priv undo_chip : @AppKit.NSView
   priv undo_glass : GlassView
   priv undo_label : @AppKit.NSTextField
+  priv mut theme : @ui.Theme
 }
 
 ///|
@@ -500,27 +501,13 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
   let tab_clip = make_passthrough_view(rect)
   // The tab is ceramic: opaque, lit from above, flared into the screen edge.
   let tab_plate = @QuartzCore.CALayer::new()
-  let (sr, sg, sb, _) = shade(1.0)
-  tab_plate.set_shadow(
-    r=sr,
-    g=sg,
-    b=sb,
-    opacity=0.36,
-    offset_x=-1.5,
-    offset_y=-2.5,
-    radius=3.5,
-  )
   let tab_fill = @QuartzCore.CAGradientLayer::new()
-  let (plate, stops) = ceramic_plate()
-  tab_fill.set_colors_rgba(plate[:])
-  tab_fill.set_location_stops(stops[:])
   tab_fill.set_start_point(@CoreFoundation.CGPoint::new(0.5, 1.0))
   tab_fill.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
   let tab_mask = @QuartzCore.CAShapeLayer::new()
   tab_fill.as_calayer().set_mask(Some(tab_mask.as_calayer()))
   let tab_rim = @QuartzCore.CAShapeLayer::new()
   tab_rim.set_fill_color(None)
-  tab_rim.set_stroke_color(Some(cg_rgba(shade(0.34))))
   tab_rim.set_line_width(1.0)
   for l in [tab_plate, tab_fill.as_calayer(), tab_rim.as_calayer()] {
     l.set_contents_scale(2.0)
@@ -549,12 +536,11 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
   .set_font(
     Some(@AppKit.NSFont::system_font_of_size_weight(tally_undo_font_size, 0.23)),
   )
-  undo_label.set_text_color(Some(ink_color(@ui.ink_bone)))
   undo_label.as_nscontrol().size_to_fit()
   undo_chip.add_subview(undo_label.as_nsview())
   undo_chip.set_hidden(true)
   root.add_subview(undo_chip)
-  {
+  let view = {
     root,
     tab_clip,
     tab_plate,
@@ -566,12 +552,51 @@ pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView 
     undo_chip,
     undo_glass,
     undo_label,
+    theme: Light,
   }
+  view.apply_theme()
+  view
 }
 
 ///|
 pub fn TallyView::view(self : TallyView) -> @AppKit.NSView {
   self.root
+}
+
+///|
+/// Recast the tab, its rim and shadow, and the undo chip for `theme`; the
+/// ticks take the theme's ink at the next layout.
+pub fn TallyView::set_theme(self : TallyView, theme : @ui.Theme) -> Unit {
+  if self.theme != theme {
+    self.theme = theme
+    self.apply_theme()
+  }
+}
+
+///|
+fn TallyView::apply_theme(self : TallyView) -> Unit {
+  let theme = self.theme
+  let dark = theme is Dark
+  let (sr, sg, sb, _) = theme_shade(theme, 1.0)
+  let (plate, stops) = ceramic_plate(theme)
+  @QuartzCore.CATransaction::without_actions(fn() {
+    self.tab_plate.set_shadow(
+      r=sr,
+      g=sg,
+      b=sb,
+      opacity=if dark { 0.5 } else { 0.36 },
+      offset_x=-1.5,
+      offset_y=-2.5,
+      radius=3.5,
+    )
+    self.tab_fill.set_colors_rgba(plate[:])
+    self.tab_fill.set_location_stops(stops[:])
+    self.tab_rim.set_stroke_color(
+      Some(cg_rgba(if dark { black(0.6) } else { shade(0.34) })),
+    )
+  })
+  self.undo_glass.set_theme(theme)
+  self.undo_label.set_text_color(Some(ink_color(theme.inks().act)))
 }
 
 ///|
@@ -632,7 +657,7 @@ fn TallyView::layout_in(
   )
   self.undo_chip.set_hidden(!is_undo)
 
-  let tick_cg = ink_color(@ui.ink_primary).cg_color()
+  let tick_cg = ink_color(self.theme.inks().primary).cg_color()
   @QuartzCore.CATransaction::without_actions(fn() {
     // Paths are in tab space; the gradient also covers the fillets above
     // and below the tab, and the mask sits back at the tab's origin in it.
@@ -796,6 +821,7 @@ pub struct EdgeTally {
   priv mut shown : Bool
   /// Bumped on every show/hide so a stale fade-out never orders out.
   priv mut gen : Int32
+  priv mut theme : @ui.Theme
 }
 
 ///|
@@ -836,6 +862,7 @@ pub fn EdgeTally::new(
     last_screen: None,
     shown: false,
     gen: 0,
+    theme: Light,
   }
 }
 
@@ -910,6 +937,7 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
     on_undo=fn() { emit(@ui.Core(@core.UndoPaste)) },
     live=!self.offscreen,
   )
+  view.set_theme(self.theme)
   view.root.set_frame(rect)
   content.add_subview(view.root)
 
@@ -1068,6 +1096,7 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
   self.slips_win = Some(win)
   self.slips_surface = Some(surface)
   self.slips_root = Some(root)
+  root.send(@ui.CardMsg::SetTheme(self.theme))
   self.slips_root_view = root_view
   self.slips_key_monitor = key_monitor
 }
@@ -1377,6 +1406,24 @@ fn EdgeTally::hide(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
       win.order_out()
     }
   })
+}
+
+///|
+/// Recast the tally, its undo chip and the slips for `theme`.
+pub fn EdgeTally::set_theme(self : EdgeTally, theme : @ui.Theme) -> Unit {
+  if self.theme == theme {
+    return
+  }
+  self.theme = theme
+  if self.view is Some(view) {
+    view.set_theme(theme)
+  }
+  if self.shown && self.state is Some(tally) && self.last_screen is Some(screen) {
+    self.layout(tally, screen~, pop_last=false)
+  }
+  if self.slips_root is Some(root) {
+    root.send(@ui.CardMsg::SetTheme(theme))
+  }
 }
 
 ///|

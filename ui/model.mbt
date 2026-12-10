@@ -24,6 +24,8 @@ pub(all) struct CardModel {
   slips_scroll_h : Double
   /// Whether the slips column overflows the screen and scrolls.
   slips_scrolls : Bool
+  /// Light or dark, following the system appearance.
+  theme : Theme
 }
 
 ///|
@@ -41,6 +43,7 @@ pub fn CardModel::new(world : @core.World) -> CardModel {
     editing_slip: None,
     slips_scroll_h: 0.0,
     slips_scrolls: false,
+    theme: Light,
   }
 }
 
@@ -60,12 +63,15 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  SetAppearance(@core.Appearance)
   /// Turn hold-to-dictate on (right option) or off.
   ToggleDictate
   /// Host reports whether shortcut hints should show (⌘ held or pointer over the card).
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.
   SetReduceMotion(Bool)
+  /// The system appearance changed.
+  SetTheme(Theme)
   /// Host reports how the card is anchored to the quoted passage.
   SetPassageTie(@core.PassageTie)
   /// Pointer entered or left slip `index` (reveals its hover-only `×` delete).

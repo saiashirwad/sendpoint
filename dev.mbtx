@@ -352,6 +352,10 @@ async fn cmd_shots(sub : String) -> Unit {
   @fs.mkdir(shots_dir, recursive=true, allow_existing=true)
   sh(bin, ["--ui-smoke", "--screenshot", shots_dir])
   sh(bin, ["--state-shots", shots_dir])
+  // The same shots in Dark Mode, side by side in their own folder.
+  let dark_dir = "\{shots_dir}/dark"
+  sh(bin, ["--ui-smoke", "--screenshot", dark_dir, "--theme", "dark"])
+  sh(bin, ["--state-shots", dark_dir, "--theme", "dark"])
   if sub == "baseline" {
     @fs.remove(baseline_dir, recursive=true, allow_missing=true)
     sh("cp", ["-R", shots_dir, baseline_dir])
@@ -360,6 +364,17 @@ async fn cmd_shots(sub : String) -> Unit {
     @fs.remove(compare_dir, recursive=true, allow_missing=true)
     @fs.mkdir(compare_dir, recursive=true, allow_existing=true)
     sh(bin, ["--compare-shots", baseline_dir, shots_dir, compare_dir])
+    if @fs.exists("\{baseline_dir}/dark") {
+      println("Dark mode:")
+      sh(bin, [
+        "--compare-shots",
+        "\{baseline_dir}/dark",
+        dark_dir,
+        "\{compare_dir}/dark",
+      ])
+    } else {
+      println("No dark baseline yet; dark shots are in \{dark_dir}/")
+    }
   }
 }
 

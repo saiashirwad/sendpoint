@@ -3,7 +3,11 @@
 /// view.
 
 ///|
-fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+fn voice_setup_body(
+  voice : @core.Voice,
+  t : Theme,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = t.inks()
   let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = match voice {
     Downloading(pct) => {
       let clamped = pct.max(0).min(100)
@@ -13,29 +17,27 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           ink_text(
             "Downloading voice model…",
             13.5,
-            ink_primary,
+            k.primary,
             weight=Medium,
             testid="voice-setup-title",
           ),
           @UiNative.spacer(grow=true),
-          mono_ink("\{clamped}%", 12.0, ink_secondary, testid="voice-setup-pct"),
+          mono_ink("\{clamped}%", 12.0, k.secondary, testid="voice-setup-pct"),
         ]),
         // A graphite fill in a shallow groove.
-        @UiNative.hstack(
-          height=4.0,
-          class="bg-[\{ink_shade}1F] rounded-[2px]",
-          [
-            @UiNative.vstack(
-              width=fill_w,
-              height=4.0,
-              class="bg-[\{ink_primary}] rounded-[2px]",
-              [],
-            ),
-            @UiNative.spacer(grow=true),
-          ],
-        ),
+        @UiNative.hstack(height=4.0, class="bg-[\{k.rule}1F] rounded-[2px]", [
+          @UiNative.vstack(
+            width=fill_w,
+            height=4.0,
+            class="bg-[\{k.primary}] rounded-[2px]",
+            [],
+          ),
+          @UiNative.spacer(grow=true),
+        ]),
         ink_text(
-          "One-time setup · starts recording automatically", 11.5, ink_tertiary,
+          "One-time setup · starts recording automatically",
+          11.5,
+          k.tertiary,
         ),
       ]
     }
@@ -46,20 +48,20 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           @UiNative.pressable(
             on_press=OpenMicSettings,
             testid="voice-open-mic-settings",
-            [keycap("Open Mic Settings", size=12.0, height=24.0)],
+            [keycap("Open Mic Settings", theme=t, size=12.0, height=24.0)],
           ),
         )
       }
       actions.push(
         @UiNative.pressable(on_press=RetryVoice, testid="voice-retry", [
-          keycap("Retry", size=12.0, height=24.0),
+          keycap("Retry", theme=t, size=12.0, height=24.0),
         ]),
       )
       [
         ink_text(
           reason,
           13.5,
-          ink_primary,
+          k.primary,
           weight=Medium,
           testid="voice-setup-title",
         ),
@@ -71,12 +73,14 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         ink_text(
           "Preparing voice…",
           13.5,
-          ink_primary,
+          k.primary,
           weight=Medium,
           testid="voice-setup-title",
         ),
         ink_text(
-          "One-time on-device setup · starts recording automatically", 11.5, ink_tertiary,
+          "One-time on-device setup · starts recording automatically",
+          11.5,
+          k.tertiary,
         ),
       ]
   }
@@ -101,7 +105,11 @@ fn preview_lines(note : @core.Note) -> Array[String] {
 /// The transcript, shown in the capsule it was spoken into: the capsule
 /// widens to fit up to three lines of plain text, then leaves with the card.
 /// Click to edit; no footer, count, status or text animation.
-fn preview_capsule_view(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+fn preview_capsule_view(
+  note : @core.Note,
+  t : Theme,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = t.inks()
   let lines = preview_lines(note)
   let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   for i in 0..<lines.length() {
@@ -109,7 +117,7 @@ fn preview_capsule_view(note : @core.Note) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ink_text(
         lines[i],
         preview_font_size,
-        ink_primary,
+        k.primary,
         testid?=if i == 0 { Some("voice-preview-transcript") } else { None },
       ),
     )
@@ -142,6 +150,7 @@ let capsule_sphere_d : Double = 11.0
 /// is open (smoked glass, bone type), then a quiet label on clear glass while
 /// it transcribes. No inner bar, no footer.
 fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = m.theme.inks()
   let (quote, frozen) = match m.world.mode {
     Recording(d, ..) => (d.quote, false)
     Transcribing(d, ..) => (d.quote, true)
@@ -153,7 +162,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ink_text(
         "Transcribing",
         12.5,
-        ink_secondary,
+        k.secondary,
         weight=Medium,
         flex_shrink=1.0,
         testid="voice-status",
@@ -163,7 +172,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   } else {
     kids.push(
       @UiNative.with_opacity(
-        sphere(capsule_sphere_d),
+        sphere(capsule_sphere_d, theme=m.theme),
         @core.voice_dot_opacity(m.world.meter.levels),
       ),
     )
@@ -171,7 +180,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ink_text(
         capsule_label(quote),
         12.5,
-        ink_bone + "CC",
+        k.act + "CC",
         weight=Medium,
         flex_shrink=1.0,
         testid="capsule-label",
@@ -184,14 +193,14 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         mono_ink(
           @core.elapsed_label(m.world.meter.elapsed_seconds()),
           12.5,
-          ink_bone,
+          k.act,
           testid="voice-status",
         )
       } else {
         ink_text(
           label,
           12.5,
-          ink_bone,
+          k.act,
           weight=Medium,
           flex_shrink=1.0,
           testid="voice-status",
@@ -222,6 +231,7 @@ fn voice_setup_card_view(
   m : CardModel,
   draft : @core.Draft,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if note_shows_excerpt(draft.quote, m.passage_tie.beside_passage()) {
     kids.push(
@@ -231,14 +241,14 @@ fn voice_setup_card_view(
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,
-          class="text-[\{ink_tertiary}] font-mono",
+          class="text-[\{k.tertiary}] font-mono",
           testid="excerpt-text",
         ),
         @UiNative.spacer(grow=true),
       ]),
     )
   }
-  kids.push(voice_setup_body(m.world.voice))
+  kids.push(voice_setup_body(m.world.voice, m.theme))
   kids.push(
     card_footer(
       hint(
@@ -246,6 +256,7 @@ fn voice_setup_card_view(
         "Type instead",
         Some(EditVoiceSetup),
         "voice-type-instead",
+        theme=m.theme,
         fade=m.hints,
       ),
     ),
@@ -262,7 +273,7 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     return note_view(m)
   }
   match m.world.mode {
-    VoicePreview(note, ..) => preview_capsule_view(note)
+    VoicePreview(note, ..) => preview_capsule_view(note, m.theme)
     VoiceSetup(d, ..) => voice_setup_card_view(m, d)
     _ => card_root([])
   }

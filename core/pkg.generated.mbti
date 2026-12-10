@@ -283,6 +283,15 @@ pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Appearance {
+  System
+  Light
+  Dark
+}
+pub fn Appearance::name(Self) -> String
+pub fn Appearance::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) struct AxRect {
   x : Double
   y : Double
@@ -305,6 +314,7 @@ pub(all) struct Config {
   font_size : Double
   opacity : Double
   width : Double
+  appearance : Appearance
 }
 pub fn Config::default() -> Self
 pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
@@ -412,6 +422,7 @@ pub(all) enum Event {
   Configure(Config)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
+  SetAppearance(Appearance)
   SetVoiceModel(String)
   VoiceChanged(Voice)
   RetryVoice

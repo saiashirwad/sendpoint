@@ -21,16 +21,6 @@ pub fn card_material(@core.World) -> Material
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
-pub let ink_bone : String
-
-pub let ink_primary : String
-
-pub let ink_secondary : String
-
-pub let ink_shade : String
-
-pub let ink_tertiary : String
-
 pub fn is_note(@core.Mode) -> Bool
 
 pub fn note_height(@core.Config, content_h~ : Double, excerpt~ : Bool) -> Double
@@ -66,6 +56,7 @@ pub(all) struct CardModel {
   editing_slip : Int32?
   slips_scroll_h : Double
   slips_scrolls : Bool
+  theme : Theme
 }
 pub fn CardModel::new(@core.World) -> Self
 
@@ -84,13 +75,24 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  SetAppearance(@core.Appearance)
   ToggleDictate
   SetHintsVisible(Bool)
   SetReduceMotion(Bool)
+  SetTheme(Theme)
   SetPassageTie(@core.PassageTie)
   HoverSlip(Int32, Bool)
   SetEditingSlip(Int32?)
   SetSlipsLayout(Double, Bool)
+}
+
+pub(all) struct Inks {
+  primary : String
+  secondary : String
+  tertiary : String
+  act : String
+  shade : String
+  rule : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -111,6 +113,15 @@ pub(all) enum Out {
   OpenMicSettings
   RecordingShortcut(@core.Action?)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Theme {
+  Light
+  Dark
+}
+pub fn Theme::from_name(String) -> Self
+pub fn Theme::inks(Self) -> Inks
+pub fn Theme::name(Self) -> String
 
 // Type aliases
 

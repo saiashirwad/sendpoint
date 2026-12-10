@@ -108,12 +108,21 @@ pub fn note_shows_excerpt(quote : String, beside_passage : Bool) -> Bool {
 ///|
 /// The slim note for the current mode (see `shows_note`).
 fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = m.theme.inks()
   match m.world.mode {
     Drafting(d, ..) => {
       let ret = if d.body.is_empty() {
         []
       } else {
-        [keycap("↩", ink=ink_secondary, size=12.0, testid="note-return")]
+        [
+          keycap(
+            "↩",
+            theme=m.theme,
+            ink=k.secondary,
+            size=12.0,
+            testid="note-return",
+          ),
+        ]
       }
       note_row(m, d.quote, d.body, "Add a note…", true, ret, note_return_w)
     }
@@ -128,7 +137,14 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         note.body,
         "",
         false,
-        [keycap(note_edit_hint, ink=ink_secondary, testid="voice-preview-hint")],
+        [
+          keycap(
+            note_edit_hint,
+            theme=m.theme,
+            ink=k.secondary,
+            testid="voice-preview-hint",
+          ),
+        ],
         note_edit_w,
       )
     _ => note_row(m, "", "", "", false, [], note_return_w)
@@ -149,6 +165,7 @@ fn note_row(
   trailing_w : Double,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let line_h = note_line_h(m.world.config)
+  let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if note_shows_excerpt(quote, m.passage_tie.beside_passage()) {
     kids.push(
@@ -162,7 +179,7 @@ fn note_row(
             role=Mono,
             font_size=note_excerpt_size,
             flex_shrink=1.0,
-            class="text-[\{ink_tertiary}] font-mono",
+            class="text-[\{k.tertiary}] font-mono",
             testid="excerpt-text",
           ),
         ],

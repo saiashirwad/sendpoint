@@ -170,6 +170,7 @@ fn states_view(m : StatesModel) -> @Ui.ViewNode[StatesMsg, @Ui.NoEnv] {
   if m.slips is Some((sw, lay)) && lay.frame.w > 0.0 && lay.frame.h > 0.0 {
     let slips_m : @ui.CardModel = {
       ..@ui.CardModel::new(sw),
+      theme: stage_theme.val,
       hovered_slip: m.hovered_slip,
       slips_scroll_h: lay.scroll_h,
       slips_scrolls: lay.scrolls,

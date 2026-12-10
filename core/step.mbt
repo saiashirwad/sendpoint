@@ -761,6 +761,10 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       guard key != w.config.dictate else { return (w, []) }
       ({ ..w, config: { ..w.config, dictate: key, }, }, [SaveConfig])
     }
+    SetAppearance(a) => {
+      guard a != w.config.appearance else { return (w, []) }
+      ({ ..w, config: { ..w.config, appearance: a, }, }, [SaveConfig])
+    }
     SetVoiceModel(model) => {
       let m = trimmed(model)
       guard !m.is_empty() && m != w.config.voice_model else { return (w, []) }

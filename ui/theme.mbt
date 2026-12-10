@@ -1,26 +1,77 @@
 ///|
-/// Ceramic Light palette, materials and pure text-formatting helpers. Every
-/// ink is defined once here; the host draws with the same values.
+/// Ceramic palette (light and dark), materials and pure text-formatting
+/// helpers. Every ink is defined once here; the host draws with the same
+/// values.
 
 ///|
-/// Graphite: all type on ceramic, the caret and the tally ticks.
-pub let ink_primary : String = "#2C2C2E"
+/// Sendpoint follows the system appearance. Light is Ceramic Light, where
+/// everything is light (smoked glass turns to a pale frost). Dark is the same
+/// set of materials cast dark: charcoal ceramic, smoked glass, bone type.
+#derive(Eq, Debug)
+pub(all) enum Theme {
+  Light
+  Dark
+}
 
 ///|
-pub let ink_secondary : String = "#5F5C56"
+/// Name passed to the host's custom views.
+pub fn Theme::name(self : Theme) -> String {
+  match self {
+    Light => "light"
+    Dark => "dark"
+  }
+}
 
 ///|
-/// Placeholders, quotes and quiet labels on ceramic.
-pub let ink_tertiary : String = "#8C887F"
+pub fn Theme::from_name(name : String) -> Theme {
+  if name == "dark" {
+    Dark
+  } else {
+    Light
+  }
+}
 
 ///|
-/// Bone: type and level bars on smoked glass.
-pub let ink_bone : String = "#F7F4EE"
+/// The inks of one theme, each `#RRGGBB`.
+pub(all) struct Inks {
+  /// All type on ceramic, the caret and the tally ticks: graphite in light,
+  /// bone in dark.
+  primary : String
+  secondary : String
+  /// Placeholders, quotes and quiet labels.
+  tertiary : String
+  /// Type and level bars on acting glass (the open microphone, action
+  /// pills).
+  act : String
+  /// The shadow every material casts.
+  shade : String
+  /// Hairline rules and grooves drawn in UI trees, at low alpha.
+  rule : String
+}
 
 ///|
-/// The warm shadow every material casts (rgb 58 46 28); hairlines on
-/// ceramic are this at low alpha.
-pub let ink_shade : String = "#3A2E1C"
+pub fn Theme::inks(self : Theme) -> Inks {
+  match self {
+    Light =>
+      {
+        primary: "#2C2C2E",
+        secondary: "#5F5C56",
+        tertiary: "#8C887F",
+        act: "#2C2C2E",
+        shade: "#3A2E1C",
+        rule: "#3A2E1C",
+      }
+    Dark =>
+      {
+        primary: "#F2EFE9",
+        secondary: "#BDB8AF",
+        tertiary: "#8E8981",
+        act: "#F7F4EE",
+        shade: "#000000",
+        rule: "#FFF6E8",
+      }
+  }
+}
 
 ///|
 /// The four materials, plus the small cast parts built from them. Ceramic
@@ -186,8 +237,10 @@ let enter_rise_px : Double = 6.0
 let hint_fade_ms : Double = 150.0
 
 ///|
-/// A rule between settings rows: the warm shade at 14%.
-let hairline_class : String = "bg-[\{ink_shade}24]"
+/// A rule between settings rows: the theme's rule ink at 14%.
+fn hairline_class(k : Inks) -> String {
+  "bg-[\{k.rule}24]"
+}
 
 ///|
 fn single_line_excerpt(s : String, max_chars : Int32) -> String {

@@ -1,6 +1,10 @@
 ///|
-/// Ceramic Light: the materials every Sendpoint surface is drawn on, one
-/// `GlassView` each (`@ui.Material` names them).
+/// Ceramic: the materials every Sendpoint surface is drawn on, one
+/// `GlassView` each (`@ui.Material` names them), in a light and a dark cast
+/// (`@ui.Theme`, following the system appearance). In light, everything is
+/// light: smoked glass turns to a pale frost with graphite type. In dark,
+/// the ceramic is charcoal, keys and wells are cast from it, and clear glass
+/// is a lighter smoke.
 ///
 /// - Ceramic holds (the note, slips, the tally tab, settings, the notice): a
 ///   warm matte plate lit from the top left, a lighter raised lip round the
@@ -66,9 +70,21 @@ fn cg_rgba(c : Rgba) -> @CoreGraphics.CGColor {
 }
 
 ///|
-/// The warm shadow, as `Rgba` at `alpha`.
+/// The light theme's warm shadow, as `Rgba` at `alpha`.
 fn shade(alpha : Double) -> Rgba {
-  hex_rgba(@ui.ink_shade, alpha)
+  hex_rgba(@ui.Theme::Light.inks().shade, alpha)
+}
+
+///|
+/// The dark theme's shadow and grooves.
+fn black(alpha : Double) -> Rgba {
+  (0.0, 0.0, 0.0, alpha)
+}
+
+///|
+/// The theme's shadow, as `Rgba` at `alpha`.
+fn theme_shade(theme : @ui.Theme, alpha : Double) -> Rgba {
+  hex_rgba(theme.inks().shade, alpha)
 }
 
 ///|
@@ -223,7 +239,7 @@ let key_finish : Finish = {
   glint: 0.0,
   rim_w: 0.5,
   rim: shade(0.28),
-  rim_lit: hex_rgba(@ui.ink_primary, 0.55),
+  rim_lit: hex_rgba(@ui.Theme::Light.inks().primary, 0.55),
   shadow: shade(1.0),
   shadow_opacity: 0.3,
   shadow_radius: 1.2,
@@ -250,7 +266,7 @@ let well_finish : Finish = {
   glint: 0.0,
   rim_w: 0.5,
   rim: shade(0.16),
-  rim_lit: hex_rgba(@ui.ink_primary, 0.5),
+  rim_lit: hex_rgba(@ui.Theme::Light.inks().primary, 0.5),
   shadow: white(1.0),
   shadow_opacity: 0.9,
   shadow_radius: 0.0,
@@ -301,22 +317,123 @@ let sphere_finish : Finish = {
 }
 
 ///|
-fn finish_of(m : @ui.Material) -> Finish {
-  match m {
-    Ceramic => ceramic_finish
-    Smoke => smoke_finish
-    Clear => clear_finish
-    Key => key_finish
-    Well => well_finish
-    Sphere => sphere_finish
+/// Light theme's acting glass: a pale warm frost under a white sheen, so the
+/// open microphone and action pills stay light with graphite type.
+let frost_tint : Rgba = (250.0 / 255.0, 248.0 / 255.0, 243.0 / 255.0, 0.74)
+
+///|
+let frost_finish : Finish = {
+  fill: [frost_tint, frost_tint],
+  fill_stops: [0.0, 1.0],
+  sheen: [white(0.6), white(0.12), white(0.0), white(0.3)],
+  sheen_stops: [0.0, 0.4, 0.6, 1.0],
+  shine: 0.95,
+  pool: 0.35,
+  band_w: 2.0,
+  band: shade(0.06),
+  groove: white(0.0),
+  edge_light: 1.0,
+  glint: 0.0,
+  rim_w: 0.5,
+  rim: shade(0.3),
+  rim_lit: shade(0.55),
+  shadow: shade(1.0),
+  shadow_opacity: 0.34,
+  shadow_radius: 5.0,
+  shadow_y: -4.0,
+  shadow_inset: 4.0,
+  system: true,
+  offscreen_alpha: 0.96,
+}
+
+///|
+/// Dark ceramic: a charcoal plate lit from the top left, a slightly lighter
+/// raised lip, a black engraved groove and a faint light along the top.
+let dark_ceramic_finish : Finish = {
+  fill: [
+    hex_rgba("#3A3734", 1.0),
+    hex_rgba("#312F2C", 1.0),
+    hex_rgba("#2A2826", 1.0),
+  ],
+  fill_stops: [0.0, 0.46, 1.0],
+  sheen: [],
+  sheen_stops: [],
+  shine: 0.0,
+  pool: 0.0,
+  band_w: 3.5,
+  band: hex_rgba("#3F3C38", 1.0),
+  groove: black(0.42),
+  edge_light: 0.16,
+  glint: 0.07,
+  rim_w: 0.5,
+  rim: black(0.6),
+  rim_lit: white(0.45),
+  shadow: black(1.0),
+  shadow_opacity: 0.5,
+  shadow_radius: 9.0,
+  shadow_y: -5.0,
+  shadow_inset: 0.0,
+  system: false,
+  offscreen_alpha: 1.0,
+}
+
+///|
+/// Dark theme's clear glass: a lighter smoke, still dark, with bone type.
+let dark_clear_tint : Rgba = (88.0 / 255.0, 83.0 / 255.0, 78.0 / 255.0, 0.62)
+
+///|
+let dark_clear_finish : Finish = {
+  ..smoke_finish,
+  fill: [dark_clear_tint, dark_clear_tint],
+  sheen: [white(0.18), white(0.05), white(0.0), white(0.12)],
+  rim: white(0.24),
+}
+
+///|
+/// Dark raised key: cast from the charcoal, lit along its top.
+let dark_key_finish : Finish = {
+  ..key_finish,
+  fill: [hex_rgba("#4A4743", 1.0), hex_rgba("#3C3A36", 1.0)],
+  rim: black(0.6),
+  rim_lit: white(0.5),
+  shadow: black(1.0),
+  shadow_opacity: 0.55,
+}
+
+///|
+/// Dark recessed well; its ledge below catches a faint light.
+let dark_well_finish : Finish = {
+  ..well_finish,
+  fill: [hex_rgba("#242220", 1.0), hex_rgba("#242220", 1.0)],
+  rim: black(0.5),
+  rim_lit: white(0.45),
+  shadow: white(1.0),
+  shadow_opacity: 0.08,
+}
+
+///|
+fn finish_of(m : @ui.Material, theme : @ui.Theme) -> Finish {
+  match (theme, m) {
+    (_, Sphere) => sphere_finish
+    (Light, Ceramic) => ceramic_finish
+    (Light, Smoke) => frost_finish
+    (Light, Clear) => clear_finish
+    (Light, Key) => key_finish
+    (Light, Well) => well_finish
+    (Dark, Ceramic) => dark_ceramic_finish
+    (Dark, Smoke) => smoke_finish
+    (Dark, Clear) => dark_clear_finish
+    (Dark, Key) => dark_key_finish
+    (Dark, Well) => dark_well_finish
   }
 }
 
 ///|
 /// The ceramic plate's gradient, top to bottom (the tally tab is cast from
 /// it, flared into the screen edge).
-fn ceramic_plate() -> (FixedArray[Rgba], FixedArray[Double]) {
-  (ceramic_finish.fill, ceramic_finish.fill_stops)
+fn ceramic_plate(theme : @ui.Theme) -> (FixedArray[Rgba], FixedArray[Double]) {
+  let f = finish_of(Ceramic, theme)
+  (f.fill, f.fill_stops)
 }
 
 ///|
@@ -398,6 +515,7 @@ pub struct GlassView {
   priv edge : TopRing
   priv rim : @QuartzCore.CALayer
   priv mut material : @ui.Material
+  priv mut theme : @ui.Theme
   priv mut lit : Bool
   priv mut opacity : Double
   priv mut shadow_on : Bool
@@ -461,6 +579,7 @@ fn make_system_glass(
 pub fn GlassView::new(
   live~ : Bool,
   material~ : @ui.Material = Ceramic,
+  theme~ : @ui.Theme = Light,
 ) -> GlassView {
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
   let root = make_passthrough_view(rect)
@@ -554,6 +673,7 @@ pub fn GlassView::new(
     edge,
     rim,
     material,
+    theme,
     lit: false,
     opacity: 1.0,
     shadow_on: false,
@@ -581,9 +701,18 @@ pub fn GlassView::set_material(self : GlassView, m : @ui.Material) -> Unit {
 }
 
 ///|
+/// Recast the surface for `theme` (the system appearance changed).
+pub fn GlassView::set_theme(self : GlassView, theme : @ui.Theme) -> Unit {
+  if self.theme != theme {
+    self.theme = theme
+    self.apply_material()
+  }
+}
+
+///|
 fn GlassView::apply_material(self : GlassView) -> Unit {
-  let f = finish_of(self.material)
-  let dark = self.material is Smoke
+  let f = finish_of(self.material, self.theme)
+  let dark = self.theme is Dark
   // System glass and its edge highlights follow this appearance.
   self.root
   .as_nsappearancecustomization()
@@ -661,7 +790,7 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
 
 ///|
 fn GlassView::apply_rim(self : GlassView) -> Unit {
-  let f = finish_of(self.material)
+  let f = finish_of(self.material, self.theme)
   @QuartzCore.CATransaction::without_actions(fn() {
     self.rim.set_border_width(if self.lit { f.rim_w.max(1.0) } else { f.rim_w })
     self.rim.set_border_color(
@@ -674,18 +803,32 @@ fn GlassView::apply_rim(self : GlassView) -> Unit {
 /// Light that depends on the height in points: a key's 1 pt top light and
 /// 1.5 pt darker bottom edge, a well's 3 pt inner shadow under its top.
 fn GlassView::fit_sheen(self : GlassView) -> Unit {
-  let f = finish_of(self.material)
+  let f = finish_of(self.material, self.theme)
   let h = self.h.max(1.0)
   let (colors, stops) : (Array[Rgba], Array[Double]) = match self.material {
     Key => {
       let top = (1.0 / h).min(0.5)
       let bottom = 1.0 - (1.5 / h).min(0.5)
       (
-        [white(0.95), white(0.0), shade(0.0), shade(0.14), shade(0.14)],
+        if self.theme is Dark {
+          [white(0.22), white(0.0), black(0.0), black(0.3), black(0.3)]
+        } else {
+          [white(0.95), white(0.0), shade(0.0), shade(0.14), shade(0.14)]
+        },
         [0.0, top, bottom, bottom + 0.0001, 1.0],
       )
     }
-    Well => ([shade(0.24), shade(0.0)], [0.0, (3.0 / h).min(0.6)])
+    Well => {
+      let s = theme_shade(
+        self.theme,
+        if self.theme is Dark {
+          0.6
+        } else {
+          0.24
+        },
+      )
+      ([s, (s.0, s.1, s.2, 0.0)], [0.0, (3.0 / h).min(0.6)])
+    }
     _ =>
       (Array::from_fixed_array(f.sheen), Array::from_fixed_array(f.sheen_stops))
   }
@@ -749,7 +892,7 @@ fn GlassView::fit_gloss(self : GlassView, f : Finish) -> Unit {
 ///|
 /// Lay every layer out for the current size, radius and material.
 fn GlassView::layout(self : GlassView) -> Unit {
-  let f = finish_of(self.material)
+  let f = finish_of(self.material, self.theme)
   let (w, h, radius) = (self.w, self.h, self.radius)
   let bounds = @CoreFoundation.CGRect::new(0.0, 0.0, w, h)
   @QuartzCore.CATransaction::without_actions(fn() {
@@ -843,7 +986,7 @@ pub fn GlassView::set_frame(
 /// config's `opacity`, 0 … 1). Ceramic is opaque by design and ignores it.
 pub fn GlassView::set_opacity(self : GlassView, opacity : Double) -> Unit {
   self.opacity = opacity.max(0.0).min(1.0)
-  let f = finish_of(self.material)
+  let f = finish_of(self.material, self.theme)
   @QuartzCore.CATransaction::without_actions(fn() {
     self.fill
     .as_calayer()
@@ -872,7 +1015,9 @@ fn GlassView::fit_shadow(
   guard self.root.layer() is Some(layer) && layer.shadow_opacity() > 0.0 else {
     return
   }
-  let inset = finish_of(self.material).shadow_inset.min(w * 0.25).min(h * 0.25)
+  let inset = finish_of(self.material, self.theme).shadow_inset
+    .min(w * 0.25)
+    .min(h * 0.25)
   let (cw, ch) = (w - 2.0 * inset, h - 2.0 * inset)
   let r = (radius - inset).max(0.0).min(cw * 0.5).min(ch * 0.5)
   match
@@ -932,6 +1077,8 @@ pub fn register_glass_view(
           }
           CustomProp("radius", Num(r)) => radius.val = r
           CustomProp("lit", Bool(b)) => g.set_lit(b)
+          CustomProp("theme", Str(name)) =>
+            g.set_theme(@ui.Theme::from_name(name))
           CustomProp("shadow", Bool(b)) => {
             cast.val = b
             fit_shadow(g, b)

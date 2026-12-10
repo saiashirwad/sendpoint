@@ -24,13 +24,18 @@ let underline_fade_in_s : Double = 0.16
 let underline_fade_out_s : Double = 0.16
 
 ///|
-/// Ink on the tab: bone on smoked glass while the microphone is open,
-/// graphite on clear glass and ceramic after.
-fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
+/// Ink on the tab: the act ink on smoked glass while the microphone is
+/// open, the primary ink on clear glass and ceramic after.
+fn tab_ink(
+  state : @core.Underline,
+  theme : @ui.Theme,
+  alpha~ : Double = 1.0,
+) -> @AppKit.NSColor {
+  let k = theme.inks()
   match state {
-    Wave(_, ..) | Busy(_, ..) => ink_color(@ui.ink_bone, alpha~)
-    Ended(_) => ink_color(@ui.ink_secondary, alpha~)
-    _ => ink_color(@ui.ink_primary, alpha~)
+    Wave(_, ..) | Busy(_, ..) => ink_color(k.act, alpha~)
+    Ended(_) => ink_color(k.secondary, alpha~)
+    _ => ink_color(k.primary, alpha~)
   }
 }
 
@@ -70,6 +75,7 @@ pub struct UnderlineView {
   priv bars : Array[@QuartzCore.CALayer]
   priv label : @AppKit.NSTextField
   priv mut state : @core.Underline?
+  priv mut theme : @ui.Theme
 }
 
 ///|
@@ -90,15 +96,12 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
   tab.add_subview(parts)
   // The download fill: a graphite tint growing across the clear pill.
   let fill = @QuartzCore.CALayer::new()
-  fill.set_background_color(
-    Some(ink_color(@ui.ink_primary, alpha=0.16).cg_color()),
-  )
+
   let dot = @QuartzCore.CAGradientLayer::new()
   style_sphere(dot, @core.voice_tab_dot)
   let spinner = make_spinner(@core.voice_tab_dot)
   let bars = Array::makei(@core.voice_tab_bars, fn(_) {
     let b = @QuartzCore.CALayer::new()
-    b.set_background_color(Some(ink_color(@ui.ink_bone).cg_color()))
     b.set_corner_radius(@core.voice_tab_bar_w * 0.5)
     b
   })
@@ -109,9 +112,56 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
     }
   }
   let label = @AppKit.NSTextField::label("")
-  label.set_text_color(Some(ink_color(@ui.ink_bone)))
   tab.add_subview(label.as_nsview())
-  { ink, tab, glass, parts, fill, dot, spinner, bars, label, state: None, }
+  let view = {
+    ink,
+    tab,
+    glass,
+    parts,
+    fill,
+    dot,
+    spinner,
+    bars,
+    label,
+    state: None,
+    theme: Light,
+  }
+  view.apply_inks()
+  view
+}
+
+///|
+/// Recast the tab for `theme` (the system appearance changed).
+pub fn UnderlineView::set_theme(
+  self : UnderlineView,
+  theme : @ui.Theme,
+) -> Unit {
+  if self.theme != theme {
+    self.theme = theme
+    self.glass.set_theme(theme)
+    self.apply_inks()
+  }
+}
+
+///|
+/// Colour the label, bars, spinner and download fill for the current state
+/// and theme.
+fn UnderlineView::apply_inks(self : UnderlineView) -> Unit {
+  let k = self.theme.inks()
+  let ink = match self.state {
+    Some(s) => tab_ink(s, self.theme)
+    None => ink_color(k.act)
+  }
+  self.label.set_text_color(Some(ink))
+  @QuartzCore.CATransaction::without_actions(fn() {
+    for bar in self.bars {
+      bar.set_background_color(Some(ink.cg_color()))
+    }
+    self.spinner.set_stroke_color(Some(ink_color(k.act).cg_color()))
+    self.fill.set_background_color(
+      Some(ink_color(k.primary, alpha=0.16).cg_color()),
+    )
+  })
 }
 
 ///|
@@ -127,7 +177,6 @@ let spinner_turn_s : Double = 0.9
 fn make_spinner(d : Double) -> @QuartzCore.CAShapeLayer {
   let layer = @QuartzCore.CAShapeLayer::new()
   layer.set_fill_color(None)
-  layer.set_stroke_color(Some(ink_color(@ui.ink_bone).cg_color()))
   layer.set_line_width(spinner_line_w)
   layer.set_stroke_end(0.72)
   if @QuartzCore.k_ca_line_cap_round() is Some(cap) {
@@ -257,14 +306,8 @@ fn UnderlineView::apply_state(
   let changed = self.label.text() != text || !same_kind
   if !same_kind {
     self.label.as_nscontrol().set_font(Some(tab_label_font(state)))
-    self.label.set_text_color(Some(tab_ink(state)))
     self.glass.set_material(tab_material(state))
-    let bar_cg = tab_ink(state).cg_color()
-    @QuartzCore.CATransaction::without_actions(fn() {
-      for bar in self.bars {
-        bar.set_background_color(Some(bar_cg))
-      }
-    })
+    self.apply_inks()
   }
   if changed {
     self.label.set_text(text)
@@ -460,6 +503,7 @@ pub struct PassageUnderline {
   priv mut shown : Bool
   /// Bumped on every show/hide so a stale fade-out never orders out.
   priv mut gen : Int32
+  priv mut theme : @ui.Theme
 }
 
 ///|
@@ -475,6 +519,7 @@ pub fn PassageUnderline::new(timers : Timers, live~ : Bool) -> PassageUnderline 
     screen: { x: 0.0, y: 0.0, w: 0.0, h: 0.0, },
     shown: false,
     gen: 0,
+    theme: Light,
   }
 }
 
@@ -507,6 +552,7 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
   content.set_wants_layer(true)
   win.set_view(view=content)
   let view = UnderlineView::new(live=self.live)
+  view.set_theme(self.theme)
   view.ink.set_frame(rect)
   content.add_subview(view.ink)
   self.win = Some(win)
@@ -705,6 +751,18 @@ pub fn PassageUnderline::stage_backdrop(
   )
   self.backdrop = Some((view, rect))
   self.layout()
+}
+
+///|
+/// Recast the tab for `theme`.
+pub fn PassageUnderline::set_theme(
+  self : PassageUnderline,
+  theme : @ui.Theme,
+) -> Unit {
+  self.theme = theme
+  if self.view is Some(view) {
+    view.set_theme(theme)
+  }
 }
 
 ///|
