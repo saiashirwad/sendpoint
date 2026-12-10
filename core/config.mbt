@@ -81,6 +81,9 @@ pub(all) struct Config {
   /// selection bounds are unavailable, so notes can upgrade from approximate
   /// element-frame placement to exact selection bounds.
   browser_enhanced_accessibility : Bool
+  /// Keep the microphone open between takes (once voice is ready) so each
+  /// take starts with the audio from just before the key went down.
+  keep_mic_warm : Bool
   lines : Int32
   font_size : Double
   opacity : Double
@@ -98,6 +101,7 @@ pub fn Config::default() -> Config {
     ]),
     voice_model: "parakeet-unified-en-0.6b-int8",
     browser_enhanced_accessibility: true,
+    keep_mic_warm: true,
     lines: 3,
     font_size: 15.0,
     opacity: 1.0,
@@ -111,6 +115,11 @@ pub fn Config::with_browser_enhanced_accessibility(
   enabled : Bool,
 ) -> Config {
   { ..self, browser_enhanced_accessibility: enabled, }
+}
+
+///|
+pub fn Config::with_keep_mic_warm(self : Config, enabled : Bool) -> Config {
+  { ..self, keep_mic_warm: enabled, }
 }
 
 ///|
@@ -248,13 +257,11 @@ pub fn format_config(cfg : Config) -> String {
   }
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
+  buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
   buf.write_string("\n[browser]\n")
-  let enhanced = if cfg.browser_enhanced_accessibility {
-    "true"
-  } else {
-    "false"
-  }
-  buf.write_string("enhanced_accessibility = \{enhanced}\n")
+  buf.write_string(
+    "enhanced_accessibility = \{cfg.browser_enhanced_accessibility}\n",
+  )
   buf.to_string()
 }
 
@@ -306,6 +313,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let keys = def.keys.copy()
   let mut voice_model = def.voice_model
   let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
+  let mut keep_mic_warm = def.keep_mic_warm
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
   let mut line_no : Int32 = 0
@@ -325,9 +333,15 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
     let k = view.clamped_view(start=0, end=eq_idx).trim().to_owned()
     let v_raw = view.clamped_view(start=eq_idx + 1).trim()
-    if (section, k) == ("browser", "enhanced_accessibility") {
+    if (section, k)
+      is (("browser", "enhanced_accessibility") | ("voice", "keep_mic_warm")) {
       match parse_bool_value(v_raw) {
-        Some(b) => browser_enhanced_accessibility = b
+        Some(b) =>
+          if section == "browser" {
+            browser_enhanced_accessibility = b
+          } else {
+            keep_mic_warm = b
+          }
         None =>
           warnings.push({
             line: line_no,
@@ -402,7 +416,10 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
   }
 
-  ({ ..def, keys, voice_model, browser_enhanced_accessibility, }, warnings)
+  (
+    { ..def, keys, voice_model, browser_enhanced_accessibility, keep_mic_warm, },
+    warnings,
+  )
 }
 
 ///|

@@ -1,11 +1,11 @@
 ///|
 /// The voice tab: while a note tied to a passage records, transcribes or
-/// finds nothing, a small glass pill hangs just under the passage's last
-/// line (see `@core.Underline`): a live dot, level bars and the timer, then
-/// a shimmer across still bars, then `nothing heard`. While the voice model
-/// downloads, the tab sits past the line's end and fills. It lives in its
-/// own transparent, click-through, non-activating overlay panel that never
-/// becomes key.
+/// ends with nothing kept, a small glass pill hangs just under the passage's
+/// last line (see `@core.Underline`): a live dot, level bars and the timer,
+/// then a shimmer across still bars, then `nothing heard` or the failure
+/// notice. While the voice model downloads, the tab sits past the line's end
+/// and fills. It lives in its own transparent, click-through, non-activating
+/// overlay panel that never becomes key.
 
 ///|
 /// Clear margin around the tab inside the overlay window (its shadow, the
@@ -102,7 +102,7 @@ fn underline_same_kind(a : @core.Underline?, b : @core.Underline) -> Bool {
     (Some(Wave(_, ..)), Wave(_, ..))
     | (Some(Flat), Flat)
     | (Some(Progress(_)), Progress(_))
-    | (Some(NothingHeard), NothingHeard) => true
+    | (Some(Ended(_)), Ended(_)) => true
     _ => false
   }
 }
@@ -177,7 +177,7 @@ fn UnderlineView::apply_state(
     self.label.as_nscontrol().set_font(Some(tab_label_font(state)))
     self.label.set_text_color(
       Some(
-        if state is NothingHeard {
+        if state is Ended(_) {
           dim_ink_color()
         } else {
           tally_ink_color(1.0)
@@ -524,16 +524,18 @@ pub fn PassageUnderline::hide(self : PassageUnderline) -> Unit {
 }
 
 ///|
-/// The recording ended with nothing kept: the tab shakes, holds with a dim
-/// `nothing heard` past its end, then fades; `done` runs once it is gone
-/// (not if another note has taken the tab over meanwhile).
+/// The recording ended with nothing kept (or failed): the tab shakes, holds
+/// with the dim label of `notice` (`nothing heard` for an empty take), then
+/// fades; `done` runs once it is gone (not if another note has taken the tab
+/// over meanwhile).
 pub fn PassageUnderline::nothing_heard(
   self : PassageUnderline,
+  notice : String,
   reduce_motion~ : Bool,
   done : () -> Unit,
 ) -> Unit {
   guard self.shown && self.view is Some(view) else { return }
-  self.set(NothingHeard, self.line, reduce_motion~)
+  self.set(@core.underline_ended(notice), self.line, reduce_motion~)
   if !reduce_motion {
     if view.tab.layer() is Some(layer) {
       shake(layer)
@@ -542,7 +544,7 @@ pub fn PassageUnderline::nothing_heard(
   let gen = self.gen
   let fade_s = @core.nothing_heard_fade_ms / 1000.0
   self.timers.after(@core.nothing_heard_ms() / 1000.0 - fade_s, fn() {
-    if self.gen == gen && self.state is Some(NothingHeard) {
+    if self.gen == gen && self.state is Some(Ended(_)) {
       self.fade_out(fade_s)
       let faded = self.gen
       self.timers.after(fade_s, fn() { if self.gen == faded { done() } })

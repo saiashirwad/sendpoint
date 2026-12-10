@@ -1406,10 +1406,10 @@ fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
 }
 
 ///|
-/// A passage-tied recording ended in a notice: no pill. The line shakes and
-/// fades with `nothing heard` past it; the bracket goes with it.
-fn Panels::nothing_heard(self : Panels) -> Unit {
-  self.underline.nothing_heard(reduce_motion=self.reduce_motion.val, fn() {
+/// A passage-tied recording ended in a notice: no pill. The tab shakes and
+/// fades with `nothing heard` or the failure notice; the bracket goes with it.
+fn Panels::nothing_heard(self : Panels, notice : String) -> Unit {
+  self.underline.nothing_heard(notice, reduce_motion=self.reduce_motion.val, fn() {
     if self.current_mode.val is Notice(_, ..) && self.rail is Some(rail) {
       rail.clear()
     }
@@ -1487,7 +1487,7 @@ fn Panels::follow_passage(self : Panels) -> Unit {
       if self.last_world is Some(w) {
         self.render(w)
       }
-      if self.underline.state() is Some(NothingHeard) &&
+      if self.underline.state() is Some(Ended(_)) &&
         self.passage_tie.uses_underline() {
         self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
       }
@@ -1579,13 +1579,13 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.sync_reduce_motion()
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
   if self.underline.is_shown() &&
-    world.mode is Notice(_, ..) &&
+    world.mode is Notice(notice, ..) &&
     (
       true_prev_mode is (Recording(_, ..) | Transcribing(_, ..)) ||
-      self.underline.state() is Some(NothingHeard)
+      self.underline.state() is Some(Ended(_))
     ) {
-    if !(self.underline.state() is Some(NothingHeard)) {
-      self.nothing_heard()
+    if !(self.underline.state() is Some(Ended(_))) {
+      self.nothing_heard(notice)
     }
     return
   }

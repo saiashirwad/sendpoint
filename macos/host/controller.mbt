@@ -160,6 +160,7 @@ pub fn[H : Host] AppController::send(
   for eff in effects {
     self.perform_effect(eff)
   }
+  self.host.mic_warm(self.world.wants_warm_mic())
 }
 
 ///|

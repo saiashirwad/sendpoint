@@ -8,6 +8,9 @@ pub(open) trait Host {
   fn mic_start(Self, Int32) -> Unit
   fn mic_stop(Self, Int32, String) -> Unit
   fn mic_cancel(Self) -> Unit
+  /// Keep the microphone open between takes or not; called after every event
+  /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
+  fn mic_warm(Self, Bool) -> Unit
   fn reload_voice_model(Self, String) -> Unit
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
@@ -22,11 +25,21 @@ pub struct LiveHost {
   priv mut panels : Panels?
   priv mut status_menu : StatusMenu?
   priv timers : Timers
+  /// Polls a released take's frame levels until its tail is decided.
+  priv mut tail_timer : @Foundation.NSTimer?
 }
 
 ///|
 pub fn LiveHost::new(timers : Timers) -> LiveHost {
-  { panels: None, status_menu: None, timers, }
+  { panels: None, status_menu: None, timers, tail_timer: None, }
+}
+
+///|
+fn LiveHost::stop_tail(self : LiveHost) -> Unit {
+  if self.tail_timer is Some(t) {
+    t.invalidate()
+    self.tail_timer = None
+  }
 }
 
 ///|
@@ -68,13 +81,46 @@ pub impl Host for LiveHost with fn mic_start(_self, take) {
 }
 
 ///|
-pub impl Host for LiveHost with fn mic_stop(_self, take, quote) {
-  @sys.sp_speech_stop(take, quote)
+/// The key is up: keep recording through the adaptive release tail
+/// (`@core.release_tail_frames`), then finish the take.
+pub impl Host for LiveHost with fn mic_stop(self, take, quote) {
+  self.stop_tail()
+  guard @sys.sp_speech_release(take) is Some(release) else { return }
+  let press = @sys.sp_speech_press_frame()
+  let released_ms = now_ms()
+  let poll = fn() -> Bool {
+    let waited_ms = (now_ms() - released_ms).to_int()
+    match
+      @core.release_tail_frames(
+        @sys.sp_speech_frame_levels(),
+        press~,
+        release~,
+        waited_ms~,
+      ) {
+      Some(tail) => {
+        @sys.sp_speech_stop(take, quote, tail)
+        true
+      }
+      None => false
+    }
+  }
+  if !poll() {
+    let interval = @core.voice_frame_ms.to_double() / 1000.0
+    self.tail_timer = Some(
+      self.timers.every(interval, fn(_t) { if poll() { self.stop_tail() } }),
+    )
+  }
 }
 
 ///|
-pub impl Host for LiveHost with fn mic_cancel(_self) {
+pub impl Host for LiveHost with fn mic_cancel(self) {
+  self.stop_tail()
   @sys.sp_speech_cancel()
+}
+
+///|
+pub impl Host for LiveHost with fn mic_warm(_self, want) {
+  @sys.sp_mic_set_warm(want)
 }
 
 ///|

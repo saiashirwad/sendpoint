@@ -9,6 +9,13 @@ enum {
   SP_EVT_KEY_PROBLEM = 2,
   SP_EVT_VOICE_STATE = 3,
   SP_EVT_SPEECH_FINAL = 4,
+  SP_EVT_SPEECH_FAILED = 5,
+};
+
+/* SP_EVT_SPEECH_FAILED reasons (arg2). */
+enum {
+  SP_FAIL_MIC = 1,
+  SP_FAIL_MODEL = 2,
 };
 
 void sp_evt_push(int32_t kind, int32_t arg1, int32_t arg2, const char *text);

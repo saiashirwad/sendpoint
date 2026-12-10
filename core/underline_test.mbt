@@ -32,14 +32,18 @@ test "underline_for: voice states beside a passage" {
 test "underline: card, label and fill" {
   assert_true(@core.Wave([], seconds=0).hides_card())
   assert_true(@core.Flat.hides_card())
-  assert_true(@core.NothingHeard.hides_card())
+  assert_true(@core.Ended("nothing heard").hides_card())
   assert_true(!@core.Progress(Some(3)).hides_card())
   assert_eq(@core.Wave([], seconds=4).label(), "0:04")
   assert_eq(@core.Wave([], seconds=75).label(), "1:15")
   assert_eq(@core.Flat.label(), "transcribing")
   assert_eq(@core.Progress(Some(64)).label(), "voice model · 64%")
   assert_eq(@core.Progress(None).label(), "voice model")
-  assert_eq(@core.NothingHeard.label(), "nothing heard")
+  assert_eq(@core.underline_ended("Nothing recorded").label(), "nothing heard")
+  assert_eq(
+    @core.underline_ended("Microphone didn't start").label(),
+    "microphone didn't start",
+  )
   assert_eq(@core.Progress(Some(64)).fill(), 0.64)
   assert_eq(@core.Progress(None).fill(), 0.0)
   assert_eq(@core.Flat.fill(), 1.0)
@@ -63,7 +67,7 @@ test "voice tab: parts per state set its width" {
     (22.0 + bars + 8.0 + 70.0).round(),
   )
   // Nothing heard: the label alone.
-  assert_eq(@core.voice_tab_width(NothingHeard, label_w=80.0), 102.0)
+  assert_eq(@core.voice_tab_width(Ended("nothing heard"), label_w=80.0), 102.0)
   // The download tab keeps room for a visible fill.
   assert_eq(
     @core.voice_tab_width(Progress(Some(3)), label_w=60.0),
@@ -110,7 +114,12 @@ test "voice tab: stays on screen" {
   assert_eq(dl.y, 518.0 + @core.voice_tab_drop)
   // A passage starting near the right edge keeps the whole tab on screen.
   let late : @core.PanelFrame = { x: 1400.0, y: 500.0, w: 30.0, h: 18.0, }
-  let rec = @core.voice_tab_frame(NothingHeard, late, label_w=80.0, screen~)
+  let rec = @core.voice_tab_frame(
+    Ended("nothing heard"),
+    late,
+    label_w=80.0,
+    screen~,
+  )
   assert_eq(rec.x + rec.w, 1440.0 - @core.voice_tab_screen_margin)
 }
 

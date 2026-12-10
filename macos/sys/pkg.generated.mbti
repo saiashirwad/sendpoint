@@ -54,6 +54,8 @@ pub fn sp_held_modifiers() -> Bool
 
 pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
 
+pub fn sp_mic_set_warm(Bool) -> Unit
+
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
 pub fn sp_post_command_key(Int32) -> Unit
@@ -70,15 +72,23 @@ pub fn sp_selection_read() -> String?
 
 pub fn sp_speech_cancel() -> Unit
 
+pub fn sp_speech_frame_levels() -> ArrayView[Double]
+
 pub fn sp_speech_level() -> Double
 
 pub fn sp_speech_load_model(String) -> Unit
 
 pub fn sp_speech_model_cached(String) -> Bool
 
+pub fn sp_speech_press_frame() -> Int32
+
+pub fn sp_speech_release(Int32) -> Int32?
+
 pub fn sp_speech_start(Int32) -> Unit
 
-pub fn sp_speech_stop(Int32, String) -> Unit
+pub fn sp_speech_stop(Int32, String, Int32) -> Unit
+
+pub fn sp_transcribe_file(String, String) -> Result[String, String]
 
 // Errors
 
@@ -88,6 +98,7 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
+  SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 
 #derive(Eq)

@@ -409,3 +409,64 @@ test "SetShortcut deduplicates conflicts and SetVoiceModel reloads" {
     @core.SaveConfig,
   ])
 }
+
+///|
+test "voice failure while recording a saved note shows a notice and unloads voice" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.VoiceFailed(take=1, MicUnavailable),
+  ])
+  assert_eq(w.mode, @core.Notice("Microphone didn't start", notice_id=1))
+  assert_eq(w.voice, @core.Unavailable("Microphone didn't start"))
+  assert_eq(fx, [@core.MicStart(take=1), @core.ExpirePreview(1)])
+  // The next Speak reloads the model instead of recording.
+  let (w2, fx2) = run([@core.SpeakDown(selection="", now_ms=5000L)], start=w)
+  assert_true(w2.mode is VoiceSetup(_, save=true))
+  assert_eq(fx2, [@core.ReloadVoiceModel(w.config.voice_model)])
+}
+
+///|
+test "voice failure after release reports a missing model" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakUp(now_ms=2000L),
+    @core.VoiceFailed(take=1, ModelNotLoaded),
+  ])
+  assert_eq(w.mode, @core.Notice("Voice model isn't loaded", notice_id=1))
+}
+
+///|
+test "voice failure while drafting keeps the draft and shows the reason" {
+  let (w, fx) = run([
+    @core.Capture(selection="q"),
+    @core.Edit("typed"),
+    @core.SpeakDown(selection="", now_ms=1000L),
+    @core.VoiceFailed(take=1, MicUnavailable),
+  ])
+  assert_eq(
+    w.mode,
+    @core.VoiceSetup(@core.Draft::new(quote="q", body="typed"), save=false),
+  )
+  assert_eq(w.voice, @core.Unavailable("Microphone didn't start"))
+  assert_eq(fx, [@core.MicStart(take=1)])
+}
+
+///|
+test "voice failure from a stale take is ignored" {
+  let (w, fx) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.VoiceFailed(take=0, ModelNotLoaded),
+  ])
+  assert_true(w.mode is Recording(_, ..))
+  assert_eq(w.voice, @core.Ready)
+  assert_eq(fx, [@core.MicStart(take=1)])
+}
+
+///|
+test "the mic stays warm only while voice is ready and the config allows it" {
+  assert_true(ready().wants_warm_mic())
+  assert_false(@core.World::default().wants_warm_mic())
+  assert_false(
+    { ..ready(), config: @core.Config::default().with_keep_mic_warm(false), }.wants_warm_mic(),
+  )
+}

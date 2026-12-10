@@ -54,6 +54,15 @@ fn main {
         ctrl.send(@core.VoiceChanged(v))
       }
       SpeechFinal(take~, text~) => ctrl.send(@core.Final(take~, text))
+      SpeechFailed(take~, reason~, msg~) => {
+        let failure : @core.VoiceFailure = if reason == 1 {
+          MicUnavailable
+        } else {
+          ModelNotLoaded
+        }
+        @sys.sp_eprintln("voice: \{failure.message()} \{msg}")
+        ctrl.send(@core.VoiceFailed(take~, failure))
+      }
     }
   })
 

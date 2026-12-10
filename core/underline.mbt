@@ -14,8 +14,9 @@ pub(all) enum Underline {
   Flat
   /// Voice model download: the tab fills, `None` before a percentage is known.
   Progress(Int32?)
-  /// The recording ended with nothing to keep: the tab shakes and fades.
-  NothingHeard
+  /// The recording ended with nothing to keep, or failed: the tab shakes and
+  /// fades with this label.
+  Ended(String)
 }
 
 ///|
@@ -100,7 +101,7 @@ pub fn underline_for(mode : Mode, voice : Voice, meter : Meter) -> Underline? {
 }
 
 ///|
-/// The tab replaces the card (recording, transcribing, nothing heard); the
+/// The tab replaces the card (recording, transcribing, ended); the
 /// voice model's download tab sits beside the note instead.
 pub fn Underline::hides_card(self : Underline) -> Bool {
   !(self is Progress(_))
@@ -123,8 +124,21 @@ pub fn Underline::label(self : Underline) -> String {
     Flat => "transcribing"
     Progress(Some(pct)) => "voice model · \{pct}%"
     Progress(None) => "voice model"
-    NothingHeard => "nothing heard"
+    Ended(label) => label
   }
+}
+
+///|
+/// The tab a passage-tied take ends with when the note turns into `notice`:
+/// `nothing heard` for an empty take, otherwise the notice itself, lowercased
+/// to sit beside the passage like the other labels.
+pub fn underline_ended(notice : String) -> Underline {
+  if notice == nothing_recorded {
+    return Ended("nothing heard")
+  }
+  let rest = notice.clamped_view(start=1)
+  let first = notice.clamped_view(end=1).to_owned().to_lower()
+  Ended("\{first}\{rest}")
 }
 
 ///|

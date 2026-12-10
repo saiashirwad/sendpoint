@@ -16,6 +16,8 @@ In apps that report a selection without its screen position (such as Ghostty), t
 
 In Chromium-based browsers, Sendpoint enables macOS enhanced accessibility on demand so notes can upgrade from an approximate position to the exact selection, and restores the setting when Sendpoint quits. This uses more browser CPU and memory while Sendpoint runs and can make some window-management tools animate slowly; set `enhanced_accessibility = false` under `[browser]` in `~/.config/sendpoint/config.toml` to keep approximate positioning only.
 
+Once voice is ready, Sendpoint keeps the microphone open between takes (macOS shows the microphone indicator) so each take keeps the half second before you pressed `⌘E`, and keeps recording briefly after you let go while you are still talking. Bluetooth microphones are never kept open, since that degrades the headset's audio. Set `keep_mic_warm = false` under `[voice]` to open the microphone only while recording.
+
 ## Download
 
 Requires macOS 15+ (Apple Silicon). Grab the latest DMG from [GitHub Releases](https://github.com/saiashirwad/sendpoint-mbt/releases/latest), drag **Sendpoint.app** into `/Applications`, and clear the quarantine attribute once before first launch (builds are currently ad-hoc signed):

@@ -144,44 +144,129 @@ int32_t mbt_sp_asr_check(void) {
   return sp_ensure_asr_loaded() ? 1 : 0;
 }
 
+/* ---- Capture ----
+ *
+ * One AVAudioEngine tap converts the microphone to 16 kHz mono float. Every
+ * converted sample goes into a 10 s ring; while a take is capturing it is also
+ * appended to the take buffer. With the microphone kept warm (voice ready,
+ * `keep_mic_warm`, input not Bluetooth) the engine runs between takes, so a
+ * take starts with 450 ms of pre-roll from the ring. Otherwise each take
+ * starts the engine cold and stops it when it finishes, draining the
+ * converter so no tail frames are lost.
+ *
+ * Engine state is main-thread only; the tap runs on the audio thread and only
+ * touches the converter (s_conv_mu) and the sample buffers (s_samples_mu). */
+
+#define SP_RATE 16000
+#define SP_FRAME 320
+#define SP_RING_CAP (SP_RATE * 10)
+#define SP_PRE_ROLL (SP_RATE * 450 / 1000)
+
 static AVAudioEngine *s_audio_engine = nil;
 static AVAudioFormat *s_target_format = nil;
 static AudioDeviceID s_audio_dev = kAudioObjectUnknown;
+static int s_engine_running = 0;
+static int s_warm_wanted = 0;
+static int s_route_listening = 0;
+
+static pthread_mutex_t s_conv_mu = PTHREAD_MUTEX_INITIALIZER;
+static AVAudioConverter *s_converter = nil;
+
 static pthread_mutex_t s_samples_mu = PTHREAD_MUTEX_INITIALIZER;
+static float s_ring[SP_RING_CAP];
+static size_t s_ring_head = 0;
+static size_t s_ring_fill = 0;
+static int s_capturing = 0;
 static float *s_samples = NULL;
 static size_t s_sample_len = 0;
 static size_t s_sample_cap = 0;
+static size_t s_press_samples = 0;
+static size_t s_release_samples = 0;
+static double *s_frame_db = NULL;
+static size_t s_frame_count = 0;
+static size_t s_frame_cap = 0;
+
 static _Atomic uint32_t s_meter_bits = 0;
+static _Atomic int s_meter_live = 0;
 static int32_t s_has_active_take = 0;
 static int32_t s_active_take = 0;
+static int s_take_cold = 0;
 
 static pthread_mutex_t s_engine_mu = PTHREAD_MUTEX_INITIALIZER;
 static const SherpaOnnxOfflineRecognizer *s_asr_engine = NULL;
+static int s_asr_is_qwen3 = 0;
 static _Atomic int32_t s_load_gen = 0;
 
-static void sp_samples_clear(void) {
-  pthread_mutex_lock(&s_samples_mu);
-  s_sample_len = 0;
-  pthread_mutex_unlock(&s_samples_mu);
-}
-
-static void sp_samples_append(const float *data, size_t count) {
-  if (count == 0 || data == NULL) return;
-  pthread_mutex_lock(&s_samples_mu);
+static void sp_take_append_locked(const float *data, size_t count) {
   if (s_sample_len + count > s_sample_cap) {
     size_t next_cap = s_sample_cap ? s_sample_cap : 16384;
     while (next_cap < s_sample_len + count) next_cap *= 2;
     float *next = (float *)realloc(s_samples, next_cap * sizeof(float));
-    if (next != NULL) {
-      s_samples = next;
-      s_sample_cap = next_cap;
-    }
+    if (next == NULL) return;
+    s_samples = next;
+    s_sample_cap = next_cap;
   }
-  if (s_samples != NULL && s_sample_len + count <= s_sample_cap) {
-    memcpy(s_samples + s_sample_len, data, count * sizeof(float));
-    s_sample_len += count;
+  memcpy(s_samples + s_sample_len, data, count * sizeof(float));
+  s_sample_len += count;
+}
+
+static void sp_capture_push(const float *data, size_t count) {
+  if (count == 0 || data == NULL) return;
+  pthread_mutex_lock(&s_samples_mu);
+  for (size_t i = 0; i < count; i++) {
+    s_ring[s_ring_head] = data[i];
+    s_ring_head = (s_ring_head + 1) % SP_RING_CAP;
   }
+  s_ring_fill = s_ring_fill + count > SP_RING_CAP ? SP_RING_CAP : s_ring_fill + count;
+  if (s_capturing) sp_take_append_locked(data, count);
   pthread_mutex_unlock(&s_samples_mu);
+}
+
+/* Starts a take buffer with the last `pre` ring samples. */
+static void sp_take_begin_locked(size_t pre) {
+  s_sample_len = 0;
+  s_frame_count = 0;
+  s_release_samples = 0;
+  if (pre > s_ring_fill) pre = s_ring_fill;
+  size_t start = (s_ring_head + SP_RING_CAP - pre) % SP_RING_CAP;
+  size_t first = SP_RING_CAP - start < pre ? SP_RING_CAP - start : pre;
+  if (pre > 0) {
+    sp_take_append_locked(s_ring + start, first);
+    sp_take_append_locked(s_ring, pre - first);
+  }
+  s_press_samples = s_sample_len;
+  s_capturing = 1;
+}
+
+/* DC-removed level of one 20 ms frame in dBFS; non-finite audio reads loud so
+   it never counts as quiet. */
+static double sp_frame_level_db(const float *frame) {
+  double mean = 0.0;
+  for (int i = 0; i < SP_FRAME; i++) mean += frame[i];
+  mean /= SP_FRAME;
+  double energy = 0.0;
+  for (int i = 0; i < SP_FRAME; i++) {
+    double d = frame[i] - mean;
+    energy += d * d;
+  }
+  energy /= SP_FRAME;
+  if (!isfinite(energy)) return 0.0;
+  return 10.0 * log10(energy > 1e-18 ? energy : 1e-18);
+}
+
+static void sp_frames_update_locked(void) {
+  size_t frames = s_sample_len / SP_FRAME;
+  if (frames > s_frame_cap) {
+    size_t next_cap = s_frame_cap ? s_frame_cap : 512;
+    while (next_cap < frames) next_cap *= 2;
+    double *next = (double *)realloc(s_frame_db, next_cap * sizeof(double));
+    if (next == NULL) return;
+    s_frame_db = next;
+    s_frame_cap = next_cap;
+  }
+  for (; s_frame_count < frames; s_frame_count++) {
+    s_frame_db[s_frame_count] = sp_frame_level_db(s_samples + s_frame_count * SP_FRAME);
+  }
 }
 
 static void sp_meter_set(float level) {
@@ -209,7 +294,25 @@ static AudioDeviceID sp_default_input_device(void) {
   return dev;
 }
 
+/* Keeping a Bluetooth headset's microphone open switches it to its hands-free
+   profile, which degrades its audio output for as long as it stays open, so
+   Bluetooth inputs are never kept warm. */
+static int sp_input_is_bluetooth(AudioDeviceID dev) {
+  if (dev == kAudioObjectUnknown) return 0;
+  UInt32 transport = 0;
+  UInt32 size = sizeof(transport);
+  AudioObjectPropertyAddress addr = {
+    kAudioDevicePropertyTransportType,
+    kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyElementMain,
+  };
+  if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &transport) != noErr) return 0;
+  return transport == kAudioDeviceTransportTypeBluetooth ||
+         transport == kAudioDeviceTransportTypeBluetoothLE;
+}
+
 static void sp_use_default_input(void) {
+  if (s_engine_running) return;
   AudioDeviceID now = sp_default_input_device();
   if (s_audio_engine != nil && now == s_audio_dev) return;
   if (s_audio_engine != nil) {
@@ -230,6 +333,196 @@ static void sp_use_default_input(void) {
   }
   s_audio_dev = now;
   [s_audio_engine prepare];
+}
+
+static void sp_tap_buffer(AVAudioPCMBuffer *buffer, AVAudioConverter *converter) {
+  float *const *ch = [buffer floatChannelData];
+  AVAudioFrameCount frames = [buffer frameLength];
+  if (atomic_load(&s_meter_live) && ch != NULL && ch[0] != NULL && frames > 0) {
+    double sum = 0.0;
+    for (AVAudioFrameCount i = 0; i < frames; i++) {
+      double s = (double)ch[0][i];
+      sum += s * s;
+    }
+    double db = 10.0 * log10(sum / (double)frames > 1e-10 ? sum / (double)frames : 1e-10);
+    float norm = (float)((db + 55.0) / 45.0);
+    if (norm < 0.0f) norm = 0.0f;
+    if (norm > 1.0f) norm = 1.0f;
+    sp_meter_set(norm);
+  }
+  double ratio = 16000.0 / [[buffer format] sampleRate];
+  AVAudioFrameCount cap = (AVAudioFrameCount)((double)frames * ratio) + 64;
+  AVAudioPCMBuffer *outBuf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:s_target_format frameCapacity:cap];
+  if (outBuf == nil) return;
+  NSError *err = nil;
+  pthread_mutex_lock(&s_conv_mu);
+  if (s_converter == converter) {
+    __block BOOL supplied = NO;
+    [converter convertToBuffer:outBuf error:&err withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+      (void)inPackets;
+      if (supplied) {
+        *outStatus = AVAudioConverterInputStatus_NoDataNow;
+        return nil;
+      }
+      supplied = YES;
+      *outStatus = AVAudioConverterInputStatus_HaveData;
+      return buffer;
+    }];
+  }
+  pthread_mutex_unlock(&s_conv_mu);
+  float *const *outCh = [outBuf floatChannelData];
+  if (err == nil && [outBuf frameLength] > 0 && outCh != NULL && outCh[0] != NULL) {
+    sp_capture_push(outCh[0], (size_t)[outBuf frameLength]);
+  }
+  [outBuf release];
+}
+
+/* Flushes the frames a sample-rate converter still holds at end of stream.
+   Caller holds s_conv_mu. */
+static void sp_drain_converter_locked(AVAudioConverter *converter) {
+  for (int i = 0; i < 16; i++) {
+    AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:s_target_format frameCapacity:4096];
+    if (out == nil) return;
+    NSError *err = nil;
+    AVAudioConverterOutputStatus status = [converter convertToBuffer:out error:&err withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+      (void)inPackets;
+      *outStatus = AVAudioConverterInputStatus_EndOfStream;
+      return nil;
+    }];
+    AVAudioFrameCount got = [out frameLength];
+    float *const *ch = [out floatChannelData];
+    if (err == nil && got > 0 && ch != NULL && ch[0] != NULL) sp_capture_push(ch[0], got);
+    [out release];
+    if (err != nil || got == 0 || status != AVAudioConverterOutputStatus_HaveData) return;
+  }
+}
+
+/* Stops the engine; with `drain`, the converter's last frames reach the take. */
+static void sp_engine_stop(int drain) {
+  if (!s_engine_running) return;
+  [s_audio_engine stop];
+  [[s_audio_engine inputNode] removeTapOnBus:0];
+  pthread_mutex_lock(&s_conv_mu);
+  AVAudioConverter *converter = s_converter;
+  s_converter = nil;
+  if (drain && converter != nil) sp_drain_converter_locked(converter);
+  pthread_mutex_unlock(&s_conv_mu);
+  [converter release];
+  s_engine_running = 0;
+}
+
+static void sp_apply_warm(void);
+
+static OSStatus sp_default_input_changed(AudioObjectID obj, UInt32 count,
+                                         const AudioObjectPropertyAddress *addrs,
+                                         void *ctx) {
+  (void)obj;
+  (void)count;
+  (void)addrs;
+  (void)ctx;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    sp_apply_warm();
+  });
+  return noErr;
+}
+
+/* A new default input, or an engine the system stopped (its device went away
+   or changed format), rebuilds the warm engine once no take is running. */
+static void sp_listen_for_route_changes(void) {
+  if (s_route_listening) return;
+  s_route_listening = 1;
+  AudioObjectPropertyAddress addr = {
+    kAudioHardwarePropertyDefaultInputDevice,
+    kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyElementMain,
+  };
+  AudioObjectAddPropertyListener(kAudioObjectSystemObject, &addr, sp_default_input_changed, NULL);
+  [[NSNotificationCenter defaultCenter] addObserverForName:AVAudioEngineConfigurationChangeNotification
+                                                    object:nil
+                                                     queue:[NSOperationQueue mainQueue]
+                                                usingBlock:^(NSNotification *note) {
+    (void)note;
+    sp_apply_warm();
+  }];
+}
+
+static int sp_engine_start(char *err, size_t err_cap) {
+  if (s_engine_running) return 1;
+  sp_use_default_input();
+  if (s_audio_dev == kAudioObjectUnknown) {
+    snprintf(err, err_cap, "no input device");
+    return 0;
+  }
+  AVAudioInputNode *input = [s_audio_engine inputNode];
+  AVAudioFormat *micFormat = [input inputFormatForBus:0];
+  if (micFormat == nil || [micFormat sampleRate] <= 0.0 || [micFormat channelCount] == 0) {
+    snprintf(err, err_cap, "input device has no audio format");
+    return 0;
+  }
+  AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:micFormat toFormat:s_target_format];
+  if (converter == nil) {
+    snprintf(err, err_cap, "cannot convert the input format");
+    return 0;
+  }
+  pthread_mutex_lock(&s_samples_mu);
+  s_ring_head = 0;
+  s_ring_fill = 0;
+  pthread_mutex_unlock(&s_samples_mu);
+  pthread_mutex_lock(&s_conv_mu);
+  s_converter = converter;
+  pthread_mutex_unlock(&s_conv_mu);
+  [input removeTapOnBus:0];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  [input installTapOnBus:0 bufferSize:1024 format:micFormat block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+    (void)when;
+    sp_tap_buffer(buffer, converter);
+  }];
+#pragma clang diagnostic pop
+  NSError *startErr = nil;
+  if (![s_audio_engine startAndReturnError:&startErr]) {
+    [input removeTapOnBus:0];
+    pthread_mutex_lock(&s_conv_mu);
+    s_converter = nil;
+    pthread_mutex_unlock(&s_conv_mu);
+    [converter release];
+    snprintf(err, err_cap, "%s",
+             startErr ? [[startErr localizedDescription] UTF8String] : "audio engine did not start");
+    return 0;
+  }
+  s_engine_running = 1;
+  sp_listen_for_route_changes();
+  return 1;
+}
+
+/* Runs the engine between takes exactly when it should stay warm, rebuilding
+   it after a route change. A running take is left alone; finishing or
+   cancelling it calls this again. */
+static void sp_apply_warm(void) {
+  if (s_has_active_take) return;
+  AudioDeviceID dev = sp_default_input_device();
+  if (s_engine_running && (dev != s_audio_dev || ![s_audio_engine isRunning])) {
+    sp_engine_stop(0);
+  }
+  if (s_warm_wanted && !sp_input_is_bluetooth(dev)) {
+    char err[256];
+    if (!sp_engine_start(err, sizeof(err))) {
+      fprintf(stderr, "Microphone not kept warm: %s\n", err);
+    }
+  } else {
+    sp_engine_stop(0);
+  }
+}
+
+void mbt_sp_mic_set_warm(int32_t want) {
+  int wanted = want != 0;
+  if (wanted == s_warm_wanted) return;
+  int32_t tok = objc2_gil_release();
+  @autoreleasepool {
+    s_warm_wanted = wanted;
+    sp_apply_warm();
+  }
+  objc2_gil_restore(tok);
 }
 
 typedef struct {
@@ -487,64 +780,66 @@ static const SherpaOnnxOfflineRecognizer *sp_create_recognizer(
   return fn_create_recognizer(&cfg);
 }
 
+
 typedef struct {
   int32_t gen;
   char *repo;
 } sp_load_ctx_t;
 
-static void *sp_load_worker(void *arg) {
-  sp_load_ctx_t *ctx = (sp_load_ctx_t *)arg;
-  if (!sp_ensure_asr_loaded()) {
-    if (atomic_load(&s_load_gen) == ctx->gen) {
-      sp_evt_push(SP_EVT_VOICE_STATE, 3, 0,
-                  "Voice engine unavailable: libsherpa-onnx-c-api.dylib missing");
-    }
-    free(ctx->repo);
-    free(ctx);
-    return NULL;
-  }
-
-  sp_model_spec_t spec = sp_resolve_model_spec(ctx->repo);
+static void sp_models_root(char *out, size_t cap) {
   const char *home = getenv("HOME");
   if (home == NULL || home[0] == '\0') home = "/tmp";
+  snprintf(out, cap, "%s/Library/Caches/app.sendpoint/models", home);
+}
+
+/* Loads `repo` (downloading it first when missing) as the active recognizer.
+   Returns 0 with `err` set on failure, or with `err` empty when a newer load
+   superseded this one. */
+static int sp_load_model_sync(const char *repo, int32_t gen, char *err, size_t err_cap) {
+  err[0] = '\0';
+  if (!sp_ensure_asr_loaded()) {
+    snprintf(err, err_cap, "Voice engine unavailable: libsherpa-onnx-c-api.dylib missing");
+    return 0;
+  }
+  sp_model_spec_t spec = sp_resolve_model_spec(repo);
   char models_root[2048];
   char model_dir[2048];
-  snprintf(models_root, sizeof(models_root),
-           "%s/Library/Caches/app.sendpoint/models", home);
+  sp_models_root(models_root, sizeof(models_root));
   snprintf(model_dir, sizeof(model_dir), "%s/%s", models_root, spec.id);
 
-  if (!sp_model_dir_ready(model_dir, spec.is_qwen3)) {
-    char err_buf[512];
-    err_buf[0] = '\0';
-    if (!sp_download_and_extract(&spec, models_root, model_dir, ctx->gen,
-                                 err_buf, sizeof(err_buf))) {
-      if (atomic_load(&s_load_gen) == ctx->gen) {
-        sp_evt_push(SP_EVT_VOICE_STATE, 3, 0,
-                    err_buf[0] ? err_buf : "Voice model download failed");
-      }
-      free(ctx->repo);
-      free(ctx);
-      return NULL;
+  if (!sp_model_dir_ready(model_dir, spec.is_qwen3) &&
+      !sp_download_and_extract(&spec, models_root, model_dir, gen, err, err_cap)) {
+    if (atomic_load(&s_load_gen) == gen && err[0] == '\0') {
+      snprintf(err, err_cap, "Voice model download failed");
     }
+    return 0;
   }
-
-  if (atomic_load(&s_load_gen) != ctx->gen) {
-    free(ctx->repo);
-    free(ctx);
-    return NULL;
-  }
+  if (atomic_load(&s_load_gen) != gen) return 0;
 
   const SherpaOnnxOfflineRecognizer *engine = sp_create_recognizer(&spec, model_dir);
-  if (atomic_load(&s_load_gen) != ctx->gen) {
-    if (engine != NULL) fn_destroy_recognizer(engine);
-  } else if (engine != NULL) {
-    pthread_mutex_lock(&s_engine_mu);
-    if (s_asr_engine != NULL) fn_destroy_recognizer(s_asr_engine);
-    s_asr_engine = engine;
-    pthread_mutex_unlock(&s_engine_mu);
+  if (engine == NULL) {
+    snprintf(err, err_cap, "Voice model unavailable: load failed");
+    return 0;
+  }
+  if (atomic_load(&s_load_gen) != gen) {
+    fn_destroy_recognizer(engine);
+    return 0;
+  }
+  pthread_mutex_lock(&s_engine_mu);
+  if (s_asr_engine != NULL) fn_destroy_recognizer(s_asr_engine);
+  s_asr_engine = engine;
+  s_asr_is_qwen3 = spec.is_qwen3;
+  pthread_mutex_unlock(&s_engine_mu);
+  return 1;
+}
+
+static void *sp_load_worker(void *arg) {
+  sp_load_ctx_t *ctx = (sp_load_ctx_t *)arg;
+  char err[512];
+  if (sp_load_model_sync(ctx->repo, ctx->gen, err, sizeof(err))) {
     sp_evt_push(SP_EVT_VOICE_STATE, 2, 0, "");
-  } else {
-    sp_evt_push(SP_EVT_VOICE_STATE, 3, 0, "Voice model unavailable: load failed");
+  } else if (err[0] != '\0' && atomic_load(&s_load_gen) == ctx->gen) {
+    sp_evt_push(SP_EVT_VOICE_STATE, 3, 0, err);
   }
   free(ctx->repo);
   free(ctx);
@@ -553,11 +848,10 @@ static void *sp_load_worker(void *arg) {
 
 int32_t mbt_sp_speech_model_cached(const char *repo) {
   sp_model_spec_t spec = sp_resolve_model_spec(repo);
-  const char *home = getenv("HOME");
-  if (home == NULL || home[0] == '\0') home = "/tmp";
+  char models_root[2048];
   char model_dir[2048];
-  snprintf(model_dir, sizeof(model_dir),
-           "%s/Library/Caches/app.sendpoint/models/%s", home, spec.id);
+  sp_models_root(models_root, sizeof(models_root));
+  snprintf(model_dir, sizeof(model_dir), "%s/%s", models_root, spec.id);
   return sp_model_dir_ready(model_dir, spec.is_qwen3) ? 1 : 0;
 }
 
@@ -609,103 +903,111 @@ void mbt_sp_speech_load_model(const char *repo) {
   objc2_gil_restore(tok);
 }
 
+
+/* ---- Takes ----
+ *
+ * start → (release → tail frames decided by the host from frame levels) →
+ * stop(tail) → transcribe on a worker thread. */
+
 void mbt_sp_speech_start(int32_t take) {
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
-    sp_samples_clear();
+    if (s_engine_running &&
+        (sp_default_input_device() != s_audio_dev || ![s_audio_engine isRunning])) {
+      sp_engine_stop(0);
+    }
+    int warm = s_engine_running;
+    pthread_mutex_lock(&s_samples_mu);
+    sp_take_begin_locked(warm ? SP_PRE_ROLL : 0);
+    pthread_mutex_unlock(&s_samples_mu);
     s_has_active_take = 1;
     s_active_take = take;
-    sp_use_default_input();
-    AVAudioInputNode *input = [s_audio_engine inputNode];
-    AVAudioFormat *micFormat = [input inputFormatForBus:0];
-    AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:micFormat toFormat:s_target_format];
-    if (converter != nil) {
-      [input removeTapOnBus:0];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-      [input installTapOnBus:0 bufferSize:1024 format:micFormat block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-        (void)when;
-        float *const *ch = [buffer floatChannelData];
-        AVAudioFrameCount frames = [buffer frameLength];
-        if (ch != NULL && ch[0] != NULL && frames > 0) {
-          double sum = 0.0;
-          for (AVAudioFrameCount i = 0; i < frames; i++) {
-            double s = (double)ch[0][i];
-            sum += s * s;
-          }
-          double db = 10.0 * log10(sum / (double)frames > 1e-10 ? sum / (double)frames : 1e-10);
-          float norm = (float)((db + 55.0) / 45.0);
-          if (norm < 0.0f) norm = 0.0f;
-          if (norm > 1.0f) norm = 1.0f;
-          sp_meter_set(norm);
-        }
-        double ratio = 16000.0 / [[buffer format] sampleRate];
-        AVAudioFrameCount cap = (AVAudioFrameCount)((double)frames * ratio) + 64;
-        AVAudioPCMBuffer *outBuf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:s_target_format frameCapacity:cap];
-        if (outBuf != nil) {
-          __block BOOL supplied = NO;
-          NSError *err = nil;
-          [converter convertToBuffer:outBuf error:&err withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
-            (void)inPackets;
-            if (supplied) {
-              *outStatus = AVAudioConverterInputStatus_NoDataNow;
-              return nil;
-            }
-            supplied = YES;
-            *outStatus = AVAudioConverterInputStatus_HaveData;
-            return buffer;
-          }];
-          float *const *outCh = [outBuf floatChannelData];
-          if (err == nil && [outBuf frameLength] > 0 && outCh != NULL && outCh[0] != NULL) {
-            sp_samples_append(outCh[0], (size_t)[outBuf frameLength]);
-          }
-          [outBuf release];
-        }
-      }];
-#pragma clang diagnostic pop
-      NSError *startErr = nil;
-      if (![s_audio_engine startAndReturnError:&startErr]) {
-        [input removeTapOnBus:0];
-      }
-      [converter release];
+    s_take_cold = !warm;
+    atomic_store(&s_meter_live, 1);
+    char err[256];
+    if (!warm && !sp_engine_start(err, sizeof(err))) {
+      fprintf(stderr, "Microphone did not start: %s\n", err);
+      pthread_mutex_lock(&s_samples_mu);
+      s_capturing = 0;
+      s_sample_len = 0;
+      pthread_mutex_unlock(&s_samples_mu);
+      s_has_active_take = 0;
+      atomic_store(&s_meter_live, 0);
+      sp_evt_push(SP_EVT_SPEECH_FAILED, take, SP_FAIL_MIC, err);
     }
   }
   objc2_gil_restore(tok);
 }
 
-static void sp_stop_mic(void) {
-  if (s_audio_engine != nil) {
-    [[s_audio_engine inputNode] removeTapOnBus:0];
-    [s_audio_engine stop];
-  }
+/* Marks the key release; returns the frame it falls in, or -1 when `take` is
+   not the running take. */
+int32_t mbt_sp_speech_release(int32_t take) {
+  if (!s_has_active_take || s_active_take != take) return -1;
+  atomic_store(&s_meter_live, 0);
+  sp_meter_set(0.0f);
+  pthread_mutex_lock(&s_samples_mu);
+  s_release_samples = s_sample_len;
+  pthread_mutex_unlock(&s_samples_mu);
+  return (int32_t)(s_release_samples / SP_FRAME);
+}
+
+/* The frame the key went down in: the pre-roll before it. */
+int32_t mbt_sp_speech_press_frame(void) {
+  pthread_mutex_lock(&s_samples_mu);
+  int32_t frame = (int32_t)(s_press_samples / SP_FRAME);
+  pthread_mutex_unlock(&s_samples_mu);
+  return frame;
+}
+
+int32_t mbt_sp_speech_frame_count(void) {
+  pthread_mutex_lock(&s_samples_mu);
+  int32_t n = (int32_t)(s_sample_len / SP_FRAME);
+  pthread_mutex_unlock(&s_samples_mu);
+  return n;
+}
+
+/* Copies up to `cap` frame levels (dBFS) of the running take into `out`;
+   returns how many. */
+int32_t mbt_sp_speech_frame_levels(double *out, int32_t cap) {
+  pthread_mutex_lock(&s_samples_mu);
+  sp_frames_update_locked();
+  size_t n = s_frame_count < (size_t)cap ? s_frame_count : (size_t)cap;
+  memcpy(out, s_frame_db, n * sizeof(double));
+  pthread_mutex_unlock(&s_samples_mu);
+  return (int32_t)n;
+}
+
+/* Ends the running take without transcribing it. */
+static void sp_take_end(int drain) {
+  if (s_has_active_take && s_take_cold) sp_engine_stop(drain);
+  pthread_mutex_lock(&s_samples_mu);
+  s_capturing = 0;
+  pthread_mutex_unlock(&s_samples_mu);
+  s_has_active_take = 0;
+  atomic_store(&s_meter_live, 0);
   sp_meter_set(0.0f);
 }
 
-typedef struct {
-  int32_t take;
-  float *samples;
-  size_t len;
-  char *quote;
-} sp_transcribe_ctx_t;
+/* Parakeet and Qwen3-ASR read the clip whole; shorter clips are padded with
+   silence to 1.5 s, and Parakeet Unified English needs 400 ms of trailing
+   silence or it drops the last word. */
+#define SP_MIN_DECODE_SAMPLES (SP_RATE * 3 / 2)
+#define SP_PARAKEET_TRAILING (SP_RATE * 400 / 1000)
 
-static void *sp_transcribe_worker(void *arg) {
-  sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)arg;
-  pthread_mutex_lock(&s_engine_mu);
-  const SherpaOnnxOfflineRecognizer *engine = s_asr_engine;
-  if (engine == NULL || !sp_ensure_asr_loaded()) {
-    pthread_mutex_unlock(&s_engine_mu);
-    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, 0, "");
-    free(ctx->samples);
-    free(ctx->quote);
-    free(ctx);
-    return NULL;
-  }
+/* Decodes one clip with the active recognizer; caller holds s_engine_mu.
+   Returns the trimmed text (malloc'd) or NULL. */
+static char *sp_decode_clip_locked(const float *samples, size_t len) {
+  size_t padded = len < SP_MIN_DECODE_SAMPLES ? SP_MIN_DECODE_SAMPLES : len;
+  if (!s_asr_is_qwen3) padded += SP_PARAKEET_TRAILING;
+  float *buf = (float *)calloc(padded, sizeof(float));
+  if (buf == NULL) return NULL;
+  memcpy(buf, samples, len * sizeof(float));
 
-  const SherpaOnnxOfflineStream *stream = fn_create_stream(engine);
   char *trimmed = NULL;
+  const SherpaOnnxOfflineStream *stream = fn_create_stream(s_asr_engine);
   if (stream != NULL) {
-    fn_accept_waveform(stream, 16000, ctx->samples, (int32_t)ctx->len);
-    fn_decode_stream(engine, stream);
+    fn_accept_waveform(stream, SP_RATE, buf, (int32_t)padded);
+    fn_decode_stream(s_asr_engine, stream);
     const SherpaOnnxOfflineRecognizerResult *res = fn_get_result(stream);
     if (res != NULL && res->text != NULL) {
       const char *start = res->text;
@@ -724,48 +1026,66 @@ static void *sp_transcribe_worker(void *arg) {
     if (res != NULL) fn_destroy_result(res);
     fn_destroy_stream(stream);
   }
-  pthread_mutex_unlock(&s_engine_mu);
+  free(buf);
+  return trimmed;
+}
 
-  sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, 0, trimmed ? trimmed : "");
-  free(trimmed);
+/* The whole post-capture path for one take's 16 kHz samples. Returns 0 when
+   no voice model is loaded; otherwise `*text_out` is the transcript
+   (malloc'd, possibly NULL for nothing). */
+static int sp_transcribe(const float *samples, size_t len, char **text_out) {
+  *text_out = NULL;
+  pthread_mutex_lock(&s_engine_mu);
+  if (s_asr_engine == NULL || !sp_ensure_asr_loaded()) {
+    pthread_mutex_unlock(&s_engine_mu);
+    return 0;
+  }
+  if (len >= 800) *text_out = sp_decode_clip_locked(samples, len);
+  pthread_mutex_unlock(&s_engine_mu);
+  return 1;
+}
+
+typedef struct {
+  int32_t take;
+  float *samples;
+  size_t len;
+} sp_transcribe_ctx_t;
+
+static void *sp_transcribe_worker(void *arg) {
+  sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)arg;
+  char *text = NULL;
+  if (sp_transcribe(ctx->samples, ctx->len, &text)) {
+    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, 0, text ? text : "");
+  } else {
+    sp_evt_push(SP_EVT_SPEECH_FAILED, ctx->take, SP_FAIL_MODEL, "");
+  }
+  free(text);
   free(ctx->samples);
-  free(ctx->quote);
   free(ctx);
   return NULL;
 }
 
-void mbt_sp_speech_stop(int32_t take, const char *quote) {
-  char *quote_copy = strdup(quote ? quote : "");
+/* Finishes `take` keeping `tail_frames` of audio after its release frame, and
+   transcribes it. */
+void mbt_sp_speech_stop(int32_t take, const char *quote, int32_t tail_frames) {
+  (void)quote;
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
-    if (!s_has_active_take || s_active_take != take) {
-      free(quote_copy);
-      objc2_gil_restore(tok);
-      return;
-    }
-    sp_stop_mic();
-    s_has_active_take = 0;
-
-    pthread_mutex_lock(&s_samples_mu);
-    size_t len = s_sample_len;
-    float *copied = NULL;
-    if (len >= 800 && s_samples != NULL) {
-      copied = (float *)malloc(len * sizeof(float));
+    if (s_has_active_take && s_active_take == take) {
+      sp_take_end(1);
+      pthread_mutex_lock(&s_samples_mu);
+      size_t keep = (s_release_samples / SP_FRAME + (size_t)(tail_frames > 0 ? tail_frames : 0)) * SP_FRAME;
+      size_t len = keep < s_sample_len ? keep : s_sample_len;
+      float *copied = len > 0 ? (float *)malloc(len * sizeof(float)) : NULL;
       if (copied != NULL) memcpy(copied, s_samples, len * sizeof(float));
-    }
-    s_sample_len = 0;
-    pthread_mutex_unlock(&s_samples_mu);
+      s_sample_len = 0;
+      pthread_mutex_unlock(&s_samples_mu);
+      sp_apply_warm();
 
-    if (copied == NULL || len < 800) {
-      free(copied);
-      free(quote_copy);
-      sp_evt_push(SP_EVT_SPEECH_FINAL, take, 0, "");
-    } else {
       sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)calloc(1, sizeof(sp_transcribe_ctx_t));
       ctx->take = take;
       ctx->samples = copied;
-      ctx->len = len;
-      ctx->quote = quote_copy;
+      ctx->len = copied != NULL ? len : 0;
       pthread_t th;
       pthread_create(&th, NULL, sp_transcribe_worker, ctx);
       pthread_detach(th);
@@ -777,9 +1097,106 @@ void mbt_sp_speech_stop(int32_t take, const char *quote) {
 void mbt_sp_speech_cancel(void) {
   int32_t tok = objc2_gil_release();
   @autoreleasepool {
-    sp_stop_mic();
-    s_has_active_take = 0;
-    sp_samples_clear();
+    sp_take_end(0);
+    pthread_mutex_lock(&s_samples_mu);
+    s_sample_len = 0;
+    pthread_mutex_unlock(&s_samples_mu);
+    sp_apply_warm();
   }
   objc2_gil_restore(tok);
+}
+
+/* ---- Offscreen transcription of an audio file (smoke runner) ---- */
+
+/* Reads `path` as 16 kHz mono float; returns malloc'd samples or NULL. */
+static float *sp_read_audio_file(const char *path, size_t *len_out, char *err, size_t err_cap) {
+  *len_out = 0;
+  NSError *nsErr = nil;
+  AVAudioFile *file = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:[NSString stringWithUTF8String:path]]
+                                                    error:&nsErr];
+  if (file == nil) {
+    snprintf(err, err_cap, "cannot open %s", path);
+    return NULL;
+  }
+  AVAudioFormat *fmt = [file processingFormat];
+  AVAudioFrameCount frames = (AVAudioFrameCount)[file length];
+  AVAudioPCMBuffer *in = [[AVAudioPCMBuffer alloc] initWithPCMFormat:fmt frameCapacity:frames];
+  if (in == nil || ![file readIntoBuffer:in error:&nsErr]) {
+    [in release];
+    [file release];
+    snprintf(err, err_cap, "cannot read %s", path);
+    return NULL;
+  }
+  if (s_target_format == nil) {
+    s_target_format = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32
+                                                       sampleRate:16000.0
+                                                         channels:1
+                                                      interleaved:NO];
+  }
+  AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:fmt toFormat:s_target_format];
+  AVAudioFrameCount cap = (AVAudioFrameCount)((double)frames * 16000.0 / [fmt sampleRate]) + 4096;
+  AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:s_target_format frameCapacity:cap];
+  float *samples = NULL;
+  if (converter != nil && out != nil) {
+    __block BOOL supplied = NO;
+    [converter convertToBuffer:out error:&nsErr withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+      (void)inPackets;
+      if (supplied) {
+        *outStatus = AVAudioConverterInputStatus_EndOfStream;
+        return nil;
+      }
+      supplied = YES;
+      *outStatus = AVAudioConverterInputStatus_HaveData;
+      return in;
+    }];
+    AVAudioFrameCount got = [out frameLength];
+    samples = (float *)malloc((got > 0 ? got : 1) * sizeof(float));
+    if (samples != NULL) {
+      memcpy(samples, [out floatChannelData][0], got * sizeof(float));
+      *len_out = got;
+    }
+  } else {
+    snprintf(err, err_cap, "cannot convert %s to 16 kHz", path);
+  }
+  [out release];
+  [converter release];
+  [in release];
+  [file release];
+  return samples;
+}
+
+/* Loads `repo` and runs the post-capture path over the audio file at `path`.
+   Returns "T<text>" or "E<error>". */
+void *mbt_sp_transcribe_file(const char *path, const char *repo) {
+  int32_t tok = objc2_gil_release();
+  char err[512];
+  char *result = NULL;
+  @autoreleasepool {
+    int32_t gen = atomic_fetch_add(&s_load_gen, 1) + 1;
+    size_t len = 0;
+    float *samples = NULL;
+    char *text = NULL;
+    if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
+      if (err[0] == '\0') snprintf(err, sizeof(err), "voice model load superseded");
+    } else if ((samples = sp_read_audio_file(path, &len, err, sizeof(err))) == NULL) {
+    } else if (!sp_transcribe(samples, len, &text)) {
+      snprintf(err, sizeof(err), "voice model not loaded");
+    } else {
+      size_t n = text ? strlen(text) : 0;
+      result = (char *)malloc(n + 2);
+      result[0] = 'T';
+      memcpy(result + 1, text ? text : "", n + 1);
+    }
+    free(text);
+    free(samples);
+  }
+  if (result == NULL) {
+    result = (char *)malloc(strlen(err) + 2);
+    result[0] = 'E';
+    strcpy(result + 1, err);
+  }
+  objc2_gil_restore(tok);
+  void *bytes = objc2_cstr_to_bytes(result);
+  free(result);
+  return bytes;
 }

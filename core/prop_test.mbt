@@ -30,7 +30,7 @@ fn pos_mod(x : Int32, m : Int32) -> Int32 {
 ///|
 test "prop: config format and parse round-trip" {
   @quickcheck.check(fn(input : (String, Int32, Int32, Bool)) -> Bool {
-    let (raw_model, k_idx_raw, mod_bits_raw, enhanced) = input
+    let (raw_model, k_idx_raw, mod_bits_raw, flag) = input
     let model = safe_text(raw_model)
     let all_keys = @core.Key::all()
     let k_idx = pos_mod(k_idx_raw, all_keys.length())
@@ -48,7 +48,8 @@ test "prop: config format and parse round-trip" {
       .with_key(3, None)
       .with_key(4, None)
       .with_voice_model(model)
-      .with_browser_enhanced_accessibility(enhanced)
+      .with_browser_enhanced_accessibility(flag)
+      .with_keep_mic_warm(!flag)
     let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
     parsed == cfg && warnings.is_empty()
   })

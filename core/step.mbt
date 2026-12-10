@@ -123,7 +123,7 @@ fn handle_final(
       {
         ..w,
         toast_seq: next_seq,
-        mode: Notice("Nothing recorded", notice_id=next_seq),
+        mode: Notice(nothing_recorded, notice_id=next_seq),
         meter: Meter::empty(),
       },
       [ExpirePreview(next_seq)],
@@ -149,6 +149,44 @@ fn handle_final(
         meter: Meter::empty(),
       },
       [Save, ExpirePreview(next_seq)],
+    )
+  }
+}
+
+///|
+/// A take that failed: voice is marked unavailable with the reason, so the
+/// next Speak reloads it. A saved voice note shows the reason as a notice; a
+/// note being drafted keeps its text and shows the reason with Retry.
+fn handle_voice_failure(
+  w : World,
+  draft : Draft,
+  save : Bool,
+  take : Int32,
+  failure : VoiceFailure,
+) -> (World, Array[Effect]) {
+  guard take == w.take else { return (w, []) }
+  let voice = Unavailable(failure.message())
+  if save {
+    let next_seq = w.toast_seq + 1
+    (
+      {
+        ..w,
+        voice,
+        toast_seq: next_seq,
+        mode: Notice(failure.message(), notice_id=next_seq),
+        meter: Meter::empty(),
+      },
+      [ExpirePreview(next_seq)],
+    )
+  } else {
+    (
+      {
+        ..w,
+        voice,
+        mode: VoiceSetup(draft, save=false),
+        meter: Meter::empty(),
+      },
+      [],
     )
   }
 }
@@ -536,6 +574,8 @@ fn step_recording(
       )
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
     Final(take~, text) => Some(handle_final(w, draft, save, take, text))
+    VoiceFailed(take~, failure) =>
+      Some(handle_voice_failure(w, draft, save, take, failure))
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
@@ -561,6 +601,8 @@ fn step_transcribing(
 ) -> (World, Array[Effect])? {
   match event {
     Final(take~, text) => Some(handle_final(w, draft, save, take, text))
+    VoiceFailed(take~, failure) =>
+      Some(handle_voice_failure(w, draft, save, take, failure))
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>

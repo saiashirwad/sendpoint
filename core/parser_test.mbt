@@ -37,6 +37,7 @@ test "format_config and parse_config round-trip" {
     .with_key(1, Some(opt_space))
     .with_voice_model("qwen3-asr-0.6b-int8")
     .with_browser_enhanced_accessibility(false)
+    .with_keep_mic_warm(false)
   let formatted = @core.format_config(cfg)
   inspect(
     formatted,
@@ -49,6 +50,7 @@ test "format_config and parse_config round-trip" {
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
+      #|keep_mic_warm = false
       #|
       #|[browser]
       #|enhanced_accessibility = false
@@ -58,6 +60,22 @@ test "format_config and parse_config round-trip" {
   let (parsed, warnings) = @core.parse_config(formatted)
   assert_eq(parsed, cfg)
   assert_true(warnings.is_empty())
+}
+
+///|
+test "parse_config voice.keep_mic_warm defaults on and validates booleans" {
+  assert_true(@core.parse_config("").0.keep_mic_warm)
+  let (off, off_warn) = @core.parse_config("[voice]\nkeep_mic_warm = false\n")
+  assert_false(off.keep_mic_warm)
+  assert_true(off_warn.is_empty())
+  let (bad, bad_warn) = @core.parse_config("[voice]\nkeep_mic_warm = 1\n")
+  assert_true(bad.keep_mic_warm)
+  assert_eq(bad_warn, [
+    {
+      line: 2,
+      message: "expected boolean ('true' or 'false') for 'keep_mic_warm'",
+    },
+  ])
 }
 
 ///|

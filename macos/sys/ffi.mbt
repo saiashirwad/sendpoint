@@ -7,6 +7,8 @@ pub(all) enum NativeEvent {
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, text~ : String)
+  /// A take failed: `reason` 1 = microphone did not start, 2 = no voice model.
+  SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 
 ///|
@@ -75,7 +77,34 @@ extern "C" fn cc_sp_speech_start(take : Int32) -> Unit = "mbt_sp_speech_start"
 
 ///|
 #borrow(quote)
-extern "C" fn cc_sp_speech_stop(take : Int32, quote : Bytes) -> Unit = "mbt_sp_speech_stop"
+extern "C" fn cc_sp_speech_stop(
+  take : Int32,
+  quote : Bytes,
+  tail_frames : Int32,
+) -> Unit = "mbt_sp_speech_stop"
+
+///|
+extern "C" fn cc_sp_speech_release(take : Int32) -> Int32 = "mbt_sp_speech_release"
+
+///|
+extern "C" fn cc_sp_speech_press_frame() -> Int32 = "mbt_sp_speech_press_frame"
+
+///|
+extern "C" fn cc_sp_speech_frame_count() -> Int32 = "mbt_sp_speech_frame_count"
+
+///|
+#borrow(out)
+extern "C" fn cc_sp_speech_frame_levels(
+  out : FixedArray[Double],
+  cap : Int32,
+) -> Int32 = "mbt_sp_speech_frame_levels"
+
+///|
+extern "C" fn cc_sp_mic_set_warm(want : Int32) -> Unit = "mbt_sp_mic_set_warm"
+
+///|
+#borrow(path, repo)
+extern "C" fn cc_sp_transcribe_file(path : Bytes, repo : Bytes) -> Bytes = "mbt_sp_transcribe_file"
 
 ///|
 extern "C" fn cc_sp_speech_cancel() -> Unit = "mbt_sp_speech_cancel"
@@ -100,6 +129,7 @@ fn decode_native_event(
     2 => Some(KeyProblem(text))
     3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
     4 => Some(SpeechFinal(take=arg1, text~))
+    5 => Some(SpeechFailed(take=arg1, reason=arg2, msg=text))
     _ => None
   }
 }
@@ -250,8 +280,63 @@ pub fn sp_speech_start(take : Int32) -> Unit {
 }
 
 ///|
-pub fn sp_speech_stop(take : Int32, quote : String) -> Unit {
-  cc_sp_speech_stop(take, cstr_bytes(quote))
+/// Finish `take`, keeping `tail_frames` 20 ms frames after its release, and
+/// transcribe it.
+pub fn sp_speech_stop(
+  take : Int32,
+  quote : String,
+  tail_frames : Int32,
+) -> Unit {
+  cc_sp_speech_stop(take, cstr_bytes(quote), tail_frames)
+}
+
+///|
+/// Mark `take`'s key release; the frame it falls in, or `None` when `take` is
+/// not recording.
+pub fn sp_speech_release(take : Int32) -> Int32? {
+  let frame = cc_sp_speech_release(take)
+  if frame < 0 {
+    None
+  } else {
+    Some(frame)
+  }
+}
+
+///|
+/// The frame the running take's key went down in (after its pre-roll).
+pub fn sp_speech_press_frame() -> Int32 {
+  cc_sp_speech_press_frame()
+}
+
+///|
+/// One DC-removed level (dBFS) per 20 ms frame of the running take so far.
+pub fn sp_speech_frame_levels() -> ArrayView[Double] {
+  let buf = FixedArray::make(cc_sp_speech_frame_count(), 0.0)
+  let n = cc_sp_speech_frame_levels(buf, buf.length())
+  buf[:n]
+}
+
+///|
+/// Keep the microphone open between takes (it stays cold for Bluetooth inputs).
+pub fn sp_mic_set_warm(want : Bool) -> Unit {
+  cc_sp_mic_set_warm(if want { 1 } else { 0 })
+}
+
+///|
+/// Load `model` and run the post-capture path (pad, decode) over the audio
+/// file at `path`; the raw transcript or an error message.
+pub fn sp_transcribe_file(
+  path : String,
+  model : String,
+) -> Result[String, String] {
+  let out = @utf8.decode_lossy(
+    cc_sp_transcribe_file(cstr_bytes(path), cstr_bytes(model))[:],
+  )
+  match out[:] {
+    ['T', .. text] => Ok(text.to_owned())
+    ['E', .. err] => Err(err.to_owned())
+    _ => Err("no result")
+  }
 }
 
 ///|

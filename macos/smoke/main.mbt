@@ -64,6 +64,11 @@ impl @host.Host for MockHost with fn mic_cancel(self) {
 }
 
 ///|
+impl @host.Host for MockHost with fn mic_warm(_self, _want) {
+  ()
+}
+
+///|
 impl @host.Host for MockHost with fn reload_voice_model(self, model) {
   self.reloaded_models.push(model)
 }
@@ -981,7 +986,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     line_shot("transcribing")
     panels.render(w_notice)
-    if panels.card_shown() || panels.underline_state() != Some(NothingHeard) {
+    if panels.card_shown() ||
+      panels.underline_state() != Some(Ended("nothing heard")) {
       fail("nothing heard beside a passage shows the pill")
     }
     line_shot("nothing-heard")
@@ -1502,6 +1508,32 @@ fn main {
       } else {
         @sys.sp_eprintln("ASR check failed")
         @sys.sp_exit(1)
+      }
+      return
+    }
+    if arg == "--transcribe-wav" {
+      // Offscreen post-capture path over an audio file: pad, decode. Prints
+      // the raw transcript. Optional second argument: voice model id.
+      let i = args.search(arg).unwrap()
+      guard i + 1 < args.length() else {
+        @sys.sp_eprintln("--transcribe-wav needs PATH [MODEL]")
+        @sys.sp_exit(2)
+        return
+      }
+      let model = if i + 2 < args.length() {
+        args[i + 2]
+      } else {
+        @core.Config::default().voice_model
+      }
+      match @sys.sp_transcribe_file(args[i + 1], model) {
+        Ok(text) => {
+          println("raw: \{text}")
+          @sys.sp_exit(0)
+        }
+        Err(err) => {
+          @sys.sp_eprintln("transcribe failed: \{err}")
+          @sys.sp_exit(1)
+        }
       }
       return
     }

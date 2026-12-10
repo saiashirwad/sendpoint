@@ -108,6 +108,29 @@ pub fn Voice::label(self : Voice) -> String {
 }
 
 ///|
+/// Notice shown when a saved voice note ends with nothing to keep.
+pub let nothing_recorded : String = "Nothing recorded"
+
+///|
+/// Why a voice take produced no transcript, beyond hearing nothing.
+#derive(Eq, Debug)
+pub(all) enum VoiceFailure {
+  /// The microphone could not start (no input device, or the audio engine
+  /// refused to run).
+  MicUnavailable
+  /// The take finished but no voice model was loaded to transcribe it.
+  ModelNotLoaded
+}
+
+///|
+pub fn VoiceFailure::message(self : VoiceFailure) -> String {
+  match self {
+    MicUnavailable => "Microphone didn't start"
+    ModelNotLoaded => "Voice model isn't loaded"
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct World {
   stacks : FixedArray[Stack]
@@ -136,6 +159,13 @@ pub fn World::default() -> World {
     paste_archive: None,
     toast_seq: 0,
   }
+}
+
+///|
+/// Whether the microphone should stay open between takes, so a take can keep
+/// the audio from just before its key went down.
+pub fn World::wants_warm_mic(self : World) -> Bool {
+  self.voice == Ready && self.config.keep_mic_warm
 }
 
 ///|
@@ -175,6 +205,7 @@ pub(all) enum Event {
   SpeakStopNow
   MeterTick(Double)
   Final(take~ : Int32, String)
+  VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt
   ReattachExcerpt

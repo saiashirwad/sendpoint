@@ -64,6 +64,8 @@ pub let nothing_heard_hold_ms : Double
 
 pub fn nothing_heard_ms() -> Double
 
+pub let nothing_recorded : String
+
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
 pub fn parse_stack_document(StringView) -> Array[Note]
@@ -77,6 +79,8 @@ pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : 
 pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
 
 pub let reduced_fade_ms : Double
+
+pub fn release_tail_frames(ArrayView[Double], press~ : Int32, release~ : Int32, waited_ms~ : Int32) -> Int32?
 
 pub let screen_edge : Double
 
@@ -190,6 +194,8 @@ pub fn tick_widths(Array[Note]) -> Array[Double]
 
 pub fn trimmed(String) -> String
 
+pub fn underline_ended(String) -> Underline
+
 pub fn underline_for(Mode, Voice, Meter) -> Underline?
 
 pub let voice_tab_bar_gap : Double
@@ -199,6 +205,10 @@ pub fn voice_tab_bar_heights(Array[Double]) -> Array[Double]
 pub let voice_tab_bar_max_h : Double
 
 pub let voice_tab_bar_min_h : Double
+
+pub let voice_frame_ms : Int32
+
+pub let voice_frame_samples : Int32
 
 pub let voice_tab_bar_w : Double
 
@@ -267,6 +277,7 @@ pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   voice_model : String
   browser_enhanced_accessibility : Bool
+  keep_mic_warm : Bool
   lines : Int32
   font_size : Double
   opacity : Double
@@ -274,6 +285,7 @@ pub(all) struct Config {
 }
 pub fn Config::default() -> Self
 pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
+pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
 pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
 pub fn Config::with_voice_model(Self, String) -> Self
 
@@ -324,6 +336,7 @@ pub(all) enum Event {
   SpeakStopNow
   MeterTick(Double)
   Final(take~ : Int32, String)
+  VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt
   ReattachExcerpt
@@ -532,7 +545,7 @@ pub(all) enum Underline {
   Wave(Array[Double], seconds~ : Int32)
   Flat
   Progress(Int32?)
-  NothingHeard
+  Ended(String)
 }
 pub fn Underline::fill(Self) -> Double
 pub fn Underline::hides_card(Self) -> Bool
@@ -551,6 +564,13 @@ pub(all) enum Voice {
 pub fn Voice::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum VoiceFailure {
+  MicUnavailable
+  ModelNotLoaded
+}
+pub fn VoiceFailure::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct World {
   stacks : FixedArray[Stack]
   active : StackId
@@ -565,6 +585,7 @@ pub(all) struct World {
 pub fn World::active_stack(Self) -> Stack
 pub fn World::default() -> Self
 pub fn World::stack(Self, StackId) -> Stack
+pub fn World::wants_warm_mic(Self) -> Bool
 pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self
 pub fn World::with_stack(Self, StackId, (Stack) -> Stack) -> Self
 
