@@ -187,6 +187,62 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "typed note persisted",
   )
 
+  // 3b. Point note (index 4): never reads the selection; the draft is about
+  // the element under the pointer, or seeks one until it answers.
+  let pointed : @core.ElementAnchor = {
+    app: "Finder",
+    role: "button",
+    label: "Share",
+    help: "",
+    window: "texoport",
+    page: "",
+    link: "",
+    file: "",
+    dom: "",
+    frame: { x: 10.0, y: 20.0, w: 60.0, h: 24.0, },
+  }
+  let sel_reads : Ref[Int32] = { val: 0, }
+  let counting_sel = fn() {
+    sel_reads.val += 1
+    selection_val.val
+  }
+  ctrl.on_key(4, true, counting_sel, fn() { () }, point=fn() { Some(pointed) })
+  smoke_require(
+    sel_reads.val == 0 &&
+    ctrl.world.mode is Drafting(d, ..) &&
+    d.element() == Some(pointed) &&
+    d.quote.is_empty(),
+    root,
+    "point note anchors the pointed element",
+  )
+  ctrl.send(@core.Cancel)
+  ctrl.on_key(4, true, counting_sel, fn() { () }, point=fn() { None })
+  smoke_require(
+    sel_reads.val == 0 &&
+    ctrl.world.mode is Drafting(d, ..) &&
+    d.aim is Seeking &&
+    d.quote.is_empty(),
+    root,
+    "point note with nothing under the pointer seeks an element",
+  )
+  ctrl.send(@core.AimElement(pointed))
+  smoke_require(
+    ctrl.world.mode is Drafting(d, ..) && d.element() == Some(pointed),
+    root,
+    "a seeking point note takes the first element that answers",
+  )
+  ctrl.send(@core.Cancel)
+  ctrl.on_key(0, true, counting_sel, fn() { () }, point=fn() { Some(pointed) })
+  smoke_require(
+    sel_reads.val == 1 &&
+    ctrl.world.mode is Drafting(d, ..) &&
+    d.aim is Off &&
+    d.quote == "Selected passage",
+    root,
+    "plain note ignores the pointer",
+  )
+  ctrl.send(@core.Cancel)
+
   // 4. Unfocused Paste keeps queue intact and copies to clipboard
   mock.editable_focused = false
   let expected_paste = @core.export_markdown(ctrl.world.stack(sid(0)).notes)
@@ -294,6 +350,47 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "cancelled speech ignored",
   )
 
+  // 7b. Point speak (index 5): held like Speak, re-aimed before the first
+  // word, and the kept note is about the last element aimed at.
+  let aimed : @core.ElementAnchor = {
+    ..pointed,
+    label: "Tags",
+    frame: { x: 80.0, y: 20.0, w: 50.0, h: 24.0, },
+  }
+  ctrl.on_key(
+    5,
+    true,
+    counting_sel,
+    fn() { () },
+    point=fn() { Some(pointed) },
+    ts_ms=3000L,
+  )
+  let take3 = ctrl.world.take
+  smoke_require(
+    sel_reads.val == 1 &&
+    ctrl.world.mode is Recording(d, ..) &&
+    d.element() == Some(pointed) &&
+    !@core.floats_voice_tab(ctrl.world.mode),
+    root,
+    "point speak records about the pointed element",
+  )
+  ctrl.send(@core.AimElement(aimed))
+  ctrl.on_key(5, false, counting_sel, fn() { () }, ts_ms=3600L)
+  smoke_require(
+    ctrl.world.mode is Transcribing(d, ..) && d.element() == Some(aimed),
+    root,
+    "point speak re-aims and stops on release",
+  )
+  ctrl.send(@core.Final(take=take3, heard=true, "Rename this"))
+  smoke_require(
+    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.last() is Some(n) &&
+    n.element == Some(aimed) &&
+    n.body == "Rename this",
+    root,
+    "point speak note persisted with its element",
+  )
+  ctrl.send(@core.Cancel)
+
   // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
   let expected_note_opt : @core.Shortcut? = Some(
     @core.Shortcut::parse("ctrl+cmd+n"),
@@ -316,7 +413,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(mock.renders > 10, root, "renders occurred")
   @host.rm_rf(root)
   println(
-    "Integration smoke: passed (clean-slate unified panel, hybrid voice, voice preview, undo paste, native settings)",
+    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings)",
   )
   @sys.sp_exit(0)
 }
@@ -1168,6 +1265,132 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       fail("capture card-voice-preview-note.png")
     }
 
+    // Element notes: the ring and chip around a pointed-at button on a light
+    // page, and on a dark page with the voice tab hanging under the button.
+    let element_page = (dark : Bool) => {
+      let (w, h) = (420.0, 150.0)
+      let rect : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
+      let page = @AppKit.NSView::with_frame(
+        @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
+      )
+      let (bx, by, bw, bh) = (40.0, 60.0, 84.0, 28.0)
+      let button = @AppKit.NSView::with_frame(
+        @CoreFoundation.CGRect::new(bx, by, bw, bh),
+      )
+      button.set_wants_layer(true)
+      button.set_corner_radius(6.0)
+      if dark {
+        page.set_background_rgba(30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0, 1.0)
+        button.set_background_rgba(
+          58.0 / 255.0,
+          58.0 / 255.0,
+          62.0 / 255.0,
+          1.0,
+        )
+      } else {
+        page.set_background_rgba(
+          242.0 / 255.0,
+          241.0 / 255.0,
+          238.0 / 255.0,
+          1.0,
+        )
+        button.set_background_rgba(1.0, 1.0, 1.0, 1.0)
+        if button.layer() is Some(l) {
+          l.set_border_width(1.0)
+          l.set_border_color_rgba(0.0, 0.0, 0.0, 0.14)
+        }
+      }
+      let tf = @AppKit.NSTextField::label("Share")
+      tf
+      .as_nscontrol()
+      .set_font(Some(@AppKit.NSFont::system_font_of_size_weight(13.0, 0.0)))
+      let ink = if dark { 0.92 } else { 0.12 }
+      tf.set_text_color(
+        Some(
+          @AppKit.NSColor::color_with_srgb_red(
+            ink,
+            green=ink,
+            blue=ink,
+            alpha=1.0,
+          ),
+        ),
+      )
+      tf.as_nscontrol().size_to_fit()
+      let ts = tf.as_nsview().frame().size
+      tf
+      .as_nsview()
+      .set_frame(
+        @CoreFoundation.CGRect::new(
+          ((bw - ts.width) * 0.5).round(),
+          ((bh - ts.height) * 0.5).round(),
+          ts.width,
+          ts.height,
+        ),
+      )
+      button.add_subview(tf.as_nsview())
+      page.add_subview(button)
+      let btn : @core.PanelFrame = { x: bx, y: by, w: bw, h: bh, }
+      (page, rect, btn)
+    }
+    let share : @core.ElementAnchor = {
+      app: "Finder",
+      role: "button",
+      label: "Share",
+      help: "",
+      window: "texoport",
+      page: "",
+      link: "",
+      file: "",
+      dom: "",
+      frame: { x: 0.0, y: 0.0, w: 84.0, h: 28.0, },
+    }
+    let ring_shot = (name : String, dark : Bool, voice : Bool) => {
+      let (page, rect, btn) = element_page(dark)
+      if voice {
+        let tab = @host.UnderlineView::new()
+        tab.set_theme(stage_theme.val)
+        tab.view().set_frame(page.bounds())
+        page.add_subview(tab.view())
+        let line : @core.PanelFrame = {
+          ..btn,
+          y: btn.y - @host.element_tab_drop,
+        }
+        match @core.underline_for(w_rec.mode, w_rec.voice, w_rec.meter) {
+          Some(u) => tab.update(u, Under(line))
+          None => fail("no voice tab for the element shot")
+        }
+      }
+      panels.stage_element_ring(
+        { ..btn, x: rect.x + btn.x, y: rect.y + btn.y, },
+        share.chip(),
+        screen=rect,
+        backdrop=(page, rect),
+      )
+      if !panels.ring_shown() ||
+        !panels.capture_ring_png("\{shot_dir}/card-element-\{name}.png") {
+        fail("capture card-element-\{name}.png")
+      }
+    }
+    ring_shot("ring", false, false)
+    ring_shot("voice", true, true)
+
+    // A point take hangs its tab under the element instead of floating.
+    panels.stage_passage(Some(last_line.w), last_line~)
+    panels.render({
+      ..w_rec,
+      mode: @core.Recording(
+        @core.Draft::new(quote="", body="", aim=On(share)),
+        dest=@core.IntoStack,
+        latched=true,
+        down_ms=0L,
+      ),
+    })
+    panels.flush()
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      fail("point take shows the card instead of the voice tab")
+    }
+
     // VoicePreview click-away: clicking outside closes the preview via
     // PreviewElapsed (keeping the note, hiding card & underline), clicking
     // inside edits it, and outside clicks in other modes change nothing.
@@ -1188,7 +1411,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let start_voice_preview = (spoken : String) => {
       let (w1, _) = @core.step(
         click_world.val,
-        @core.SpeakDown(selection=rec_quote, now_ms=1000L),
+        @core.SpeakDown(selection=rec_quote, now_ms=1000L, aim=Off),
       )
       let (w2, _) = @core.step(w1, @core.SpeakUp(now_ms=1400L))
       let (w3, _) = @core.step(
@@ -1548,6 +1771,96 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
 }
 
 ///|
+fn print_element_hit(label : String, hit : @sys.ElementHit) -> Unit {
+  println(
+    "\{label} pid=\{hit.pid} app=\{hit.app} wall_ms=\{(hit.elapsed_ms * 100.0).round() / 100.0} calls=\{hit.calls} nodes=\{hit.chain.length()}",
+  )
+  for i, n in hit.chain {
+    let fields : Array[String] = [n.role]
+    let add = (k : String, v : String) => {
+      if !v.is_empty() {
+        fields.push("\{k}=\{v.escape()}")
+      }
+    }
+    add("sub", n.subrole)
+    add("rd", n.role_description)
+    add("desc", n.description)
+    add("title", n.title)
+    add("value", n.value)
+    add("ph", n.placeholder)
+    add("help", n.help)
+    add("id", n.identifier)
+    add("dom_id", n.dom_id)
+    add("classes", n.classes.join(" "))
+    add("url", n.url)
+    add("doc", n.document)
+    add("file", n.filename)
+    if n.frame is Some(f) {
+      fields.push("frame=\{f.x},\{f.y},\{f.w},\{f.h}")
+    }
+    println("  [\{i}] \{fields.join(" ")}")
+  }
+  match @core.element_anchor(app=hit.app, hit.chain) {
+    Some(a) => {
+      println("headline: \{a.headline()}")
+      for line in a.paste_lines() {
+        println("paste: \{line}")
+      }
+      let f = a.frame
+      println("frame: \{f.x},\{f.y},\{f.w},\{f.h}")
+    }
+    None => println("anchor: none")
+  }
+}
+
+///|
+/// Read-only element probe: hit-test `(x, y)` (top-left global points), or
+/// that point in app `pid` alone, up to `tries` times 0.2 s apart while the
+/// page has no tree yet (Chromium builds it once asked).
+fn run_element_probe(
+  x : Double,
+  y : Double,
+  pid : Int32?,
+  tries : Int32,
+) -> Unit {
+  println(
+    "element-probe at \{x},\{y} pids under point: \{@sys.sp_window_pids_at(x, y).map(p => p.to_string()).join(",")}",
+  )
+  let mut last : @sys.ElementHit? = None
+  for t in 0..<tries {
+    if t > 0 {
+      @Foundation.NSThread::sleep_for_time_interval(0.2)
+    }
+    let hit = @sys.sp_element_at(x, y, 0.15, pid?)
+    match hit {
+      Some(h) => {
+        last = hit
+        println(
+          "try \{t}: wall_ms=\{(h.elapsed_ms * 100.0).round() / 100.0} calls=\{h.calls} nodes=\{h.chain.length()} leaf=\{h.chain[0].role}",
+        )
+        if h.chain[0].role != "AXWebArea" && h.chain[0].role != "AXWindow" {
+          break
+        }
+      }
+      None => println("try \{t}: no element")
+    }
+  }
+  match last {
+    Some(h) => print_element_hit("element-probe", h)
+    None => println("element-probe: no element")
+  }
+  @sys.sp_restore_enhanced_ui()
+  @sys.sp_exit(0)
+}
+
+///|
+fn parse_coord(s : String) -> Double? {
+  Some(@string.parse_double(s)) catch {
+    _ => None
+  }
+}
+
+///|
 /// The theme offscreen shots and films render in (`--theme dark`).
 let stage_theme : Ref[@ui.Theme] = { val: Light, }
 
@@ -1582,6 +1895,45 @@ fn main {
         return
       }
       run_selection_query_probe(pid)
+      return
+    }
+    if arg == "--element-at" {
+      // Read-only: the Accessibility element at X Y (top-left global
+      // points); `--pid P` hit-tests that app alone, `--tries N` retries.
+      let i = args.search(arg).unwrap()
+      guard i + 2 < args.length() &&
+        parse_coord(args[i + 1]) is Some(x) &&
+        parse_coord(args[i + 2]) is Some(y) else {
+        @sys.sp_eprintln("--element-at needs X Y")
+        @sys.sp_exit(2)
+        return
+      }
+      let pid = match args.search("--pid") {
+        Some(j) if j + 1 < args.length() => parse_positive_pid(args[j + 1])
+        _ => None
+      }
+      let tries = match args.search("--tries") {
+        Some(j) if j + 1 < args.length() =>
+          parse_positive_pid(args[j + 1]).unwrap_or(6)
+        _ => 6
+      }
+      run_element_probe(x, y, pid, tries)
+      return
+    }
+    if arg == "--element-under-pointer" {
+      // Read-only: the Accessibility element under the pointer.
+      let m = @AppKit.NSEvent::mouse_location()
+      let screens = @AppKit.NSScreen::screens()
+      let primary : @AppKit.NSScreen? = if screens.len() > 0 {
+        screens.get_as(0)
+      } else {
+        None
+      }
+      let h = match primary {
+        Some(sc) => sc.frame().size.height
+        None => 900.0
+      }
+      run_element_probe(m.x, h - m.y, None, 6)
       return
     }
     if arg == "--selection-rects" {

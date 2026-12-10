@@ -182,6 +182,7 @@ pub fn[H : Host] AppController::on_key(
   down : Bool,
   read_sel : () -> String?,
   request_fallback : () -> Unit,
+  point~ : () -> @core.ElementAnchor? = fn() { None },
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
   let actions = @core.Action::all()
@@ -194,20 +195,52 @@ pub fn[H : Host] AppController::on_key(
       if sel is None {
         request_fallback()
       }
-      self.send(@core.Capture(selection=sel.unwrap_or("")))
+      self.send(@core.Capture(selection=sel.unwrap_or(""), aim=Off))
     }
     (Speak, true) => {
       let sel = if idle { read_sel() } else { Some("") }
       if sel is None {
         request_fallback()
       }
-      self.send(@core.SpeakDown(selection=sel.unwrap_or(""), now_ms=ts_ms))
+      self.send(
+        @core.SpeakDown(selection=sel.unwrap_or(""), now_ms=ts_ms, aim=Off),
+      )
     }
-    (Speak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
+    // The point shortcuts never read the selection, and never fall back to
+    // a plain note: the note is about the element under the pointer, or
+    // seeks one until it answers. They aim from any resting mode (a preview,
+    // notice or paste toast still showing after the last note), since each
+    // starts a fresh note there; otherwise they act like Note/Speak on the
+    // open note or take.
+    (PointNote, true) =>
+      self.send(@core.Capture(selection="", aim=point_aim(self.world, point)))
+    (PointSpeak, true) =>
+      self.send(
+        @core.SpeakDown(
+          selection="",
+          now_ms=ts_ms,
+          aim=point_aim(self.world, point),
+        ),
+      )
+    (Speak | PointSpeak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
     (Paste, true) =>
       self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
     (Clear, true) => self.send(@core.Clear)
     _ => ()
+  }
+}
+
+///|
+/// What a point shortcut aims at: the element the hit-test found, or
+/// `Seeking` (the aim loop keeps looking). `Off` when no fresh note starts.
+fn point_aim(
+  world : @core.World,
+  point : () -> @core.ElementAnchor?,
+) -> @core.Aim {
+  guard world.mode.is_resting() else { return Off }
+  match point() {
+    Some(el) => On(el)
+    None => Seeking
   }
 }
 

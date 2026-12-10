@@ -15,9 +15,11 @@ let legacy_prompt_suffix : String = " -->"
 pub fn compose(notes : Array[Note]) -> String {
   notes
   .map(fn(note) {
-    let parts = [blockquote(note.quote), note.body].filter(fn(s) {
-      !s.is_empty()
-    })
+    let head = match note.element {
+      Some(el) => blockquote(el.paste_lines().join("\n"))
+      None => blockquote(note.quote)
+    }
+    let parts = [head, note.body].filter(fn(s) { !s.is_empty() })
     parts.join("\n\n")
   })
   .join("\n\n---\n\n")
@@ -94,11 +96,13 @@ fn unescape_body_from_storage(body : String, has_quote : Bool) -> String {
 fn compose_for_storage(notes : Array[Note]) -> String {
   notes
   .map(fn(note) {
-    let has_quote = !note.quote.is_empty()
+    let has_quote = !note.quote.is_empty() || note.element is Some(_)
     let escaped_body = escape_body_for_storage(note.body, has_quote)
-    let parts = [blockquote(note.quote), escaped_body].filter(fn(s) {
-      !s.is_empty()
-    })
+    let head = match note.element {
+      Some(el) => blockquote(el.storage_lines().join("\n"))
+      None => blockquote(note.quote)
+    }
+    let parts = [head, escaped_body].filter(fn(s) { !s.is_empty() })
     parts.join("\n\n")
   })
   .join("\n\n---\n\n")
@@ -179,16 +183,21 @@ fn parse_note(lines : Array[StringView]) -> Note? {
     body_lines.push(lines[i].to_owned())
   }
   let raw_body = trimmed(body_lines.join("\n"))
-  let quote = trimmed(quote_lines.join("\n"))
-  let has_quote = !quote.is_empty()
+  let element = ElementAnchor::parse_storage(quote_lines)
+  let quote = if element is Some(_) {
+    ""
+  } else {
+    trimmed(quote_lines.join("\n"))
+  }
+  let has_quote = !quote.is_empty() || element is Some(_)
   let unescaped = if raw_body == empty_placeholder {
     ""
   } else {
     unescape_body_from_storage(raw_body, has_quote)
   }
-  if quote.is_empty() && unescaped.is_empty() {
+  if quote.is_empty() && element is None && unescaped.is_empty() {
     None
   } else {
-    Some({ quote, body: unescaped, })
+    Some({ quote, body: unescaped, element, })
   }
 }

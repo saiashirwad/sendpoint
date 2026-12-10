@@ -41,7 +41,8 @@ pub(all) enum TabAnchor {
 /// passage.
 pub fn floats_voice_tab(mode : Mode) -> Bool {
   match mode {
-    Recording(d, ..) | Transcribing(d, ..) => d.quote.is_empty()
+    Recording(d, ..) | Transcribing(d, ..) =>
+      d.quote.is_empty() && d.element() is None
     _ => false
   }
 }

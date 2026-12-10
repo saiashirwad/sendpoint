@@ -329,6 +329,21 @@ pub struct Panels {
   priv tally : EdgeTally
   /// Offscreen shots only: the staged passage's last line.
   priv mut staged_line : @core.PanelFrame?
+  /// Ring around the element a point note is about.
+  priv ring : ElementRing
+  /// The card's passage is a pointed-at element, not a selection (no rail,
+  /// no follow).
+  priv mut passage_is_element : Bool
+  /// Re-aims a point take at the element under the pointer until the first
+  /// word is heard.
+  priv mut aim_timer : @Foundation.NSTimer?
+  /// The take heard its first word: the element is final.
+  priv mut aim_locked : Bool
+  /// Pointer (Accessibility coordinates) at the last aim, and how many more
+  /// times to retry there while the app answers with nothing better than a
+  /// page or window.
+  priv mut aim_pointer : (Double, Double)
+  priv mut aim_retries : Int32
 }
 
 ///|
@@ -416,7 +431,9 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 7.0 * 52.0 + 7.0 + gap + footer
+    // One row per shortcut, plus Dictate, Voice language and Appearance.
+    let rows = (@core.Action::all().length() + 3).to_double()
+    return pad + rows * 52.0 + rows + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
@@ -646,6 +663,12 @@ pub fn Panels::new(
     follow_timer: None,
     follow_skip: 0,
     underline: PassageUnderline::new(Timers::new(), live=!offscreen),
+    ring: ElementRing::new(Timers::new(), live=!offscreen),
+    passage_is_element: false,
+    aim_timer: None,
+    aim_locked: false,
+    aim_pointer: (-1.0, -1.0),
+    aim_retries: 0,
     tally: EdgeTally::new(
       Timers::new(),
       emit~,
@@ -1260,6 +1283,11 @@ fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
 /// has no quote. Only exact geometry sets `beside_passage`; exact and usable
 /// approximate geometry set `uses_underline`.
 fn Panels::tie_card(self : Panels, mode : @core.Mode) -> Unit {
+  if mode_element(mode) is Some(anchor) {
+    self.tie_element(anchor)
+    return
+  }
+  self.passage_is_element = false
   let has_quote = self.rail is Some(_) && rail_wanted(mode)
   let snap = match self.rail {
     Some(rail) if has_quote => rail.snapshot()
@@ -1463,7 +1491,23 @@ fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
 /// a take with no passage, floating at the bottom of the screen; true when it
 /// stands in for the card.
 fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
-  let anchor : @core.TabAnchor? = if @core.floats_voice_tab(world.mode) {
+  let anchor : @core.TabAnchor? = if mode_element(world.mode) is Some(el) {
+    // Under the pointed-at element, or floating when it is too big.
+    let line = if self.offscreen {
+      self.staged_line
+    } else {
+      element_tab_line(el, screens=visible_screen_frames())
+    }
+    match line {
+      Some(l) => Some(Under(l))
+      None =>
+        if world.mode is (Recording(_, ..) | Transcribing(_, ..)) {
+          Some(Floor)
+        } else {
+          None
+        }
+    }
+  } else if @core.floats_voice_tab(world.mode) {
     Some(Floor)
   } else {
     match self.passage_last_line() {
@@ -1598,6 +1642,7 @@ fn Panels::sync_follow(self : Panels) -> Unit {
     None => false
   }
   let want = self.passage_tie.should_follow(awaiting_exact=awaiting) &&
+    !self.passage_is_element &&
     (self.card_visible || self.underline.is_shown()) &&
     !self.offscreen
   if want && self.follow_timer is None {
@@ -1609,6 +1654,198 @@ fn Panels::sync_follow(self : Panels) -> Unit {
     t.invalidate()
     self.follow_timer = None
   }
+}
+
+///|
+/// How often a point take re-aims at the element under the pointer.
+let aim_period_s : Double = 0.066
+
+///|
+/// Re-aims at a pointer that has not moved while the app still answers with
+/// only a page or window (a fresh Electron or Chromium tree fills in).
+let aim_retries_max : Int32 = 15
+
+///|
+/// What the note in `mode` points at (`Off` for every mode without a draft).
+pub fn mode_aim(mode : @core.Mode) -> @core.Aim {
+  match mode {
+    Recording(d, ..)
+    | Transcribing(d, ..)
+    | Drafting(d, ..)
+    | VoiceSetup(d, ..) => d.aim
+    _ => Off
+  }
+}
+
+///|
+/// The element a point note is about while it is being taken or typed, once
+/// one has answered.
+pub fn mode_element(mode : @core.Mode) -> @core.ElementAnchor? {
+  match mode_aim(mode) {
+    On(el) => Some(el)
+    Off | Seeking => None
+  }
+}
+
+///|
+/// The take hears a word now: the newest quarter second clears the speech
+/// gate (the same test that lights the voice tab's sphere), so older levels
+/// in the meter cannot lock the aim before you speak.
+fn heard_speech(meter : @core.Meter) -> Bool {
+  @core.voice_dot_opacity(meter.levels) >= 1.0
+}
+
+///|
+fn coarse_anchor(a : @core.ElementAnchor) -> Bool {
+  a.role == "page" || a.role == "window"
+}
+
+///|
+/// Whether the aim loop hit-tests for `mode`: a point take until its first
+/// word locks the element, and a typed point note until its first element
+/// answers.
+fn Panels::aiming(self : Panels, mode : @core.Mode) -> Bool {
+  match mode {
+    Recording(d, ..) => d.pointing() && !self.aim_locked
+    Drafting(d, ..) | VoiceSetup(d, ..) => d.aim is Seeking
+    _ => false
+  }
+}
+
+///|
+/// Tie the card to a pointed-at element as to an approximate passage (no
+/// rail, no follow).
+fn Panels::tie_element(self : Panels, anchor : @core.ElementAnchor) -> Unit {
+  let b = element_frame(anchor)
+  let line = element_tab_line(anchor, screens=visible_screen_frames())
+  self.passage_is_element = true
+  self.passage_tie = Approximate(underline=line is Some(_))
+  self.passage = Some(b)
+  self.pin = @core.pin_for_passage(
+    b,
+    reserve_h=passage_reserve_h,
+    screen=visible_frame_at(@CoreFoundation.CGPoint::new(b.x, b.y + b.h)),
+  )
+}
+
+///|
+/// Ring the element a point note is about (or show the seeking chip at the
+/// pointer until one answers; hidden for every other note), lock it once the
+/// take hears a word, and run the aim loop until then.
+fn Panels::sync_element(self : Panels, world : @core.World) -> Unit {
+  match mode_aim(world.mode) {
+    On(anchor) => {
+      if !self.offscreen {
+        self.ring.show(anchor)
+        let frame = element_frame(anchor)
+        if !self.card_visible && self.passage != Some(frame) {
+          // Found or re-aimed while the card is away (a voice take): the
+          // card that comes back (the transcript) sits by this element. A
+          // card on screen is never moved under the user's typing.
+          self.tie_element(anchor)
+        }
+      }
+      if world.mode is Recording(_, ..) &&
+        !self.aim_locked &&
+        heard_speech(world.meter) {
+        self.aim_locked = true
+      }
+    }
+    Seeking =>
+      if !self.offscreen {
+        self.ring.show_seeking(@AppKit.NSEvent::mouse_location())
+      }
+    Off => {
+      self.ring.hide()
+      self.aim_locked = false
+    }
+  }
+  let want = !self.offscreen && self.aiming(world.mode)
+  if want && self.aim_timer is None {
+    self.aim_pointer = pointer_ax_point()
+    self.aim_retries = match mode_aim(world.mode) {
+      On(a) if coarse_anchor(a) => aim_retries_max
+      _ => 0
+    }
+    self.aim_timer = Some(
+      self.timers.every(aim_period_s, fn(_t) { self.aim() }),
+    )
+  } else if !want && self.aim_timer is Some(t) {
+    t.invalidate()
+    self.aim_timer = None
+  }
+}
+
+///|
+/// One aim tick. A seeking note hit-tests every tick until an element
+/// answers (and its chip follows the pointer); a note on an element
+/// hit-tests again when the pointer moved, or a few more times while the app
+/// still answers with only a page or window.
+fn Panels::aim(self : Panels) -> Unit {
+  let mode = self.current_mode.val
+  guard self.aiming(mode) else { return }
+  let pt = pointer_ax_point()
+  let moved = pt != self.aim_pointer
+  self.aim_pointer = pt
+  let cur = match mode_aim(mode) {
+    Off => return
+    Seeking => {
+      if moved {
+        self.ring.show_seeking(@AppKit.NSEvent::mouse_location())
+      }
+      None
+    }
+    On(cur) => {
+      if moved {
+        self.aim_retries = aim_retries_max
+      } else if self.aim_retries <= 0 {
+        return
+      } else {
+        self.aim_retries -= 1
+      }
+      Some(cur)
+    }
+  }
+  let allow = match self.last_world {
+    Some(w) => w.config.browser_enhanced_accessibility
+    None => true
+  }
+  guard element_at(pt.0, pt.1, allow_enhanced_ui=allow) is Some(next) else {
+    return
+  }
+  if !coarse_anchor(next) {
+    self.aim_retries = 0
+  }
+  match cur {
+    Some(c) if next.frame == c.frame && next.headline() == c.headline() => ()
+    _ => (self.emit)(@ui.Core(@core.AimElement(next)))
+  }
+}
+
+///|
+/// Offscreen shots only: ring `frame` (screen points, y up) with `chip`
+/// text over `backdrop` on a stand-in `screen`.
+pub fn Panels::stage_element_ring(
+  self : Panels,
+  frame : @core.PanelFrame,
+  chip : String,
+  screen~ : @core.PanelFrame,
+  backdrop? : (@AppKit.NSView, @core.PanelFrame),
+) -> Unit {
+  guard self.offscreen else { return }
+  self.ring.stage(frame, chip, screen~, backdrop?)
+}
+
+///|
+/// Offscreen shots only: write the ring overlay to a PNG.
+pub fn Panels::capture_ring_png(self : Panels, path : String) -> Bool {
+  self.offscreen && self.ring.capture_png(path)
+}
+
+///|
+/// Whether the element ring is up.
+pub fn Panels::ring_shown(self : Panels) -> Bool {
+  self.ring.is_shown()
 }
 
 ///|
@@ -1639,7 +1876,12 @@ fn Panels::sync_rail(
     return
   }
   if @core.note_starts(prev~, next~) {
-    rail.capture(allow_enhanced_ui~)
+    // A point note (seeking or on its element) has no selection to read.
+    if mode_aim(next) != Off {
+      rail.clear()
+    } else {
+      rail.capture(allow_enhanced_ui~)
+    }
   }
 }
 
@@ -1660,6 +1902,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.sync_reduce_motion()
   ignore(self.sync_theme())
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
+  self.sync_element(world)
   if self.underline.is_shown() &&
     world.mode is Notice(notice, ..) &&
     (
@@ -1707,6 +1950,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   }
   if @core.mode_ends_note(world.mode) {
     self.passage_tie = @core.Free
+    self.passage_is_element = false
   }
   let underline_only = self.sync_underline(world)
   if @core.mode_hides_card(world.mode) || underline_only {
@@ -1959,6 +2203,11 @@ pub fn Panels::close(self : Panels) -> Unit {
   }
   @sys.sp_restore_enhanced_ui()
   self.underline.close()
+  self.ring.close()
+  if self.aim_timer is Some(t) {
+    t.invalidate()
+    self.aim_timer = None
+  }
   self.tally.close()
   self.card_root.dispose()
   self.card_surface.close()

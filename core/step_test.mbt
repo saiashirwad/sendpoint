@@ -35,7 +35,7 @@ fn run(
 test "typed note lands in active queue" {
   let (w, fx) = run([
     @core.Select(stack_id(2)),
-    @core.Capture(selection="quoted"),
+    @core.Capture(selection="quoted", aim=Off),
     @core.Edit("thought"),
     @core.Commit,
   ])
@@ -49,7 +49,7 @@ test "typed note lands in active queue" {
 ///|
 test "switching queue while drafting moves the destination" {
   let (w, _) = run([
-    @core.Capture(selection="q"),
+    @core.Capture(selection="q", aim=Off),
     @core.Select(stack_id(3)),
     @core.Edit("b"),
     @core.Commit,
@@ -61,7 +61,7 @@ test "switching queue while drafting moves the destination" {
 ///|
 test "late selection fills an empty quote but never replaces one" {
   let (w, _) = run([
-    @core.Capture(selection=""),
+    @core.Capture(selection="", aim=Off),
     @core.Edit("b"),
     @core.Quoted("late"),
     @core.Quoted("later"),
@@ -82,7 +82,7 @@ test "stray Quoted while idle is ignored" {
 ///|
 test "empty note is dropped" {
   let (w, fx) = run([
-    @core.Capture(selection="  "),
+    @core.Capture(selection="  ", aim=Off),
     @core.Edit("\n"),
     @core.Commit,
   ])
@@ -93,7 +93,7 @@ test "empty note is dropped" {
 ///|
 test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, heard=true, "hello there"),
   ])
@@ -111,7 +111,7 @@ test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
 ///|
 test "VoicePreview closes when PreviewElapsed matches" {
   let (w, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, heard=true, "hello there"),
   ])
@@ -124,7 +124,7 @@ test "VoicePreview closes when PreviewElapsed matches" {
 ///|
 test "preview_click_event closes VoicePreview on outside click and edits on inside click" {
   let (w, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1300L),
     @core.Final(take=1, heard=true, "keep this note"),
   ])
@@ -192,7 +192,7 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
 ///|
 test "hybrid voice: tap < 250ms latches until second tap" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1120L),
   ])
   assert_eq(
@@ -207,7 +207,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
   assert_eq(fx, [@core.MicStart(take=1)])
   let (done, more) = run(
     [
-      @core.SpeakDown(selection="", now_ms=2000L),
+      @core.SpeakDown(selection="", now_ms=2000L, aim=Off),
       @core.SpeakUp(now_ms=2080L),
       @core.Final(take=1, heard=true, "said"),
     ],
@@ -226,7 +226,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
 ///|
 test "EditVoicePreview pops saved note back into Drafting without duplicating" {
   let (w1, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=100L),
+    @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
     @core.SpeakUp(now_ms=500L),
     @core.Final(take=1, heard=true, "typo text"),
   ])
@@ -244,7 +244,7 @@ test "EditVoicePreview pops saved note back into Drafting without duplicating" {
 ///|
 test "DiscardVoicePreview removes just-saved note and returns to Idle" {
   let (w1, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=100L),
+    @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
     @core.SpeakUp(now_ms=500L),
     @core.Final(take=1, heard=true, "accidental"),
   ])
@@ -257,9 +257,9 @@ test "DiscardVoicePreview removes just-saved note and returns to Idle" {
 ///|
 test "speaking into an open card appends and keeps it open" {
   let (w, fx) = run([
-    @core.Capture(selection="q"),
+    @core.Capture(selection="q", aim=Off),
     @core.Edit("typed"),
-    @core.SpeakDown(selection="ignored", now_ms=0L),
+    @core.SpeakDown(selection="ignored", now_ms=0L, aim=Off),
     @core.SpeakUp(now_ms=400L),
     @core.Final(take=1, heard=true, "hello there"),
   ])
@@ -278,7 +278,7 @@ test "speaking into an open card appends and keeps it open" {
 ///|
 test "hearing nothing shows a brief notice, saves nothing, then closes" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel", now_ms=0L),
+    @core.SpeakDown(selection="sel", now_ms=0L, aim=Off),
     @core.SpeakUp(now_ms=400L),
     @core.Final(take=1, heard=true, " "),
   ])
@@ -297,7 +297,7 @@ test "hearing nothing shows a brief notice, saves nothing, then closes" {
 test "VoiceSetup supports RetryVoice and switching to typing" {
   let (w0, _) = run(
     [
-      @core.SpeakDown(selection="q", now_ms=0L),
+      @core.SpeakDown(selection="q", now_ms=0L, aim=Off),
       @core.VoiceChanged(@core.Unavailable("Offline")),
     ],
     start=@core.World::default(),
@@ -320,10 +320,10 @@ test "VoiceSetup supports RetryVoice and switching to typing" {
 ///|
 test "Paste from Capture auto-commits active draft and pastes full queue" {
   let (w1, _) = run([
-    @core.Capture(selection="q1"),
+    @core.Capture(selection="q1", aim=Off),
     @core.Edit("first"),
     @core.Commit,
-    @core.Capture(selection="q2"),
+    @core.Capture(selection="q2", aim=Off),
     @core.Edit("second draft"),
   ])
   let (w2, fx2) = run([@core.Paste(target_editable=true)], start=w1)
@@ -339,7 +339,7 @@ test "Paste from Capture auto-commits active draft and pastes full queue" {
 ///|
 test "Paste when target is not editable keeps queue intact and copies to clipboard" {
   let (w1, _) = run([
-    @core.Capture(selection="q1"),
+    @core.Capture(selection="q1", aim=Off),
     @core.Edit("keep me"),
     @core.Commit,
   ])
@@ -357,7 +357,7 @@ test "Paste when target is not editable keeps queue intact and copies to clipboa
 ///|
 test "Clear shows undoable PasteToast and UndoPaste restores cleared notes" {
   let (w1, _) = run([
-    @core.Capture(selection=""),
+    @core.Capture(selection="", aim=Off),
     @core.Edit("note 1"),
     @core.Commit,
   ])
@@ -384,7 +384,7 @@ test "Clear shows undoable PasteToast and UndoPaste restores cleared notes" {
 ///|
 test "DetachNoteExcerpt removes quote from queued note without deleting body" {
   let (w1, _) = run([
-    @core.Capture(selection="accidental quote"),
+    @core.Capture(selection="accidental quote", aim=Off),
     @core.Edit("keep body"),
     @core.Commit,
   ])
@@ -413,14 +413,17 @@ test "SetShortcut deduplicates conflicts and SetVoiceModel reloads" {
 ///|
 test "voice failure while recording a saved note shows a notice and unloads voice" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.VoiceFailed(take=1, MicUnavailable),
   ])
   assert_eq(w.mode, @core.Notice("Microphone didn't start", notice_id=1))
   assert_eq(w.voice, @core.Unavailable("Microphone didn't start"))
   assert_eq(fx, [@core.MicStart(take=1), @core.ExpirePreview(1)])
   // The next Speak reloads the model instead of recording.
-  let (w2, fx2) = run([@core.SpeakDown(selection="", now_ms=5000L)], start=w)
+  let (w2, fx2) = run(
+    [@core.SpeakDown(selection="", now_ms=5000L, aim=Off)],
+    start=w,
+  )
   assert_true(w2.mode is VoiceSetup(_, save=true))
   assert_eq(fx2, [@core.ReloadVoiceModel(w.config.voice_model)])
 }
@@ -428,7 +431,7 @@ test "voice failure while recording a saved note shows a notice and unloads voic
 ///|
 test "voice failure after release reports a missing model" {
   let (w, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=2000L),
     @core.VoiceFailed(take=1, ModelNotLoaded),
   ])
@@ -438,9 +441,9 @@ test "voice failure after release reports a missing model" {
 ///|
 test "voice failure while drafting keeps the draft and shows the reason" {
   let (w, fx) = run([
-    @core.Capture(selection="q"),
+    @core.Capture(selection="q", aim=Off),
     @core.Edit("typed"),
-    @core.SpeakDown(selection="", now_ms=1000L),
+    @core.SpeakDown(selection="", now_ms=1000L, aim=Off),
     @core.VoiceFailed(take=1, MicUnavailable),
   ])
   assert_eq(
@@ -454,7 +457,7 @@ test "voice failure while drafting keeps the draft and shows the reason" {
 ///|
 test "voice failure from a stale take is ignored" {
   let (w, fx) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.VoiceFailed(take=0, ModelNotLoaded),
   ])
   assert_true(w.mode is Recording(_, ..))
@@ -474,7 +477,7 @@ test "the mic stays warm only while voice is ready and the config allows it" {
 ///|
 test "a phantom phrase from a take with no speech records nothing" {
   let (w, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakDown(selection="sel", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=2000L),
     @core.Final(take=1, heard=false, "Thank you."),
   ])
@@ -589,12 +592,15 @@ test "dictation: before voice is ready it loads and only shows a notice" {
 test "dictation and Speak takes ignore each other's key" {
   let (dictating, _) = run([@core.DictateDown(now_ms=0L, target_editable=true)])
   let (still, fx) = run(
-    [@core.SpeakDown(selection="", now_ms=10L), @core.SpeakUp(now_ms=900L)],
+    [
+      @core.SpeakDown(selection="", now_ms=10L, aim=Off),
+      @core.SpeakUp(now_ms=900L),
+    ],
     start=dictating,
   )
   assert_eq(still.mode, dictating.mode)
   assert_eq(fx, [])
-  let (speaking, _) = run([@core.SpeakDown(selection="q", now_ms=0L)])
+  let (speaking, _) = run([@core.SpeakDown(selection="q", now_ms=0L, aim=Off)])
   let (same, more) = run(
     [
       @core.DictateDown(now_ms=10L, target_editable=true),
@@ -609,7 +615,7 @@ test "dictation and Speak takes ignore each other's key" {
 
 ///|
 test "dictation does nothing while a note is being drafted" {
-  let (drafting, _) = run([@core.Capture(selection="")])
+  let (drafting, _) = run([@core.Capture(selection="", aim=Off)])
   let (w, fx) = run(
     [@core.DictateDown(now_ms=0L, target_editable=true)],
     start=drafting,
@@ -633,4 +639,187 @@ test "SetAppearance saves the choice, and does nothing when unchanged" {
   assert_eq(effs, [SaveConfig])
   let (_, again) = @core.step(w1, SetAppearance(Dark))
   assert_eq(again, [])
+}
+
+///|
+fn button_anchor(label : String) -> @core.ElementAnchor {
+  {
+    app: "Finder",
+    role: "button",
+    label,
+    help: "",
+    window: "texoport",
+    page: "",
+    link: "",
+    file: "",
+    dom: "",
+    frame: { x: 1.0, y: 2.0, w: 3.0, h: 4.0, },
+  }
+}
+
+///|
+test "point speak take saves an element note with the transcript" {
+  let el = button_anchor("Share")
+  let (w, fx) = run([
+    @core.SpeakDown(selection="ignored", now_ms=100L, aim=On(el)),
+    @core.SpeakUp(now_ms=900L),
+    @core.Final(take=1, heard=true, "this is wrong"),
+  ])
+  let expected = @core.Note::new(body="this is wrong", element=el)
+  assert_eq(w.stack(stack_id(0)).notes, [expected])
+  assert_eq(w.mode, @core.VoicePreview(expected, preview_id=1))
+  assert_true(fx.contains(@core.Save))
+  assert_true(!@core.floats_voice_tab(w.mode))
+}
+
+///|
+test "point take hangs its tab under the element, not the floor" {
+  let el = button_anchor("Share")
+  let (w, _) = run([@core.SpeakDown(selection="", now_ms=100L, aim=On(el))])
+  assert_true(!@core.floats_voice_tab(w.mode))
+  let (plain, _) = run([@core.SpeakDown(selection="", now_ms=100L, aim=Off)])
+  assert_true(@core.floats_voice_tab(plain.mode))
+}
+
+///|
+test "AimElement replaces the element while recording and setup" {
+  let first = button_anchor("Share")
+  let second = button_anchor("Done")
+  let (w, _) = run([
+    @core.SpeakDown(selection="", now_ms=100L, aim=On(first)),
+    @core.AimElement(second),
+  ])
+  match w.mode {
+    Recording(d, ..) => assert_eq(d.element(), Some(second))
+    _ => fail("expected Recording")
+  }
+  let (setup, _) = run(
+    [
+      @core.SpeakDown(selection="", now_ms=100L, aim=On(first)),
+      @core.AimElement(second),
+    ],
+    start=@core.World::default(),
+  )
+  match setup.mode {
+    VoiceSetup(d, ..) => assert_eq(d.element(), Some(second))
+    _ => fail("expected VoiceSetup")
+  }
+  // A late quote cannot overwrite an element draft.
+  let (q, _) = run([@core.Quoted("text")], start=w)
+  assert_eq(q.mode, w.mode)
+}
+
+///|
+test "AimElement is ignored for a plain take" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
+    @core.AimElement(button_anchor("Share")),
+  ])
+  match w.mode {
+    Recording(d, ..) => {
+      assert_eq(d.element(), None)
+      assert_eq(d.quote, "sel")
+    }
+    _ => fail("expected Recording")
+  }
+  let (idle, _) = run([@core.AimElement(button_anchor("Share"))])
+  assert_eq(idle.mode, @core.Idle)
+}
+
+///|
+test "typed point note commits with its element" {
+  let el = button_anchor("Share")
+  let (w, fx) = run([
+    @core.Capture(selection="ignored", aim=On(el)),
+    @core.AimElement(button_anchor("Share")),
+    @core.Commit,
+  ])
+  // An element alone counts as content.
+  assert_eq(w.stack(stack_id(0)).notes, [@core.Note::new(element=el)])
+  assert_eq(fx, [@core.Save])
+  let (w2, _) = run([
+    @core.Capture(selection="", aim=On(el)),
+    @core.Edit("  fix the label "),
+    @core.Commit,
+  ])
+  assert_eq(w2.stack(stack_id(0)).notes, [
+    @core.Note::new(body="fix the label", element=el),
+  ])
+}
+
+///|
+test "paste exports a passage note and an element note together" {
+  let el = button_anchor("Share")
+  let (w, fx) = run([
+    @core.Capture(selection="a passage", aim=Off),
+    @core.Edit("about it"),
+    @core.Commit,
+    @core.Capture(selection="", aim=On(el)),
+    @core.Edit("and this"),
+    @core.Commit,
+    @core.Paste(target_editable=true),
+  ])
+  assert_eq(w.stack(stack_id(0)).notes, [])
+  let pasted = fx.filter(fn(f) { f is PasteText(_) })
+  assert_eq(pasted, [
+    @core.PasteText(
+      "> a passage\n\nabout it\n\n---\n\n> Element: Finder · texoport · button \"Share\"\n\nand this",
+    ),
+  ])
+}
+
+///|
+test "a seeking point take records, then takes the first element that answers" {
+  let el = button_anchor("Share")
+  let (w, _) = run([
+    @core.SpeakDown(selection="ignored", now_ms=100L, aim=Seeking),
+  ])
+  match w.mode {
+    Recording(d, ..) => {
+      assert_eq(d.aim, Seeking)
+      assert_eq(d.quote, "")
+      assert_true(d.pointing())
+    }
+    _ => fail("expected Recording")
+  }
+  // Until an element answers, the tab floats at the bottom of the screen.
+  assert_true(@core.floats_voice_tab(w.mode))
+  let (w, _) = @core.step(w, @core.AimElement(el))
+  assert_true(!@core.floats_voice_tab(w.mode))
+  let (w, _) = @core.step(w, @core.SpeakUp(now_ms=900L))
+  let (w, _) = @core.step(w, @core.Final(take=1, heard=true, "too small"))
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(body="too small", element=el),
+  ])
+}
+
+///|
+test "a seeking typed point note never takes the copied selection" {
+  let el = button_anchor("Share")
+  let (w, _) = run([
+    @core.Capture(selection="", aim=Seeking),
+    @core.Quoted("copied text"),
+  ])
+  match w.mode {
+    Drafting(d, ..) => {
+      assert_eq(d.quote, "")
+      assert_eq(d.aim, Seeking)
+    }
+    _ => fail("expected Drafting")
+  }
+  let (w, _) = @core.step(w, @core.AimElement(el))
+  match w.mode {
+    Drafting(d, ..) => assert_eq(d.element(), Some(el))
+    _ => fail("expected Drafting")
+  }
+}
+
+///|
+test "a point take where no element ever answered keeps its words" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="", now_ms=100L, aim=Seeking),
+    @core.SpeakUp(now_ms=900L),
+    @core.Final(take=1, heard=true, "still here"),
+  ])
+  assert_eq(w.stack(stack_id(0)).notes, [@core.Note::new(body="still here")])
 }

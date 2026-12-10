@@ -1271,7 +1271,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     // 3. Speak a note (⌘E): the voice tab under item 1, live
     let (w_down, _) = @core.step(
       st.val.world,
-      @core.SpeakDown(selection=q1, now_ms=0L),
+      @core.SpeakDown(selection=q1, now_ms=0L, aim=Off),
     )
     let (w_rec, _) = @core.step(w_down, @core.SpeakUp(now_ms=80L))
     cam.hide_cursor()
@@ -1315,7 +1315,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
     cam.hide_cursor()
     set_hud("⌃⌘N")
-    set_world(@core.step(st.val.world, @core.Capture(selection=q2)).0)
+    set_world(@core.step(st.val.world, @core.Capture(selection=q2, aim=Off)).0)
     play(0.3, _ => ())
     set_hud("")
 

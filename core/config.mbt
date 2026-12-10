@@ -1,5 +1,5 @@
 ///|
-/// Sendpoint configuration: 4 global shortcuts and voice model.
+/// Sendpoint configuration: 6 global shortcuts and voice model.
 
 ///|
 pub let stack_count : Int32 = 4
@@ -11,11 +11,15 @@ pub(all) enum Action {
   Speak
   Paste
   Clear
+  /// Typed note about the element under the pointer.
+  PointNote
+  /// Spoken note about the element under the pointer.
+  PointSpeak
 }
 
 ///|
 pub fn Action::all() -> ReadOnlyArray[Action] {
-  [Note, Speak, Paste, Clear]
+  [Note, Speak, Paste, Clear, PointNote, PointSpeak]
 }
 
 ///|
@@ -25,6 +29,8 @@ pub fn Action::index(self : Action) -> Int32 {
     Speak => 1
     Paste => 2
     Clear => 3
+    PointNote => 4
+    PointSpeak => 5
   }
 }
 
@@ -35,6 +41,8 @@ pub fn Action::name(self : Action) -> String {
     Speak => "speak"
     Paste => "paste"
     Clear => "clear"
+    PointNote => "point_note"
+    PointSpeak => "point_speak"
   }
 }
 
@@ -136,6 +144,8 @@ pub fn Config::default() -> Config {
       Some({ code: 14, mods: Mods::cmd(), }), // speak     ⌘E
       Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste     ⌃⌘V
       None, // clear     unbound by default
+      Some({ code: 45, mods: Mods::ctrl() | Mods::cmd() | Mods::opt(), }), // point_note  ⌥⌃⌘N
+      Some({ code: 50, mods: Mods::cmd(), }), // point_speak ⌘`
     ]),
     dictate: Some(RightOption),
     voice_model: "parakeet-unified-en-0.6b-int8",
@@ -464,12 +474,16 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
       ("keys", "note")
       | ("keys", "speak")
       | ("keys", "paste")
-      | ("keys", "clear") => {
+      | ("keys", "clear")
+      | ("keys", "point_note")
+      | ("keys", "point_speak") => {
         let idx = match k {
           "note" => 0
           "speak" => 1
           "paste" => 2
-          _ => 3
+          "clear" => 3
+          "point_note" => 4
+          _ => 5
         }
         if trimmed(val).is_empty() {
           keys[idx] = None

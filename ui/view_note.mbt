@@ -106,6 +106,16 @@ pub fn note_shows_excerpt(quote : String, beside_passage : Bool) -> Bool {
 }
 
 ///|
+/// The one line a note shows about what it is for: its element's headline, or
+/// its quoted passage.
+pub fn excerpt_line(quote : String, element : @core.ElementAnchor?) -> String {
+  match element {
+    Some(el) => el.headline()
+    None => quote
+  }
+}
+
+///|
 /// The slim note for the current mode (see `shows_note`).
 fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = m.theme.inks()
@@ -124,16 +134,32 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           ),
         ]
       }
-      note_row(m, d.quote, d.body, "Add a note…", true, ret, note_return_w)
+      note_row(
+        m,
+        excerpt_line(d.quote, d.element()),
+        d.body,
+        "Add a note…",
+        true,
+        ret,
+        note_return_w,
+      )
     }
     // Typing into it is "type instead": the first keystroke leaves the
     // voice setup for the note (see `update_model`).
     VoiceSetup(d, ..) =>
-      note_row(m, d.quote, d.body, "Type instead…", true, [], note_return_w)
+      note_row(
+        m,
+        excerpt_line(d.quote, d.element()),
+        d.body,
+        "Type instead…",
+        true,
+        [],
+        note_return_w,
+      )
     VoicePreview(note, ..) =>
       note_row(
         m,
-        note.quote,
+        excerpt_line(note.quote, note.element),
         note.body,
         "",
         false,

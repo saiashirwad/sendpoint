@@ -49,6 +49,8 @@ test "format_config and parse_config round-trip" {
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
       #|clear = ""
+      #|point_note = "ctrl+opt+cmd+n"
+      #|point_speak = "cmd+`"
       #|dictate = "right_option"
       #|
       #|[voice]
@@ -175,7 +177,15 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
     (cfg.keys, cfg.voice_model, warnings),
     content=(
       #|(
-      #|  <FixedArray: [Some({ code: 40, mods: Mods(256) }), None, None, None]>,
+      #|  <FixedArray:
+      #|    [
+      #|      Some({ code: 40, mods: Mods(256) }),
+      #|      None,
+      #|      None,
+      #|      None,
+      #|      Some({ code: 45, mods: Mods(6400) }),
+      #|      Some({ code: 50, mods: Mods(256) }),
+      #|    ]>,
       #|  "parakeet-unified-en-0.6b-int8",
       #|  [
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },

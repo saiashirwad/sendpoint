@@ -44,6 +44,8 @@ pub fn sp_bridge_check() -> Bool
 
 pub fn sp_default_voice_model() -> String
 
+pub fn sp_element_at(Double, Double, Double, allow_enhanced_ui? : Bool, pid? : Int32) -> ElementHit?
+
 pub fn sp_enhanced_ui_used_for_pid(Int32) -> Bool
 
 pub fn sp_eprintln(String) -> Unit
@@ -90,9 +92,19 @@ pub fn sp_speech_stop(Int32, String, Int32) -> Unit
 
 pub fn sp_transcribe_file(String, String) -> Result[(Bool, String), String]
 
+pub fn sp_window_pids_at(Double, Double) -> Array[Int32]
+
 // Errors
 
 // Types and methods
+pub(all) struct ElementHit {
+  pid : Int32
+  app : String
+  chain : Array[@core.AxNode]
+  calls : Int32
+  elapsed_ms : Double
+}
+
 pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
