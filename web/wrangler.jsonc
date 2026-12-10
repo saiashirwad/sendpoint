@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Same Worker and domain as the old site, so a deploy from here replaces it.
+  "name": "sendpoint",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/download", "/download/"]
+  },
+  "routes": [{ "pattern": "sendpoint.app", "custom_domain": true }]
+}
