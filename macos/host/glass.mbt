@@ -1062,6 +1062,10 @@ pub fn register_glass_view(
       create=fn() {
         let id = (ops.create_node)(@UiNative.NativeKind::Custom("glass"))
         if surface.view_of(id) is Some(v) {
+          // A custom node is an interactive view that keeps every mouse-down
+          // it is hit with. Glass only paints: let the click reach the
+          // pressable it sits on (a keycap, a model segment).
+          ignore(v.set_hit_test_passthrough(true))
           let g = GlassView::new(live~)
           v.add_subview(g.view())
           glasses[id] = (g, { val: 0.0, }, { val: false, })

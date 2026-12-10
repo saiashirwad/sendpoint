@@ -205,21 +205,24 @@ fn handle_final(
         [],
       )
     _ if trimmed(next_draft.body).is_empty() => notice(nothing_recorded, [])
-    IntoApp(editable=true) =>
-      (
-        { ..w, mode: Idle, meter: Meter::empty(), },
-        [PasteText(trimmed(next_draft.body))],
-      )
-    IntoApp(editable=false) =>
-      notice(no_text_field_copied, [CopyText(trimmed(next_draft.body))])
-    IntoStack => preview([draft_to_note(next_draft)])
+    IntoApp(editable=true) => {
+      // With a passage, the note as it would paste; else just the words.
+      let text = match next_draft.target {
+        Free => trimmed(next_draft.body)
+        Passage(_) | Seeking | Element(_) =>
+          compose([draft_to_note(next_draft)])
+      }
+      ({ ..w, mode: Idle, meter: Meter::empty(), }, [PasteText(text)])
+    }
+    // Nowhere to paste: keep it as a note.
+    IntoStack | IntoApp(editable=false) => preview([draft_to_note(next_draft)])
   }
 }
 
 ///|
 /// A take that failed: voice is marked unavailable with the reason, so the
-/// next Speak reloads it. A saved voice note or dictation shows the reason as
-/// a notice; a note being drafted keeps its text and shows the reason with
+/// next take reloads it. A saved voice note or talk-key take shows the reason
+/// as a notice; a note being drafted keeps its text and shows the reason with
 /// Retry.
 fn handle_voice_failure(
   w : World,
@@ -319,9 +322,9 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
       } else {
         Some(start_take(w, point_draft(selection, aim), IntoStack, now_ms))
       }
-    // Dictation never opens the focus-taking setup card: while voice gets
+    // The talk key never opens the focus-taking setup card: while voice gets
     // ready it only says so.
-    DictateDown(now_ms~, target_editable~) =>
+    DictateDown(selection~, now_ms~, target_editable~) =>
       if w.voice != Ready {
         let (voice, effs) = voice_load(w)
         let next_seq = w.toast_seq + 1
@@ -339,7 +342,12 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
         )
       } else {
         Some(
-          start_take(w, Draft::new(), IntoApp(editable=target_editable), now_ms),
+          start_take(
+            w,
+            Draft::new(target=Target::passage(selection)),
+            IntoApp(editable=target_editable),
+            now_ms,
+          ),
         )
       }
     ToggleDrawer =>
@@ -628,9 +636,7 @@ fn step_recording(
   down_ms : Int64,
   event : Event,
 ) -> (World, Array[Effect])? {
-  // Each take answers only the key that started it.
-  let dictating = dest is IntoApp(..)
-  let stop = fn() {
+  let stop = fn(dest : VoiceDest) {
     let cuts = closed.map(fn(s) { s.until_frame })
     Some(
       (
@@ -639,63 +645,79 @@ fn step_recording(
       ),
     )
   }
-  let release = fn(now_ms : Int64) {
-    if now_ms - down_ms >= hybrid_hold_threshold_ms {
-      stop()
-    } else {
-      Some(
-        (
-          {
-            ..w,
-            mode: Recording(draft, closed~, dest~, latched=true, down_ms~),
-          },
-          [],
-        ),
-      )
+  let latch = fn(dest : VoiceDest) {
+    Some(
+      (
+        { ..w, mode: Recording(draft, closed~, dest~, latched=true, down_ms~), },
+        [],
+      ),
+    )
+  }
+  let held = fn(now_ms : Int64) { now_ms - down_ms >= hybrid_hold_threshold_ms }
+  // Where the open part began: the last split, or the take's first frame.
+  let last_frame = match closed.last() {
+    Some(s) => s.until_frame
+    None => 0
+  }
+  // Split the take at `frame`, opening `next`. With no audio since the last
+  // split there is no part to close, so `next` just replaces the open one.
+  let open_part = fn(next : Draft, frame : Int32) {
+    let closed = closed.copy()
+    if frame > last_frame {
+      closed.push({ draft, until_frame: frame, })
     }
+    Some(
+      ({ ..w, mode: Recording(next, closed~, dest~, latched~, down_ms~), }, []),
+    )
   }
   match event {
-    SpeakDown(..) if latched && !dictating => stop()
-    DictateDown(..) if latched && dictating => stop()
-    SpeakUp(now_ms~) if !latched && !dictating => release(now_ms)
-    DictateUp(now_ms~) if !latched && dictating => release(now_ms)
-    DictateAbort if !latched && dictating =>
-      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
-    SpeakStopNow => stop()
-    MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
-    Reselect(selection~, frame~) => {
-      let last_frame = match closed.last() {
-        Some(s) => s.until_frame
-        None => 0
+    // A latched take stops on the next press of either voice key.
+    SpeakDown(..) | DictateDown(..) if latched => stop(dest)
+    // A held take answers only the key holding it. `IntoApp` means the talk
+    // key: its release decides where the take goes.
+    SpeakUp(now_ms~) if !latched =>
+      match dest {
+        IntoApp(_) => None
+        IntoStack | IntoNote =>
+          if held(now_ms) {
+            stop(dest)
+          } else {
+            latch(dest)
+          }
       }
-      if latched &&
-        dest is IntoStack &&
-        !draft.pointing() &&
+    DictateUp(now_ms~) if !latched =>
+      match dest {
+        IntoApp(editable~) =>
+          if !held(now_ms) {
+            latch(IntoStack)
+          } else if editable {
+            stop(dest)
+          } else {
+            stop(IntoStack)
+          }
+        IntoStack | IntoNote => None
+      }
+    DictateAbort if !latched && dest is IntoApp(_) =>
+      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    SpeakStopNow => stop(dest)
+    MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
+    Reselect(selection~, frame~) =>
+      if w.mode.splits_on_selection() &&
         !trimmed(selection).is_empty() &&
         trimmed(selection) != trimmed(draft.quote()) &&
-        frame > 0 &&
         frame > last_frame {
-        let closed = closed.copy()
-        closed.push({ draft, until_frame: frame, })
-        Some(
-          (
-            {
-              ..w,
-              mode: Recording(
-                Draft::new(target=Target::passage(selection)),
-                closed~,
-                dest~,
-                latched~,
-                down_ms~,
-              ),
-            },
-            [],
-          ),
-        )
+        open_part(Draft::new(target=Target::passage(selection)), frame)
       } else {
         Some((w, []))
       }
-    }
+    PointMark(aim~, frame~) if w.mode.is_latched_stack_take() && aim != Off =>
+      // With neither voice key bound, the point key is the only way left to
+      // close the microphone, so it still stops.
+      if w.record.config.dictate is None && w.record.config.key(Speak) is None {
+        stop(dest)
+      } else {
+        open_part(point_draft("", aim), frame)
+      }
     Final(take~, heard~, parts) =>
       Some(handle_final(w, draft, closed, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>

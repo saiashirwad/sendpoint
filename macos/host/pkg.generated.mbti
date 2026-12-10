@@ -88,7 +88,7 @@ pub fn system_theme() -> @ui.Theme
 
 pub fn unbezel_slip_fields(@UiAppKit.AppKitSurface) -> Unit
 
-pub fn watch_dictate_key(key~ : () -> @core.DictateKey?, on_signal~ : (@core.DictateSignal) -> Unit) -> Unit
+pub fn watch_dictate_key(key~ : () -> @core.DictateKey?, on_signal~ : (@core.DictateSignal, Int64) -> Unit) -> Unit
 
 pub fn write_text_atomic(String, String) -> Unit raise IoError
 
@@ -114,8 +114,8 @@ pub struct AppController[H] {
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
 pub fn[H : Host] AppController::load_config_once(Self[H], default_voice_model? : @core.VoiceModel?) -> Bool
 pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
-pub fn[H : Host] AppController::on_dictate(Self[H], @core.DictateSignal, ts_ms? : Int64) -> Unit
-pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, ts_ms? : Int64) -> Unit
+pub fn[H : Host] AppController::on_dictate(Self[H], @core.DictateSignal, read_sel~ : () -> String?, ts_ms? : Int64) -> Unit
+pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, frame? : () -> Int32, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit
 pub fn[H : Host] AppController::render(Self[H]) -> Unit
 pub fn[H : Host] AppController::save_config(Self[H]) -> Unit

@@ -414,18 +414,10 @@ pub fn card_height_for_world(
   tie : @core.PassageTie,
   note_text_h : Double,
 ) -> Double {
-  let quote_hidden = tie.beside_passage()
+  let excerpt = @ui.note_excerpt(world, beside_passage=tie.beside_passage())
+    is Some(_)
   if @ui.shows_note(world, tie.uses_underline()) {
-    let quote = match world.mode {
-      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
-      VoicePreview(..) =>
-        world.preview_note().map(fn(note) { note.quote() }).unwrap_or("")
-      _ => ""
-    }
-    return @ui.note_height(
-      content_h=note_text_h,
-      excerpt=@ui.note_shows_excerpt(quote, quote_hidden),
-    )
+    return @ui.note_height(content_h=note_text_h, excerpt~)
   }
   match world.mode {
     Notice(_, ..) => return 36.0
@@ -438,21 +430,13 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    // One row per shortcut, plus Dictate, Voice language and Appearance.
+    // One row per shortcut, plus Talk, Voice language and Appearance.
     let rows = (@core.Action::all().length() + 3).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
   let line_h = @ui.note_line_h
   let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..) =>
-      (
-        if @ui.note_shows_excerpt(d.quote(), quote_hidden) {
-          24.0 + gap
-        } else {
-          0.0
-        },
-        64.0,
-      )
+    VoiceSetup(_, ..) => (if excerpt { 24.0 + gap } else { 0.0 }, 64.0)
     _ => (0.0, (@ui.note_max_lines.to_double() * line_h).max(64.0))
   }
   pad + quote_row + body + gap + footer
@@ -1674,25 +1658,40 @@ let aim_period_s : Double = 0.066
 let reselect_period_s : Double = 0.25
 
 ///|
-/// Whether `mode` is a latched stack take that splits at selection changes:
-/// only those, never a held take, dictation, a note being spoken into, or a
-/// point take.
-fn reselect_wanted(mode : @core.Mode) -> Bool {
-  match mode {
-    Recording(d, dest~, latched~, ..) =>
-      latched && dest is IntoStack && !d.pointing()
+/// Whether the take moved to a new passage between two renders: both
+/// recordings, now about the selected text, with a different quote.
+fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
+  match (prev, next) {
+    (Recording(a, ..), Recording(b, ..)) =>
+      a.quote() != b.quote() && !b.pointing()
     _ => false
   }
 }
 
 ///|
-/// Whether the take moved to a new passage between two renders: both
-/// recordings, about the selected text, with a different quote.
-fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
+/// Whether a point mark opened a new element part between two renders.
+fn take_marked(prev : @core.Mode, next : @core.Mode) -> Bool {
   match (prev, next) {
-    (Recording(a, ..), Recording(b, ..)) =>
-      a.quote() != b.quote() && !a.pointing() && !b.pointing()
+    (Recording(a, closed=before, ..), Recording(b, closed=after, ..)) =>
+      b.pointing() && (after.length() > before.length() || !a.pointing())
     _ => false
+  }
+}
+
+///|
+/// A point mark leaves the last part behind: drop its passage or element so
+/// nothing follows it, and aim afresh.
+fn Panels::release_part(self : Panels) -> Unit {
+  if self.rail is Some(rail) {
+    rail.clear()
+  }
+  self.passage_tie = @core.Free
+  self.passage_is_element = false
+  self.passage = None
+  self.aim_locked = false
+  if self.aim_timer is Some(t) {
+    t.invalidate()
+    self.aim_timer = None
   }
 }
 
@@ -1742,6 +1741,21 @@ fn coarse_anchor(a : @core.ElementAnchor) -> Bool {
 }
 
 ///|
+/// What the ring marks: the aim of the take or note, and while a point note's
+/// transcript shows, the element it was spoken about (the note above it has
+/// no line naming it).
+fn ring_aim(world : @core.World) -> @core.Aim {
+  match world.mode {
+    VoicePreview(..) =>
+      match world.preview_note().bind(fn(note) { note.element() }) {
+        Some(el) => On(el)
+        None => Off
+      }
+    mode => mode_aim(mode)
+  }
+}
+
+///|
 /// Whether the aim loop hit-tests for `mode`: a point take until its first
 /// word locks the element, and a typed point note until its first element
 /// answers.
@@ -1774,7 +1788,7 @@ fn Panels::tie_element(self : Panels, anchor : @core.ElementAnchor) -> Unit {
 /// pointer until one answers; hidden for every other note), lock it once the
 /// take hears a word, and run the aim loop until then.
 fn Panels::sync_element(self : Panels, world : @core.World) -> Unit {
-  match mode_aim(world.mode) {
+  match ring_aim(world) {
     On(anchor) => {
       if !self.offscreen {
         self.ring.show(anchor)
@@ -1867,9 +1881,15 @@ fn Panels::aim(self : Panels) -> Unit {
 /// Run the selection watcher while a latched stack take can split, modelled
 /// on the aim loop: a timer that exists only in that mode.
 fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
-  let want = !self.offscreen && reselect_wanted(world.mode)
+  let want = !self.offscreen && world.mode.splits_on_selection()
   if want && self.reselect_timer is None {
-    self.selection_watch = @core.SelectionWatch::new()
+    // A take about a passage (or nothing) started on that selection. A point
+    // take never read one, so its first read is the baseline.
+    let seen = match world.mode {
+      Recording(d, ..) if !d.pointing() => Some(d.quote())
+      _ => None
+    }
+    self.selection_watch = @core.SelectionWatch::new(seen?)
     self.reselect_skip = 0
     self.reselect_timer = Some(
       self.timers.every(reselect_period_s, fn(_t) { self.reselect() }),
@@ -1884,12 +1904,7 @@ fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
 /// One watcher tick: read the frontmost selection (never our own card) and
 /// emit a `Reselect` once two reads agree, dated by the watch to the first.
 fn Panels::reselect(self : Panels) -> Unit {
-  let mode = self.current_mode.val
-  guard reselect_wanted(mode) else { return }
-  let current = match mode {
-    Recording(d, ..) => d.quote()
-    _ => return
-  }
+  guard self.current_mode.val.splits_on_selection() else { return }
   guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
   if self.reselect_skip > 0 {
     self.reselect_skip -= 1
@@ -1903,7 +1918,6 @@ fn Panels::reselect(self : Panels) -> Unit {
     period_s=reselect_period_s,
   )
   let (watch, ev) = self.selection_watch.read(
-    current~,
     read~,
     frame=@sys.sp_speech_frame_count(),
   )
@@ -2001,6 +2015,9 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.sync_reduce_motion()
   ignore(self.sync_theme())
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
+  if take_marked(true_prev_mode, world.mode) {
+    self.release_part()
+  }
   self.sync_element(world)
   self.sync_reselect(world)
   if self.underline.is_shown() &&

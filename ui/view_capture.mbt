@@ -227,20 +227,15 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 ///|
 /// Fallback voice-setup card when there is no passage bounds or the voice
 /// model is unavailable (carries progress bar, Retry, and Open Mic Settings).
-fn voice_setup_card_view(
-  m : CardModel,
-  draft : @core.Draft,
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+fn voice_setup_card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if note_shows_excerpt(
-      excerpt_line(draft.quote(), draft.element()),
-      m.passage_tie.beside_passage(),
-    ) {
+  if note_excerpt(m.world, beside_passage=m.passage_tie.beside_passage())
+    is Some(quote) {
     kids.push(
       @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", [
         @UiNative.label(
-          single_line_excerpt(excerpt_line(draft.quote(), draft.element()), 200),
+          single_line_excerpt(quote, 200),
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,
@@ -278,7 +273,7 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   match m.world.mode {
     VoicePreview(..) if m.world.preview_note() is Some(note) =>
       preview_capsule_view(note, m.theme)
-    VoiceSetup(d, ..) => voice_setup_card_view(m, d)
+    VoiceSetup(_, ..) => voice_setup_card_view(m)
     _ => card_root([])
   }
 }

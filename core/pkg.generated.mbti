@@ -460,9 +460,10 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
-  DictateDown(now_ms~ : Int64, target_editable~ : Bool)
+  DictateDown(selection~ : String, now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
   DictateAbort
+  PointMark(aim~ : Aim, frame~ : Int32)
   MeterTick(Double)
   Reselect(selection~ : String, frame~ : Int32)
   Final(take~ : Int32, heard~ : Bool, Array[String])
@@ -527,9 +528,11 @@ pub(all) enum Mode {
   PasteToast(toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
+pub fn Mode::is_latched_stack_take(Self) -> Bool
 pub fn Mode::is_queue_open(Self) -> Bool
 pub fn Mode::is_resting(Self) -> Bool
 pub fn Mode::panel_view(Self) -> PanelView
+pub fn Mode::splits_on_selection(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub struct Mods(Int32)
@@ -610,10 +613,11 @@ pub(all) struct Record {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SelectionWatch {
+  seen : String?
   pending : (String, Int32)?
 }
-pub fn SelectionWatch::new() -> Self
-pub fn SelectionWatch::read(Self, current~ : String, read~ : String?, frame~ : Int32) -> (Self, Event?)
+pub fn SelectionWatch::new(seen? : String) -> Self
+pub fn SelectionWatch::read(Self, read~ : String?, frame~ : Int32) -> (Self, Event?)
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Shortcut {

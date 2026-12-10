@@ -1,5 +1,5 @@
 ///|
-/// Hold-to-dictate key: a bare modifier held on its own, read from raw
+/// The talk key: a bare modifier pressed on its own, read from raw
 /// `flagsChanged` events (Carbon hotkeys cannot bind a modifier alone).
 
 ///|
@@ -67,7 +67,7 @@ pub(all) enum DictateInput {
 ///|
 #derive(Eq, Debug)
 pub(all) enum DictateSignal {
-  /// The key went down on its own: start dictating.
+  /// The key went down on its own: start a take, or stop a latched one.
   Press
   /// The key came up after a clean press.
   Release

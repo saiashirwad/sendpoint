@@ -23,7 +23,7 @@ pub(all) enum Action {
 /// action's position here is its index in `Config::keys`.
 let bindings : Array[(Action, String, Shortcut?)] = [
   (Note, "note", Some({ code: 45, mods: Mods::ctrl() | Mods::cmd(), })), // ⌃⌘N
-  (Speak, "speak", Some({ code: 14, mods: Mods::cmd(), })), // ⌘E
+  (Speak, "speak", None), // unbound by default: the talk key speaks notes
   (Paste, "paste", Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), })), // ⌃⌘V
   (Clear, "clear", None), // unbound by default
   (
@@ -103,8 +103,8 @@ pub(all) struct Shortcut {
 #derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
-  /// `[keys] dictate`: modifier held alone to type speech into the focused
-  /// app; `None` turns dictation off.
+  /// `[keys] dictate`: the talk key, a modifier pressed on its own (hold to
+  /// paste into the focused app, tap to collect notes); `None` turns it off.
   dictate : DictateKey?
   voice_model : VoiceModel
   /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact

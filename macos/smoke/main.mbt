@@ -418,6 +418,48 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.Cancel)
 
+  // 7c. Talk key: a tap reads the selection through Accessibility and latches
+  // onto the stack; the point key then marks an element instead of stopping,
+  // and the next talk press stops.
+  ctrl.on_dictate(Press, read_sel=fn() { Some("Talked passage") }, ts_ms=4000L)
+  ctrl.on_dictate(Release, read_sel=fn() { None }, ts_ms=4100L)
+  smoke_require(
+    ctrl.world.mode ==
+    @core.Recording(
+      closed=[],
+      @core.Draft::new(target=Passage("Talked passage")),
+      dest=@core.IntoStack,
+      latched=true,
+      down_ms=4000L,
+    ),
+    root,
+    "talk tap latches onto the stack",
+  )
+  ctrl.on_key(
+    PointSpeak,
+    true,
+    counting_sel,
+    fn() { () },
+    point=fn() { Some(pointed) },
+    frame=fn() { 40 },
+    ts_ms=4500L,
+  )
+  smoke_require(
+    sel_reads.val == 1 &&
+    ctrl.world.mode is Recording(d, closed~, ..) &&
+    d.element() == Some(pointed) &&
+    closed.length() == 1,
+    root,
+    "point key marks an element during a latched take",
+  )
+  ctrl.on_dictate(Press, read_sel=fn() { None }, ts_ms=5000L)
+  smoke_require(
+    ctrl.world.mode is Transcribing(_, ..),
+    root,
+    "talk press stops the latched take",
+  )
+  ctrl.send(@core.Cancel)
+
   // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
   let expected_note_opt : @core.Shortcut? = Some(
     @core.Shortcut::parse("ctrl+cmd+n"),
@@ -1031,7 +1073,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         })
       }
     }
-    if !cs.click_testid("appearance-seg-2") {
+    if !cs.click_through_window_testid("appearance-seg-2") {
       @sys.sp_eprintln("UI smoke failed: could not click the Dark segment")
       @sys.sp_exit(1)
     }
@@ -1053,6 +1095,33 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: capture card-settings-appearance.png")
       @sys.sp_exit(1)
     }
+    // Every other control takes a click routed through the window too: the
+    // keys and wells drawn on them must not catch it.
+    let settings_outs : Array[@ui.Out] = []
+    emit_hook.val = fn(out) { settings_outs.push(out) }
+    for testid in ["voice-model-seg-1", "dictate-toggle"] {
+      if !cs.click_through_window_testid(testid) {
+        @sys.sp_eprintln("UI smoke failed: could not click \{testid}")
+        @sys.sp_exit(1)
+      }
+    }
+    emit_hook.val = fn(_) { () }
+    if !(settings_outs
+      is [@ui.Core(@core.SetVoiceModel(_)), @ui.Core(@core.SetDictateKey(_))]) {
+      @sys.sp_eprintln(
+        "UI smoke failed: model and Talk clicks emitted \{settings_outs.length()} events, want 2",
+      )
+      @sys.sp_exit(1)
+    }
+    panels.render(w_settings)
+    panels.flush()
+    if !cs.click_through_window_testid("shortcut-rec-note") ||
+      cs.text_by_testid("shortcut-rec-note-label") != Some("Type shortcut…") {
+      @sys.sp_eprintln("UI smoke failed: clicking a shortcut did not record")
+      @sys.sp_exit(1)
+    }
+    panels.send_card(@ui.CardMsg::ClearRecordShortcut)
+    panels.flush()
     panels.render(w_settings)
     panels.flush()
     panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
@@ -1442,6 +1511,41 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       !(panels.underline_state() is Some(Wave(_, seconds=4))) {
       fail("point take shows the card instead of the voice tab")
     }
+
+    // A point note, typed or spoken: the ring names the element, so the note
+    // is one row with no line about it.
+    let element_note_shot = (name : String, w : @core.World) => {
+      // Tied as on screen (`tie_element`): an approximate passage.
+      panels.stage_passage(Some(share.frame.w), last_line~, approximate=true)
+      panels.render(w)
+      panels.flush()
+      if cs.node_by_testid("excerpt-text") is Some(_) ||
+        cs.frame_by_testid("card-root").map(r => r.h) != Some(38.0) {
+        fail("\{name}: a point note is not one bare row")
+      }
+      if !cs.capture_window_png("\{shot_dir}/card-\{name}.png") {
+        fail("capture card-\{name}.png")
+      }
+    }
+    element_note_shot("element-note", {
+      ..w_draft,
+      mode: @core.Drafting(
+        @core.Draft::new(body="", target=Element(share)),
+        queue_open=false,
+        view=Capture,
+      ),
+    })
+    element_note_shot(
+      "element-preview",
+      with_preview(
+        w_draft,
+        @core.Note::new(
+          anchor=Element(share),
+          body="Share should open the sheet, not a menu.",
+        ),
+        3,
+      ),
+    )
 
     // VoicePreview click-away: clicking outside closes the preview via
     // PreviewElapsed (keeping the note, hiding card & underline), clicking

@@ -30,15 +30,14 @@ pub(all) enum TabAnchor {
   /// Under the passage whose last line is this frame (AppKit screen points,
   /// y up).
   Under(PanelFrame)
-  /// Centred at the bottom of the screen: a take with no passage (dictation,
-  /// or Speak with nothing selected).
+  /// Centred at the bottom of the screen: a take with no passage (talk or
+  /// Speak with nothing selected).
   Floor
 }
 
 ///|
-/// A take with no passage (dictation, or Speak with nothing selected) floats
-/// its tab at the bottom of the screen; every other voice tab hangs under its
-/// passage.
+/// A take with no passage (talk or Speak with nothing selected) floats its tab
+/// at the bottom of the screen; every other voice tab hangs under its passage.
 pub fn floats_voice_tab(mode : Mode) -> Bool {
   match mode {
     Recording(d, ..) | Transcribing(d, ..) => d.target is (Free | Seeking)

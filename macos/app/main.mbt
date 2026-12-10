@@ -50,6 +50,7 @@ fn main {
               allow_enhanced_ui=ctrl.world.record.config.browser_enhanced_accessibility,
             )
           },
+          frame=fn() { @sys.sp_speech_frame_count() },
         )
       KeyProblem(_) => ()
       VoiceState(state~, pct~, msg~) => {
@@ -83,8 +84,13 @@ fn main {
   @sys.sp_keys_bind(ctrl.world.record.config.keys)
   @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
     signal,
+    at_ms,
   ) {
-    ctrl.on_dictate(signal)
+    ctrl.on_dictate(
+      signal,
+      read_sel=fn() { @sys.sp_selection_read() },
+      ts_ms=at_ms,
+    )
   })
 
   // Preload the configured voice model into memory at launch ONLY when its
