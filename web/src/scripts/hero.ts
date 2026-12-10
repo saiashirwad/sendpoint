@@ -2,13 +2,11 @@
 // words land one by one with a row of level bars riding after them, timed
 // on the loudness of the line spoken aloud (src/data/headline.json, made the
 // same way as the film's voices; nothing plays), and the recording dot
-// settles into the full stop. The page's links wait on the screen edge as
-// notes: hover or tap the tab to unfurl them.
+// settles into the full stop.
 
 import headline from "../data/headline.json";
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 // ── the headline ────────────────────────────────────────────────────────────
 
@@ -84,50 +82,4 @@ const write = () =>
     requestAnimationFrame(frame);
   });
 
-// ── the links on the screen edge ────────────────────────────────────────────
-
-const edge = document.getElementById("navedge")!;
-const tab = document.getElementById("nav-tally")!;
-const hero = document.getElementById("hero")!;
-
-/** Level with the headline: the edge of the screen, scrolling with the page. */
-const place = () => {
-  const r = hero.getBoundingClientRect();
-  edge.style.top = `${r.top + scrollY + r.height / 2}px`;
-};
-place();
-addEventListener("resize", place);
-void document.fonts?.ready.then(place);
-
-let closing = 0;
-const setOpen = (open: boolean) => {
-  clearTimeout(closing);
-  edge.classList.toggle("open", open);
-  tab.setAttribute("aria-expanded", String(open));
-};
-const closeSoon = () => {
-  clearTimeout(closing);
-  closing = window.setTimeout(() => setOpen(false), 220);
-};
-const engaged = () => edge.matches(":hover") || edge.contains(document.activeElement);
-
-if (finePointer) {
-  edge.addEventListener("mouseenter", () => setOpen(true));
-  edge.addEventListener("mouseleave", () => !edge.contains(document.activeElement) && closeSoon());
-}
-tab.addEventListener("click", () => setOpen(!edge.classList.contains("open")));
-edge.addEventListener("focusin", () => setOpen(true));
-edge.addEventListener("focusout", () => setTimeout(() => !engaged() && closeSoon(), 0));
-document.addEventListener("keydown", (e) => e.key === "Escape" && setOpen(false));
-document.addEventListener("click", (e) => !edge.contains(e.target as Node) && setOpen(false));
-
-// Once the headline is written, unfurl the links once so the edge reads as
-// something to open, then fold them back.
-void write().then(async () => {
-  if (reduced) return;
-  await new Promise((r) => setTimeout(r, 500));
-  if (engaged()) return;
-  setOpen(true);
-  await new Promise((r) => setTimeout(r, 2600));
-  if (!engaged()) setOpen(false);
-});
+void write();
