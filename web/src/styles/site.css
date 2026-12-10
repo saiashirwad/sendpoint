@@ -26,7 +26,6 @@
   --term-edge: rgba(0, 0, 0, 0.12);
   --claude: #c8603d;
   --dot: #db1a66;
-  --key: #ffffff;
   --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --label: "Martian Mono Narrow", ui-monospace, "SF Mono", Menlo, monospace;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -49,7 +48,6 @@
     --term-edge: rgba(255, 255, 255, 0.11);
     --claude: #d77757;
     --dot: #fa5c99;
-    --key: #1e1f23;
   }
 }
 
@@ -126,8 +124,8 @@ a { color: inherit; }
 .ubars i { width: 3px; height: 4px; border-radius: 2px; background: currentColor; opacity: 0.85; transition: height 0.08s linear; }
 /* on the dark terminal the dark glass would vanish: the button turns light */
 @media (prefers-color-scheme: dark) {
-  .unmute { color: #121212; background: rgba(245, 245, 247, 0.94); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.6); }
-  .unmute:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 0 0 1px #fff; }
+  .unmute.glass { color: #121212; background: rgba(245, 245, 247, 0.94); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.6); }
+  .unmute.glass:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 0 0 1px #fff; }
 }
 /* stays hittable while it fades, so the press that unlocks sound still lands on it */
 .unmute.gone { opacity: 0; scale: 0.9; visibility: hidden; transition: opacity 0.3s, scale 0.35s, visibility 0s 0.3s; }
@@ -166,22 +164,19 @@ a { color: inherit; }
 .caret { display: inline-block; width: 0.62em; height: 15px; vertical-align: -3px; background: var(--term-ink); opacity: 0.85; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* the keys being pressed, under the window */
-.keys {
-  height: 54px; display: flex; align-items: center; justify-content: center; gap: 6px;
-  font: 500 0.84rem var(--sans); color: var(--ink-2);
-  opacity: 0; transition: opacity 0.18s;
+/* every keystroke, cast under the window the way KeyCastr shows them */
+.keys { position: relative; height: 64px; pointer-events: none; }
+.cast {
+  position: absolute; left: 50%; bottom: 6px; translate: -50% 0; max-width: 100%; overflow: hidden;
+  padding: 7px 16px 8px; border-radius: 12px; white-space: pre;
+  background: rgba(22, 22, 24, 0.86); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #fff; font: 600 21px/1.2 var(--system); letter-spacing: 0.01em;
+  animation: cast-in 0.12s ease-out; transition: opacity 0.3s, translate 0.3s;
 }
-.keys.on { opacity: 1; }
-.keys kbd {
-  min-width: 26px; height: 26px; padding: 0 7px; display: inline-grid; place-items: center;
-  border-radius: 6px; background: var(--key); color: var(--ink);
-  font: 600 12.5px var(--system);
-  box-shadow: inset 0 0 0 1px var(--rule), 0 1px 0 var(--rule);
-  transition: transform 0.08s, background 0.08s;
-}
-.keys.down kbd { transform: translateY(1px); background: color-mix(in srgb, var(--key) 88%, var(--ink)); }
-
+.cast .sp { display: inline-block; font-size: 0.72em; font-weight: 400; opacity: 0.45; margin: 0 0.08em; vertical-align: 0.05em; }
+.cast.out { opacity: 0; translate: -50% -10px; }
+@keyframes cast-in { from { opacity: 0; scale: 0.96; } }
 
 .end { padding-top: 8px; display: grid; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }

@@ -203,12 +203,38 @@ const rest = (): Vec => {
   return [r.left + r.width * 0.72, r.top + r.height * 0.78];
 };
 
-// ── the keys being pressed ──────────────────────────────────────────────────
+// ── every keystroke, cast as KeyCastr shows them ────────────────────────────
 
-const showKeys = (ks: ReadonlyArray<string>) => {
-  keys.innerHTML = ks.map((k) => `<kbd>${k}</kbd>`).join("");
-  keys.classList.add("on");
+const MODIFIERS = "⌃⌥⇧⌘";
+let castLine: HTMLElement | null = null;
+let castAt = 0; // clock time of the line's last keystroke
+let castHeld = false; // a held shortcut keeps its line up
+/** Shows a keystroke. A shortcut with modifiers is its own group; letters, space
+ * and ↩ run on in one line until a pause. Each line floats up and fades once
+ * the keys stop. */
+const cast = (glyph: string) => {
+  const shortcut = [...glyph].some((c) => MODIFIERS.includes(c));
+  if (!castLine || shortcut || castLine.dataset.shortcut || clock - castAt > 1100) {
+    castLine?.classList.add("out");
+    const old = castLine;
+    setTimeout(() => old?.remove(), 300);
+    castLine = el("div", "cast");
+    if (shortcut) castLine.dataset.shortcut = "1";
+    keys.append(castLine);
+  }
+  castLine.append(glyph === " " ? el("span", "sp", "␣") : document.createTextNode(glyph));
+  // a long run keeps only its newest keystrokes, as the caption scrolls
+  while (castLine.scrollWidth > keys.clientWidth - 8 && castLine.firstChild) castLine.firstChild.remove();
+  castAt = clock;
 };
+tickers.add((t) => {
+  if (castLine && !castHeld && t - castAt > 1600) {
+    castLine.classList.add("out");
+    const old = castLine;
+    setTimeout(() => old.remove(), 300);
+    castLine = null;
+  }
+});
 /** Each key of a shortcut goes down a beat after the last, as fingers do. */
 const strike = async (ks: ReadonlyArray<string>, onFirst: () => void) => {
   for (const [i, k] of ks.entries()) {
@@ -218,14 +244,9 @@ const strike = async (ks: ReadonlyArray<string>, onFirst: () => void) => {
   }
 };
 const press = async (ks: ReadonlyArray<string>, hold = 220) => {
-  await strike(ks, () => {
-    showKeys(ks);
-    keys.classList.add("down");
-  });
+  await strike(ks, () => cast(ks.join("")));
   await sleep(hold);
-  keys.classList.remove("down");
 };
-const hideKeys = () => keys.classList.remove("on", "down");
 
 // ── lines of the reply, and what hangs under them ───────────────────────────
 
@@ -292,8 +313,8 @@ const speak = async (n: SpokenNote) => {
   const clip = clips[n.id]!;
   const u = under(n.line);
   await strike(["⌘", "E"], () => {
-    showKeys(["⌘", "E"]);
-    keys.classList.add("down");
+    cast("⌘E");
+    castHeld = true;
   });
   const tab = el("div", "glass vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
   Object.assign(tab.style, { left: `${u.lastLeft}px`, top: `${u.bottom + 4}px` });
@@ -322,8 +343,8 @@ const speak = async (n: SpokenNote) => {
   unmuteBars.forEach((b) => (b.style.height = ""));
   speaking.audio.pause();
   speaking = null;
-  keys.classList.remove("down");
-  hideKeys();
+  castHeld = false;
+  castAt = clock;
 
   tab.querySelector(".live")?.remove();
   label.textContent = "transcribing";
@@ -351,10 +372,13 @@ const type = async (n: Note) => {
   const text = note.querySelector<HTMLElement>(".text")!;
   text.classList.add("typing");
   await sleep(350);
-  hideKeys();
   for (const ch of n.text) {
-    // each letter appears when its keystroke is heard (setTimeout keeps the order)
-    setTimeout(() => (text.textContent += ch), click(ch === " " ? "heavy" : "key"));
+    // each letter appears, in the note and the caption, when its keystroke is
+    // heard (setTimeout keeps the order)
+    setTimeout(() => {
+      text.textContent += ch;
+      cast(ch);
+    }, click(ch === " " ? "heavy" : "key"));
     await sleep(ch === " " ? 70 + Math.random() * 70 : /[.,]/.test(ch) ? 160 : 34 + Math.random() * 46);
   }
   await sleep(500);
@@ -442,7 +466,6 @@ const pasteAndSend = async () => {
   undoChip.classList.add("on");
   await sleep(2300);
   await press(["↩"], 260);
-  hideKeys();
 
   input.innerHTML = `❯ ${caret}`;
   after.innerHTML = `<div class="row you"><span class="d">❯ </span>${markdownHTML(md)}</div><div class="row"> </div>`;
@@ -493,7 +516,6 @@ const play = async () => {
       await sleep(250);
       const note = n.kind === "voice" ? await speak(n) : await type(n);
       keep(n.line, note, hls);
-      hideKeys();
       await moveTo(rest, 700);
       await sleep(500);
     }
