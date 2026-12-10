@@ -108,7 +108,7 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
     ..with_notes,
     mode: Recording(
       @core.Draft::new(quote="q"),
-      save=true,
+      dest=IntoStack,
       latched=true,
       down_ms=0L,
     ),

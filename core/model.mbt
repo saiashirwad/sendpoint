@@ -42,13 +42,29 @@ pub(all) struct PasteArchive {
 }
 
 ///|
+/// Where a voice take's transcript goes.
+#derive(Eq, Debug)
+pub(all) enum VoiceDest {
+  /// Into the note being drafted; the card stays open to edit.
+  IntoNote
+  /// Saved to the active stack as a new note.
+  IntoStack
+  /// Typed into the focused app (hold-to-dictate). `editable` is whether a
+  /// text field had focus when the key went down; without one the transcript
+  /// is copied instead.
+  IntoApp(editable~ : Bool)
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
+  /// Voice is loading before a take; `save` picks `IntoStack` over `IntoNote`
+  /// once it is ready. Dictation never waits here: this card takes focus.
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, save~ : Bool)
+  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
+  Transcribing(Draft, dest~ : VoiceDest)
   VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
@@ -110,6 +126,11 @@ pub fn Voice::label(self : Voice) -> String {
 ///|
 /// Notice shown when a saved voice note ends with nothing to keep.
 pub let nothing_recorded : String = "Nothing recorded"
+
+///|
+/// Notice shown when text meant for the focused app had no text field to go
+/// to, so it went to the clipboard.
+pub let no_text_field_copied : String = "No text field focused — copied to clipboard"
 
 ///|
 /// Why a voice take produced no transcript, beyond hearing nothing.
@@ -203,6 +224,12 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
+  /// The dictate key went down on its own; `target_editable` is whether a
+  /// text field has focus.
+  DictateDown(now_ms~ : Int64, target_editable~ : Bool)
+  DictateUp(now_ms~ : Int64)
+  /// Another key joined the held dictate key: it was a shortcut.
+  DictateAbort
   MeterTick(Double)
   /// A take's transcript; `heard` is whether the voice activity detector
   /// heard speech in it.
@@ -225,6 +252,7 @@ pub(all) enum Event {
   Clear
   Configure(Config)
   SetShortcut(Action, Shortcut?)
+  SetDictateKey(DictateKey?)
   SetVoiceModel(String)
   VoiceChanged(Voice)
   RetryVoice

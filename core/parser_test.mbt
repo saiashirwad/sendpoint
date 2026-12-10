@@ -49,6 +49,7 @@ test "format_config and parse_config round-trip" {
       #|speak = "opt+space"
       #|paste = "ctrl+cmd+v"
       #|clear = ""
+      #|dictate = "right_option"
       #|
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
@@ -269,4 +270,29 @@ test "stack_document empty queue" {
   )
   let parsed = @core.parse_stack_document(doc)
   assert_eq(parsed, [])
+}
+
+///|
+test "dictate key: defaults to right option, empty turns it off, unknown warns" {
+  assert_eq(@core.Config::default().dictate, Some(@core.RightOption))
+  let (off, off_warnings) = @core.parse_config("[keys]\ndictate = \"\"\n")
+  assert_eq(off.dictate, None)
+  assert_eq(off_warnings, [])
+  let (bad, bad_warnings) = @core.parse_config(
+    "[keys]\ndictate = \"left_pinky\"\n",
+  )
+  assert_eq(bad.dictate, Some(@core.RightOption))
+  debug_inspect(
+    bad_warnings,
+    content=(
+      #|[
+      #|  {
+      #|    line: 2,
+      #|    message: "unknown dictate key 'left_pinky' (use \"right_option\" or \"\")",
+      #|  },
+      #|]
+    ),
+  )
+  let (back, _) = @core.parse_config(@core.format_config(off))
+  assert_eq(back.dictate, None)
 }

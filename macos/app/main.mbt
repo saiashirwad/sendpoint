@@ -71,6 +71,11 @@ fn main {
     default_voice_model=@sys.sp_default_voice_model(),
   )
   @sys.sp_keys_bind(ctrl.world.config.keys)
+  @host.watch_dictate_key(key=fn() { ctrl.world.config.dictate }, on_signal=fn(
+    signal,
+  ) {
+    ctrl.on_dictate(signal)
+  })
 
   // Preload the configured voice model into memory at launch ONLY when its
   // weights are already cached on disk; never trigger a network download

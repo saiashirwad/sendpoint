@@ -103,6 +103,30 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         "shortcut-rec-speak",
       ),
       hairline(),
+      settings_row(
+        "Dictate",
+        "Hold to type speech into any app",
+        @UiNative.pressable(on_press=ToggleDictate, testid="dictate-toggle", [
+          match m.world.config.dictate {
+            Some(key) =>
+              keycap(
+                key.label(),
+                size=12.0,
+                height=22.0,
+                testid="dictate-toggle-label",
+              )
+            None =>
+              keycap(
+                "off",
+                ink=ink_tertiary,
+                material=Well,
+                height=22.0,
+                testid="dictate-toggle-label",
+              )
+          },
+        ]),
+      ),
+      hairline(),
       key_row(
         @core.Paste,
         "Paste notes",

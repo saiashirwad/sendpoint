@@ -449,7 +449,7 @@ fn run_states_stage(
       ..base,
       mode: @core.Recording(
         @core.Draft::new(quote=passage_line, body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),
@@ -612,7 +612,7 @@ fn run_states_stage(
       ..base,
       mode: @core.Recording(
         @core.Draft::new(quote=passage_line, body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),

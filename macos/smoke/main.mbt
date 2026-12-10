@@ -244,7 +244,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.mode ==
     @core.Transcribing(
       @core.Draft::new(quote="Fallback speech quote"),
-      save=true,
+      dest=@core.IntoStack,
     ) &&
     mock.stopped_quotes == [(take1, "Fallback speech quote")],
     root,
@@ -276,7 +276,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.mode ==
     @core.Recording(
       @core.Draft::new(quote="Q2"),
-      save=true,
+      dest=@core.IntoStack,
       latched=true,
       down_ms=2000L,
     ),
@@ -889,7 +889,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft,
       mode: @core.Recording(
         @core.Draft::new(quote=rec_quote, body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),
@@ -914,7 +914,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_rec,
       mode: @core.Transcribing(
         @core.Draft::new(quote=rec_quote, body=""),
-        save=true,
+        dest=@core.IntoStack,
       ),
     }
     panels.render(w_trans)
@@ -1122,7 +1122,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         meter: @core.Meter::empty(),
         mode: @core.Recording(
           @core.Draft::new(quote=rec_quote, body=""),
-          save=true,
+          dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
         ),
@@ -1279,7 +1279,7 @@ fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
       voice: @core.Ready,
       mode: @core.Recording(
         @core.Draft::new(quote="the selected passage", body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),
@@ -1465,7 +1465,7 @@ fn main {
         voice: @core.Ready,
         mode: @core.Recording(
           @core.Draft::new(quote="two\nlines", body=""),
-          save=true,
+          dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
         ),

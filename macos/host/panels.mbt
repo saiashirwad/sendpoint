@@ -412,7 +412,7 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 5.0 * 52.0 + 5.0 + gap + footer
+    return pad + 6.0 * 52.0 + 6.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {

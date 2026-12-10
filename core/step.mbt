@@ -56,10 +56,7 @@ fn perform_paste(
       {
         ..w1,
         toast_seq: next_seq,
-        mode: Notice(
-          "No text field focused — copied to clipboard",
-          notice_id=next_seq,
-        ),
+        mode: Notice(no_text_field_copied, notice_id=next_seq),
       },
       effs,
     )
@@ -107,7 +104,7 @@ fn perform_clear(w : World) -> (World, Array[Effect]) {
 fn handle_final(
   w : World,
   draft : Draft,
-  save : Bool,
+  dest : VoiceDest,
   take : Int32,
   text : String,
 ) -> (World, Array[Effect]) {
@@ -117,56 +114,69 @@ fn handle_final(
     detached_quote=draft.detached_quote,
     body=joined(draft.body, text),
   )
-  if save && trimmed(next_draft.body).is_empty() {
+  let notice = fn(message : String, effects : Array[Effect]) {
     let next_seq = w.toast_seq + 1
+    effects.push(ExpirePreview(next_seq))
     (
       {
         ..w,
         toast_seq: next_seq,
-        mode: Notice(nothing_recorded, notice_id=next_seq),
+        mode: Notice(message, notice_id=next_seq),
         meter: Meter::empty(),
       },
-      [ExpirePreview(next_seq)],
+      effects,
     )
-  } else if !save || trimmed(text).is_empty() {
-    (
-      {
-        ..w,
-        mode: Drafting(next_draft, queue_open=false, view=Capture),
-        meter: Meter::empty(),
-      },
-      [],
-    )
-  } else {
-    let note = draft_to_note(next_draft)
-    let next_seq = w.toast_seq + 1
-    let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
-    (
-      {
-        ..next_w,
-        toast_seq: next_seq,
-        mode: VoicePreview(note, preview_id=next_seq),
-        meter: Meter::empty(),
-      },
-      [Save, ExpirePreview(next_seq)],
-    )
+  }
+  match dest {
+    IntoNote =>
+      (
+        {
+          ..w,
+          mode: Drafting(next_draft, queue_open=false, view=Capture),
+          meter: Meter::empty(),
+        },
+        [],
+      )
+    _ if trimmed(next_draft.body).is_empty() => notice(nothing_recorded, [])
+    IntoApp(editable=true) =>
+      (
+        { ..w, mode: Idle, meter: Meter::empty(), },
+        [PasteText(trimmed(next_draft.body))],
+      )
+    IntoApp(editable=false) =>
+      notice(no_text_field_copied, [CopyText(trimmed(next_draft.body))])
+    IntoStack => {
+      let note = draft_to_note(next_draft)
+      let next_seq = w.toast_seq + 1
+      let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
+      (
+        {
+          ..next_w,
+          toast_seq: next_seq,
+          mode: VoicePreview(note, preview_id=next_seq),
+          meter: Meter::empty(),
+        },
+        [Save, ExpirePreview(next_seq)],
+      )
+    }
   }
 }
 
 ///|
 /// A take that failed: voice is marked unavailable with the reason, so the
-/// next Speak reloads it. A saved voice note shows the reason as a notice; a
-/// note being drafted keeps its text and shows the reason with Retry.
+/// next Speak reloads it. A saved voice note or dictation shows the reason as
+/// a notice; a note being drafted keeps its text and shows the reason with
+/// Retry.
 fn handle_voice_failure(
   w : World,
   draft : Draft,
-  save : Bool,
+  dest : VoiceDest,
   take : Int32,
   failure : VoiceFailure,
 ) -> (World, Array[Effect]) {
   guard take == w.take else { return (w, []) }
   let voice = Unavailable(failure.message())
-  if save {
+  if dest != IntoNote {
     let next_seq = w.toast_seq + 1
     (
       {
@@ -192,6 +202,37 @@ fn handle_voice_failure(
 }
 
 ///|
+/// Voice state and effects for a key that needs voice before it is ready:
+/// a model that is missing or failed starts loading again.
+fn voice_load(w : World) -> (Voice, Array[Effect]) {
+  match w.voice {
+    NotLoaded | Unavailable(_) =>
+      (Preparing, [ReloadVoiceModel(w.config.voice_model)])
+    v => (v, [])
+  }
+}
+
+///|
+/// A take starts: the mic opens for a new take number.
+fn start_take(
+  w : World,
+  draft : Draft,
+  dest : VoiceDest,
+  down_ms : Int64,
+) -> (World, Array[Effect]) {
+  let next_take = w.take + 1
+  (
+    {
+      ..w,
+      take: next_take,
+      mode: Recording(draft, dest~, latched=false, down_ms~),
+      meter: Meter::empty(),
+    },
+    [MicStart(take=next_take)],
+  )
+}
+
+///|
 fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
   match event {
     Capture(selection~) =>
@@ -210,42 +251,45 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
       )
     SpeakDown(selection~, now_ms~) =>
       if w.voice != Ready {
-        let needs_load = match w.voice {
-          NotLoaded | Unavailable(_) => true
-          _ => false
-        }
-        let next_voice : Voice = if needs_load { Preparing } else { w.voice }
-        let effs : Array[Effect] = if needs_load {
-          [ReloadVoiceModel(w.config.voice_model)]
-        } else {
-          []
-        }
+        let (voice, effs) = voice_load(w)
         Some(
           (
             {
               ..w,
-              voice: next_voice,
+              voice,
               mode: VoiceSetup(Draft::new(quote=selection), save=true),
             },
             effs,
           ),
         )
       } else {
-        let next_take = w.take + 1
+        Some(start_take(w, Draft::new(quote=selection), IntoStack, now_ms))
+      }
+    // Dictation never opens the focus-taking setup card: while voice gets
+    // ready it only says so.
+    DictateDown(now_ms~, target_editable~) =>
+      if w.voice != Ready {
+        let (voice, effs) = voice_load(w)
+        let next_seq = w.toast_seq + 1
+        effs.push(ExpirePreview(next_seq))
         Some(
           (
             {
               ..w,
-              take: next_take,
-              mode: Recording(
-                Draft::new(quote=selection),
-                save=true,
-                latched=false,
-                down_ms=now_ms,
-              ),
-              meter: Meter::empty(),
+              voice,
+              toast_seq: next_seq,
+              mode: Notice(voice.label(), notice_id=next_seq),
             },
-            [MicStart(take=next_take)],
+            effs,
+          ),
+        )
+      } else {
+        Some(
+          start_take(
+            w,
+            Draft::new(quote=""),
+            IntoApp(editable=target_editable),
+            now_ms,
           ),
         )
       }
@@ -334,35 +378,10 @@ fn step_drafting(
   match event {
     SpeakDown(now_ms~, ..) =>
       if w.voice != Ready {
-        let needs_load = match w.voice {
-          NotLoaded | Unavailable(_) => true
-          _ => false
-        }
-        let next_voice : Voice = if needs_load { Preparing } else { w.voice }
-        let effs : Array[Effect] = if needs_load {
-          [ReloadVoiceModel(w.config.voice_model)]
-        } else {
-          []
-        }
-        Some(
-          (
-            { ..w, voice: next_voice, mode: VoiceSetup(draft, save=false), },
-            effs,
-          ),
-        )
+        let (voice, effs) = voice_load(w)
+        Some(({ ..w, voice, mode: VoiceSetup(draft, save=false), }, effs))
       } else {
-        let next_take = w.take + 1
-        Some(
-          (
-            {
-              ..w,
-              take: next_take,
-              mode: Recording(draft, save=false, latched=false, down_ms=now_ms),
-              meter: Meter::empty(),
-            },
-            [MicStart(take=next_take)],
-          ),
-        )
+        Some(start_take(w, draft, IntoNote, now_ms))
       }
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
@@ -501,7 +520,12 @@ fn step_voice_setup(
             ..w,
             voice: Ready,
             take: next_take,
-            mode: Recording(draft, save~, latched=true, down_ms=0L),
+            mode: Recording(
+              draft,
+              dest=if save { IntoStack } else { IntoNote },
+              latched=true,
+              down_ms=0L,
+            ),
             meter: Meter::empty(),
           },
           [MicStart(take=next_take)],
@@ -539,58 +563,57 @@ fn step_voice_setup(
 fn step_recording(
   w : World,
   draft : Draft,
-  save : Bool,
+  dest : VoiceDest,
   latched : Bool,
   down_ms : Int64,
   event : Event,
 ) -> (World, Array[Effect])? {
+  // Each take answers only the key that started it.
+  let dictating = dest is IntoApp(..)
+  let stop = fn() {
+    Some(
+      (
+        { ..w, mode: Transcribing(draft, dest~), },
+        [MicStop(take=w.take, quote=draft.quote)],
+      ),
+    )
+  }
+  let release = fn(now_ms : Int64) {
+    if now_ms - down_ms >= hybrid_hold_threshold_ms {
+      stop()
+    } else {
+      Some(
+        ({ ..w, mode: Recording(draft, dest~, latched=true, down_ms~), }, []),
+      )
+    }
+  }
   match event {
-    SpeakDown(..) if latched =>
-      Some(
-        (
-          { ..w, mode: Transcribing(draft, save~), },
-          [MicStop(take=w.take, quote=draft.quote)],
-        ),
-      )
-    SpeakUp(now_ms~) if !latched =>
-      if now_ms - down_ms >= hybrid_hold_threshold_ms {
-        Some(
-          (
-            { ..w, mode: Transcribing(draft, save~), },
-            [MicStop(take=w.take, quote=draft.quote)],
-          ),
-        )
-      } else {
-        Some(
-          ({ ..w, mode: Recording(draft, save~, latched=true, down_ms~), }, []),
-        )
-      }
-    SpeakStopNow =>
-      Some(
-        (
-          { ..w, mode: Transcribing(draft, save~), },
-          [MicStop(take=w.take, quote=draft.quote)],
-        ),
-      )
+    SpeakDown(..) if latched && !dictating => stop()
+    DictateDown(..) if latched && dictating => stop()
+    SpeakUp(now_ms~) if !latched && !dictating => release(now_ms)
+    DictateUp(now_ms~) if !latched && dictating => release(now_ms)
+    DictateAbort if !latched && dictating =>
+      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    SpeakStopNow => stop()
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
     Final(take~, heard~, text) =>
       Some(
         handle_final(
           w,
           draft,
-          save,
+          dest,
           take,
           transcript_text(text, heard~, w.config),
         ),
       )
     VoiceFailed(take~, failure) =>
-      Some(handle_voice_failure(w, draft, save, take, failure))
+      Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
           Some(
             (
-              { ..w, mode: Recording(next_draft, save~, latched~, down_ms~), },
+              { ..w, mode: Recording(next_draft, dest~, latched~, down_ms~), },
               [],
             ),
           )
@@ -605,7 +628,7 @@ fn step_recording(
 fn step_transcribing(
   w : World,
   draft : Draft,
-  save : Bool,
+  dest : VoiceDest,
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
@@ -614,17 +637,17 @@ fn step_transcribing(
         handle_final(
           w,
           draft,
-          save,
+          dest,
           take,
           transcript_text(text, heard~, w.config),
         ),
       )
     VoiceFailed(take~, failure) =>
-      Some(handle_voice_failure(w, draft, save, take, failure))
+      Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
-          Some(({ ..w, mode: Transcribing(next_draft, save~), }, []))
+          Some(({ ..w, mode: Transcribing(next_draft, dest~), }, []))
         None => Some((w, []))
       }
     Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
@@ -734,6 +757,10 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         [BindKeys, SaveConfig],
       )
     }
+    SetDictateKey(key) => {
+      guard key != w.config.dictate else { return (w, []) }
+      ({ ..w, config: { ..w.config, dictate: key, }, }, [SaveConfig])
+    }
     SetVoiceModel(model) => {
       let m = trimmed(model)
       guard !m.is_empty() && m != w.config.voice_model else { return (w, []) }
@@ -775,9 +802,9 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
       Drafting(draft, queue_open~, view~) =>
         step_drafting(w, draft, queue_open, view, event)
       VoiceSetup(draft, save~) => step_voice_setup(w, draft, save, event)
-      Recording(draft, save~, latched~, down_ms~) =>
-        step_recording(w, draft, save, latched, down_ms, event)
-      Transcribing(draft, save~) => step_transcribing(w, draft, save, event)
+      Recording(draft, dest~, latched~, down_ms~) =>
+        step_recording(w, draft, dest, latched, down_ms, event)
+      Transcribing(draft, dest~) => step_transcribing(w, draft, dest, event)
       _ => None
     }
   }

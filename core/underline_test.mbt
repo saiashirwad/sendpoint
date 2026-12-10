@@ -9,10 +9,10 @@ test "underline_for: voice states beside a passage" {
     @core.underline_for(mode, voice, meter)
   }
   assert_eq(
-    under(Recording(d, save=true, latched=false, down_ms=0L), Ready),
+    under(Recording(d, dest=IntoStack, latched=false, down_ms=0L), Ready),
     Some(Wave([0.5, 0.9], seconds=2)),
   )
-  assert_eq(under(Transcribing(d, save=true), Ready), Some(Flat))
+  assert_eq(under(Transcribing(d, dest=IntoStack), Ready), Some(Flat))
   assert_eq(
     under(VoiceSetup(d, save=true), Downloading(64)),
     Some(Progress(Some(64))),

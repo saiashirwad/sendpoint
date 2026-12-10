@@ -76,6 +76,9 @@ pub(all) struct Shortcut {
 #derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
+  /// `[keys] dictate`: modifier held alone to type speech into the focused
+  /// app; `None` turns dictation off.
+  dictate : DictateKey?
   voice_model : String
   /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact
   /// selection bounds are unavailable, so notes can upgrade from approximate
@@ -104,6 +107,7 @@ pub fn Config::default() -> Config {
       Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste     ⌃⌘V
       None, // clear     unbound by default
     ]),
+    dictate: Some(RightOption),
     voice_model: "parakeet-unified-en-0.6b-int8",
     browser_enhanced_accessibility: true,
     keep_mic_warm: true,
@@ -275,6 +279,11 @@ pub fn format_config(cfg : Config) -> String {
     }
     buf.write_string("\{actions[i].name()} = \"\{val}\"\n")
   }
+  let dictate = match cfg.dictate {
+    Some(key) => key.name()
+    None => ""
+  }
+  buf.write_string("dictate = \"\{dictate}\"\n")
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
   buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
@@ -367,6 +376,7 @@ fn strip_inline_comment(line : StringView) -> String {
 pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let def = Config::default()
   let keys = def.keys.copy()
+  let mut dictate = def.dictate
   let mut voice_model = def.voice_model
   let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
   let mut keep_mic_warm = def.keep_mic_warm
@@ -441,6 +451,19 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
           }
         }
       }
+      ("keys", "dictate") =>
+        if trimmed(val).is_empty() {
+          dictate = None
+        } else {
+          match DictateKey::parse(val) {
+            Some(key) => dictate = Some(key)
+            None =>
+              warnings.push({
+                line: line_no,
+                message: "unknown dictate key '\{val}' (use \"right_option\" or \"\")",
+              })
+          }
+        }
       ("voice", "model") => {
         let m = trimmed(val)
         if m.is_empty() {
@@ -484,6 +507,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     {
       ..def,
       keys,
+      dictate,
       voice_model,
       browser_enhanced_accessibility,
       keep_mic_warm,

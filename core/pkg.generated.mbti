@@ -60,6 +60,8 @@ pub fn mode_ends_note(Mode) -> Bool
 
 pub fn mode_hides_card(Mode) -> Bool
 
+pub let no_text_field_copied : String
+
 pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool
 
 pub let nothing_heard_fade_ms : Double
@@ -283,6 +285,7 @@ pub fn AxRect::union(Self, Self) -> Self
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
+  dictate : DictateKey?
   voice_model : String
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
@@ -316,6 +319,35 @@ pub(all) enum Curve {
 pub fn Curve::at(Self, Double) -> Double
 
 #derive(Eq, @debug.Debug)
+pub(all) enum DictateInput {
+  FlagsChanged(key_code~ : Int32, flags~ : Int64)
+  KeyDown
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DictateKey {
+  RightOption
+}
+pub fn DictateKey::label(Self) -> String
+pub fn DictateKey::name(Self) -> String
+pub fn DictateKey::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DictateKeyState {
+  held : Bool
+  spoiled : Bool
+}
+pub fn DictateKeyState::idle() -> Self
+pub fn DictateKeyState::step(Self, DictateKey, DictateInput) -> (Self, DictateSignal?)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DictateSignal {
+  Press
+  Release
+  Abort
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   quote : String
   detached_quote : String
@@ -346,6 +378,9 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
+  DictateDown(now_ms~ : Int64, target_editable~ : Bool)
+  DictateUp(now_ms~ : Int64)
+  DictateAbort
   MeterTick(Double)
   Final(take~ : Int32, heard~ : Bool, String)
   VoiceFailed(take~ : Int32, VoiceFailure)
@@ -366,6 +401,7 @@ pub(all) enum Event {
   Clear
   Configure(Config)
   SetShortcut(Action, Shortcut?)
+  SetDictateKey(DictateKey?)
   SetVoiceModel(String)
   VoiceChanged(Voice)
   RetryVoice
@@ -401,8 +437,8 @@ pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, save~ : Bool)
+  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
+  Transcribing(Draft, dest~ : VoiceDest)
   VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
@@ -574,6 +610,13 @@ pub(all) enum Voice {
   Unavailable(String)
 }
 pub fn Voice::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VoiceDest {
+  IntoNote
+  IntoStack
+  IntoApp(editable~ : Bool)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum VoiceFailure {

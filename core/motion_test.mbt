@@ -177,11 +177,14 @@ test "shake runs -4 +4 -3 +2 0 over 360ms" {
 test "classifier maps mode changes to beats" {
   let rec = @core.Recording(
     @core.Draft::new(quote=""),
-    save=true,
+    dest=@core.IntoStack,
     latched=true,
     down_ms=0L,
   )
-  let trans = @core.Transcribing(@core.Draft::new(quote=""), save=true)
+  let trans = @core.Transcribing(
+    @core.Draft::new(quote=""),
+    dest=@core.IntoStack,
+  )
   let notice = @core.Notice("Nothing recorded", notice_id=1)
   let classify = (p, n, pc, nc) => {
     @core.classify_transition(prev=p, next=n, prev_count=pc, next_count=nc)
@@ -209,13 +212,13 @@ test "classifier maps mode changes to beats" {
 test "note_starts decides selection capture purely from true mode transitions" {
   let rec = @core.Recording(
     @core.Draft::new(quote="selected passage"),
-    save=true,
+    dest=@core.IntoStack,
     latched=true,
     down_ms=0L,
   )
   let trans = @core.Transcribing(
     @core.Draft::new(quote="selected passage"),
-    save=true,
+    dest=@core.IntoStack,
   )
   let preview = @core.VoicePreview(
     @core.Note::new(quote="selected passage", body="spoken"),
