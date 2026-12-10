@@ -3,8 +3,8 @@
 /// ends with nothing kept, a small pill hangs just under the passage's last
 /// line (see `@core.Underline`). While the microphone is open it is smoked
 /// glass with the crimson sphere, bone level bars and the timer; once it
-/// closes the glass clears, with graphite bars shimmering (a dictation take
-/// instead keeps its smoked tab, with a spinner for the sphere), then a ceramic
+/// closes the glass clears, with graphite bars shimmering (a take with no
+/// passage instead keeps its smoked tab, with a spinner for the sphere), then a ceramic
 /// pill reads `nothing heard` or the failure notice. While the voice model
 /// downloads, the tab sits past the line's end and fills. It lives in its own transparent, click-through, non-activating
 /// overlay panel that never becomes key.
@@ -36,7 +36,7 @@ fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
 
 ///|
 /// The tab's material: smoked glass while the microphone is open (and while
-/// a dictation take transcribes), clear glass while it works (transcribing,
+/// a take with no passage transcribes), clear glass while it works (transcribing,
 /// downloading), and a ceramic pill for the words it ends on
 /// (`nothing heard`, a failure).
 fn tab_material(state : @core.Underline) -> @ui.Material {
@@ -64,7 +64,8 @@ pub struct UnderlineView {
   priv fill : @QuartzCore.CALayer
   /// The crimson sphere.
   priv dot : @QuartzCore.CAGradientLayer
-  /// A bone arc turning in the sphere's place while dictation transcribes.
+  /// A bone arc turning in the sphere's place while a floating take
+  /// transcribes.
   priv spinner : @QuartzCore.CAShapeLayer
   priv bars : Array[@QuartzCore.CALayer]
   priv label : @AppKit.NSTextField
@@ -292,6 +293,12 @@ fn UnderlineView::apply_state(
       }
     }
   })
+  if state is Wave(levels, ..) {
+    self.light_dot(
+      @core.voice_dot_opacity(levels),
+      animate=same_kind && shimmer,
+    )
+  }
   if !same_kind && state is (Flat | Busy(_, ..)) && shimmer {
     run_shimmer(self.bars)
   }
@@ -299,6 +306,29 @@ fn UnderlineView::apply_state(
     run_spinner(self.spinner.as_calayer())
   }
   changed
+}
+
+///|
+/// How long the sphere takes to light up or dim.
+let dot_fade_s : Double = 0.18
+
+///|
+/// Light or dim the sphere to `opacity`, easing between the two while the
+/// tab is live.
+fn UnderlineView::light_dot(
+  self : UnderlineView,
+  opacity : Double,
+  animate~ : Bool,
+) -> Unit {
+  let dot = self.dot.as_calayer()
+  let now = dot.opacity()
+  // Layer opacity is single precision: compare loosely.
+  guard (now - opacity).abs() > 0.01 else { return }
+  if animate {
+    fade(dot, now, opacity, dot_fade_s)
+  } else {
+    @QuartzCore.CATransaction::without_actions(fn() { dot.set_opacity(opacity) })
+  }
 }
 
 ///|
@@ -675,6 +705,13 @@ pub fn PassageUnderline::stage_backdrop(
   )
   self.backdrop = Some((view, rect))
   self.layout()
+}
+
+///|
+/// Opacity of the tab's sphere, if the tab is up (for smoke checks).
+pub fn PassageUnderline::dot_opacity(self : PassageUnderline) -> Double? {
+  guard self.shown && self.view is Some(view) else { return None }
+  Some(view.dot.as_calayer().opacity())
 }
 
 ///|

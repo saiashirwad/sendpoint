@@ -1264,6 +1264,12 @@ pub fn Panels::capture_underline_png(self : Panels, path : String) -> Bool {
 }
 
 ///|
+/// Opacity of the voice tab's sphere, if the tab is up.
+pub fn Panels::voice_dot_opacity(self : Panels) -> Double? {
+  self.underline.dot_opacity()
+}
+
+///|
 /// What the line under the passage shows, if it is up.
 pub fn Panels::underline_state(self : Panels) -> @core.Underline? {
   self.underline.state()
@@ -1386,7 +1392,7 @@ fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
 
 ///|
 /// Show, update or hide the voice tab for `world`, under the passage or, for
-/// a dictation take, floating at the bottom of the screen; true when it
+/// a take with no passage, floating at the bottom of the screen; true when it
 /// stands in for the card.
 fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
   let anchor : @core.TabAnchor? = if @core.floats_voice_tab(world.mode) {

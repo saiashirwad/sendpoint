@@ -210,6 +210,12 @@ pub fn underline_ended(String) -> Underline
 
 pub fn underline_for(Mode, Voice, Meter) -> Underline?
 
+pub let voice_dot_dim : Double
+
+pub let voice_dot_hold : Int32
+
+pub fn voice_dot_opacity(Array[Double]) -> Double
+
 pub let voice_frame_ms : Int32
 
 pub let voice_frame_samples : Int32

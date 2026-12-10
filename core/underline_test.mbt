@@ -124,7 +124,7 @@ test "voice tab: stays on screen" {
 }
 
 ///|
-test "voice tab: a dictation take floats centred at the bottom of the screen" {
+test "voice tab: a take with no passage floats centred at the bottom of the screen" {
   let screen : @core.PanelFrame = { x: 1440.0, y: 0.0, w: 1200.0, h: 800.0, }
   let f = @core.voice_tab_frame(
     Wave([], seconds=0),
@@ -143,16 +143,27 @@ test "voice tab: a dictation take floats centred at the bottom of the screen" {
   assert_true(
     @core.floats_voice_tab(Transcribing(draft, dest=IntoApp(editable=false))),
   )
-  assert_false(
+  // Speak with nothing selected floats too; a take on a passage does not.
+  assert_true(
     @core.floats_voice_tab(
       Recording(draft, dest=IntoStack, latched=false, down_ms=0L),
     ),
   )
-  assert_false(@core.floats_voice_tab(Transcribing(draft, dest=IntoNote)))
+  assert_true(@core.floats_voice_tab(Transcribing(draft, dest=IntoNote)))
+  let quoted = @core.Draft::new(quote="q", body="")
+  assert_false(
+    @core.floats_voice_tab(
+      Recording(quoted, dest=IntoStack, latched=false, down_ms=0L),
+    ),
+  )
+  assert_false(@core.floats_voice_tab(Transcribing(quoted, dest=IntoStack)))
+  assert_false(
+    @core.floats_voice_tab(Drafting(draft, queue_open=false, view=Capture)),
+  )
 }
 
 ///|
-test "voice tab: dictation transcribes in the recording tab, unchanged in size" {
+test "voice tab: a floating take transcribes in the recording tab, unchanged in size" {
   let draft = @core.Draft::new(quote="", body="")
   let meter = @core.Meter::empty().push(0.5).push(0.25)
   let busy = @core.underline_for(
@@ -163,6 +174,15 @@ test "voice tab: dictation transcribes in the recording tab, unchanged in size" 
   assert_eq(busy, Some(Busy(meter.levels, seconds=meter.elapsed_seconds())))
   assert_eq(
     @core.underline_for(Transcribing(draft, dest=IntoStack), Ready, meter),
+    Some(Busy(meter.levels, seconds=meter.elapsed_seconds())),
+  )
+  // A take on a passage clears its glass instead.
+  assert_eq(
+    @core.underline_for(
+      Transcribing(@core.Draft::new(quote="q", body=""), dest=IntoStack),
+      Ready,
+      meter,
+    ),
     Some(Flat),
   )
   let wave = @core.underline_for(
@@ -176,6 +196,20 @@ test "voice tab: dictation transcribes in the recording tab, unchanged in size" 
     @core.voice_tab_width(wave.unwrap(), label_w=28.0),
   )
   assert_true(busy.unwrap().shows_spinner() && !busy.unwrap().shows_dot())
+}
+
+///|
+test "voice dot: lit while talking, held through short gaps, dim in silence" {
+  let quiet = 0.1
+  let talk = 0.6
+  let dim = @core.voice_dot_dim
+  assert_eq(@core.voice_dot_opacity([]), dim)
+  assert_eq(@core.voice_dot_opacity([quiet, quiet, quiet]), dim)
+  assert_eq(@core.voice_dot_opacity([quiet, quiet, talk]), 1.0)
+  // A word a few levels back still holds the dot on...
+  assert_eq(@core.voice_dot_opacity([talk, quiet, quiet, quiet]), 1.0)
+  // ...until it falls out of the hold window.
+  assert_eq(@core.voice_dot_opacity([talk, quiet, quiet, quiet, quiet]), dim)
 }
 
 ///|

@@ -178,12 +178,14 @@ pub fn Panels::tally_frame(Self) -> @core.PanelFrame
 pub fn Panels::tally_shown(Self) -> Bool
 pub fn Panels::tally_state(Self) -> @core.Tally?
 pub fn Panels::underline_state(Self) -> @core.Underline?
+pub fn Panels::voice_dot_opacity(Self) -> Double?
 
 pub struct PassageUnderline {
   // private fields
 }
 pub fn PassageUnderline::capture_png(Self, String) -> Bool
 pub fn PassageUnderline::close(Self) -> Unit
+pub fn PassageUnderline::dot_opacity(Self) -> Double?
 pub fn PassageUnderline::hide(Self) -> Unit
 pub fn PassageUnderline::is_shown(Self) -> Bool
 pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
