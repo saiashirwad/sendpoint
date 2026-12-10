@@ -81,10 +81,9 @@ a { color: inherit; }
 
 .hero { margin: 11vh 0 48px; max-width: 36rem; }
 .hero h1 {
-  margin: 0 0 20px; font-weight: 600; font-size: clamp(2.4rem, 6vw, 3.6rem);
+  margin: 0; font-weight: 600; font-size: clamp(2.4rem, 6vw, 3.6rem);
   letter-spacing: -0.04em; line-height: 1.02; text-wrap: balance;
 }
-.hero p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
 
 /* ── the film: one Claude Code window ── */
 .film { position: relative; }
