@@ -40,9 +40,6 @@ let tally_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 let slips_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 
 ///|
-let tally_passthrough_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
-
-///|
 let tally_undo_chip_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 
 ///|
@@ -154,24 +151,10 @@ fn make_slips_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
 }
 
 ///|
+/// A layer-backed view that clicks pass through, subtree included.
 fn make_passthrough_view(rect : @CoreFoundation.CGRect) -> @AppKit.NSView {
-  let decl = match tally_passthrough_decl.val {
-    Some(d) => d
-    None => {
-      let d = @Objc2Runtime.ClassDecl::deriving(
-          "SendpointTallyPassthrough_\{@Objc2Runtime.image_id()}",
-          @AppKit.NSView::static_class(),
-        )
-        |> @AppKit.NSView::on_hit_test(fn(_me, _pt) { None })
-      tally_passthrough_decl.val = Some(d)
-      d
-    }
-  }
-  let view = match decl.instance() {
-    Some(obj) => @AppKit.NSView::from_object(obj)
-    None => @AppKit.NSView::with_frame(rect)
-  }
-  view.set_frame(rect)
+  let view = @AppKit.NSView::with_frame(rect)
+  ignore(view.set_hit_test_passthrough(true))
   view.set_wants_layer(true)
   view
 }
