@@ -3,12 +3,15 @@
 /// note, the voice tab, capsules, the notice, settings, the tally tab and
 /// the slips). On screen it is the system glass (`NSGlassEffectView` on
 /// macOS 26+, a behind-window HUD blur before that) under a dark tint, a
-/// top-lit sheen and a hairline rim. Offscreen captures cannot render system
-/// blur, so there the tint is denser to stand in for it.
+/// top-lit sheen and a hairline rim. It always uses the dark appearance and a
+/// dark tint, so it looks the same over light and dark pages. Offscreen
+/// captures cannot render system blur, so there the tint is denser to stand
+/// in for it.
 
 ///|
-/// Dark tint over the system glass (dark mode reads darker than stock glass).
-let glass_tint_live : Double = 0.38
+/// Dark tint over the system glass. Heavy enough that a white page behind
+/// the glass still reads as dark glass, as it does over a dark page.
+let glass_tint_live : Double = 0.62
 
 ///|
 /// Offscreen: no blur is captured, so the tint alone has to hold text back.
@@ -60,6 +63,19 @@ fn make_system_glass(
     {
       let g = @AppKit.NSGlassEffectView::alloc().init_with_frame(rect)
       g.set_style(@AppKit.NSGlassEffectViewStyle::regular())
+      // Tint the glass itself dark, so a light page behind it cannot lift it.
+      if @AppKit.NSGlassEffectView::set_tint_color_available() {
+        g.set_tint_color(
+          Some(
+            @AppKit.NSColor::color_with_srgb_red(
+              0.05,
+              green=0.05,
+              blue=0.06,
+              alpha=0.7,
+            ),
+          ),
+        )
+      }
       g
     },
   ) catch {
@@ -74,6 +90,13 @@ fn make_system_glass(
 pub fn GlassView::new(live~ : Bool) -> GlassView {
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
   let root = make_passthrough_view(rect)
+  // Dark glass in light mode too: the system glass and its edge highlights
+  // follow this appearance, not the page's.
+  root
+  .as_nsappearancecustomization()
+  .set_appearance(
+    @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
+  )
   let mut glass = None
   let mut blur = None
   if live {
