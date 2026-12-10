@@ -78,7 +78,11 @@ const audio = Object.fromEntries(
     return [id, a];
   }),
 );
-let sound = false;
+// Sound is on by default, but browsers only allow it after the visitor's
+// first click, tap or key press on the page; until then it is `unlocked: false`.
+let sound = true;
+let unlocked = false;
+let unlockedAt = 0;
 let speaking: { audio: HTMLAudioElement; start: number } | null = null;
 
 // Keyboard and mouse: recorded keystrokes and clicks (public/sfx/CREDITS.txt),
@@ -93,7 +97,7 @@ type Sfx = keyof typeof SFX;
 let ctx: AudioContext | null = null;
 const buffers = new Map<string, AudioBuffer>();
 const loadSfx = () => {
-  if (ctx) return void ctx.resume();
+  if (ctx) return;
   ctx = new AudioContext();
   for (const src of Object.values(SFX).flat())
     fetch(src)
@@ -105,7 +109,7 @@ const loadSfx = () => {
 const GAIN: Record<Sfx, number> = { key: 0.32, heavy: 0.36, down: 0.5, up: 0.42 };
 /** Plays a click; returns how far behind the screen it will be heard, in ms. */
 const click = (kind: Sfx): number => {
-  if (!sound || !running || !ctx) return 0;
+  if (!sound || !unlocked || !running || ctx?.state !== "running") return 0;
   const options = SFX[kind];
   const buf = buffers.get(options[Math.floor(Math.random() * options.length)]!);
   if (!buf) return 0;
@@ -125,18 +129,34 @@ const audible = (kind: Sfx) => sleep(click(kind));
 const syncAudio = () => {
   if (!speaking) return;
   const a = speaking.audio;
-  if (sound && running) {
+  if (sound && unlocked && running) {
     a.currentTime = Math.max(0, (clock - speaking.start) / 1000);
     void a.play().catch(() => {});
   } else a.pause();
 };
-soundButton.addEventListener("click", () => {
-  sound = !sound;
-  if (sound) loadSfx();
+const showSound = () => {
   soundButton.setAttribute("aria-pressed", String(sound));
-  soundButton.querySelector("span")!.textContent = sound ? "Sound on" : "Sound off";
+  soundButton.querySelector("span")!.textContent = !sound ? "Sound off" : unlocked ? "Sound on" : "Click for sound";
+};
+/** The first click, tap or key press anywhere lets the page make sound. */
+const unlock = () => {
+  if (unlocked) return;
+  unlocked = true;
+  unlockedAt = performance.now();
+  void ctx?.resume();
+  for (const t of ["pointerdown", "keydown", "touchend"]) removeEventListener(t, unlock, true);
+  showSound();
+  syncAudio();
+};
+for (const t of ["pointerdown", "keydown", "touchend"]) addEventListener(t, unlock, true);
+soundButton.addEventListener("click", () => {
+  // the click that unlocks sound keeps it on; later clicks toggle it
+  if (performance.now() - unlockedAt > 1000) sound = !sound;
+  showSound();
   syncAudio();
 });
+loadSfx();
+showSound();
 
 let onScreen = false;
 const setRunning = () => {
