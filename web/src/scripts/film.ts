@@ -33,6 +33,8 @@ const after = byId("after");
 const input = byId("input");
 const keys = byId("keys");
 const soundButton = byId("sound");
+const unmuteButton = byId("unmute");
+const unmuteBars = [...unmuteButton.querySelectorAll<HTMLElement>(".ubars i")];
 const caret = '<span class="caret"></span>';
 
 // ── a clock that runs only while the film is on screen ──────────────────────
@@ -82,7 +84,6 @@ const audio = Object.fromEntries(
 // first click, tap or key press on the page; until then it is `unlocked: false`.
 let sound = true;
 let unlocked = false;
-let unlockedAt = 0;
 let speaking: { audio: HTMLAudioElement; start: number } | null = null;
 
 // Keyboard and mouse: recorded keystrokes and clicks (public/sfx/CREDITS.txt),
@@ -132,24 +133,31 @@ const syncAudio = () => {
     void a.play().catch(() => {});
   } else a.pause();
 };
+/** Until sound may play, one big Unmute over the window; then a speaker in the title bar. */
 const showSound = () => {
+  unmuteButton.classList.toggle("gone", unlocked);
+  soundButton.classList.toggle("on", unlocked);
   soundButton.setAttribute("aria-pressed", String(sound));
-  soundButton.querySelector("span")!.textContent = !sound ? "Sound off" : unlocked ? "Sound on" : "Click for sound";
+  soundButton.setAttribute("aria-label", sound ? "Mute" : "Unmute");
 };
 /** The first click, tap or key press anywhere lets the page make sound. */
 const unlock = () => {
   if (unlocked) return;
   unlocked = true;
-  unlockedAt = performance.now();
   void ctx?.resume();
   for (const t of ["pointerdown", "keydown", "touchend"]) removeEventListener(t, unlock, true);
   showSound();
   syncAudio();
 };
 for (const t of ["pointerdown", "keydown", "touchend"]) addEventListener(t, unlock, true);
+unmuteButton.addEventListener("click", () => {
+  sound = true;
+  unlock();
+  showSound();
+  syncAudio();
+});
 soundButton.addEventListener("click", () => {
-  // the click that unlocks sound keeps it on; later clicks toggle it
-  if (performance.now() - unlockedAt > 1000) sound = !sound;
+  sound = !sound;
   showSound();
   syncAudio();
 });
@@ -305,10 +313,13 @@ const speak = async (n: SpokenNote) => {
     const s = (t - start) / 1000;
     label.textContent = `0:${String(Math.floor(s)).padStart(2, "0")}`;
     bars.forEach((b, i) => (b.style.height = `${3 + 11 * level(s - (BARS - 1 - i) * 0.09)}px`));
+    // while muted, the Unmute button shows there is a voice to hear
+    if (!unlocked) unmuteBars.forEach((b, i) => (b.style.height = `${4 + 14 * level(s - (4 - i) * 0.08)}px`));
   };
   tickers.add(meter);
   await sleep(clip.duration * 1000 + 200);
   tickers.delete(meter);
+  unmuteBars.forEach((b) => (b.style.height = ""));
   speaking.audio.pause();
   speaking = null;
   keys.classList.remove("down");
@@ -494,6 +505,8 @@ const play = async () => {
 };
 
 if (reduced) {
+  // no film, so nothing to hear
+  unmuteButton.classList.add("gone");
   // No film: the session as it ends, notes on the edge and pasted in the prompt.
   kept = notes.map((n) => ({ quote: quoteOf(n.line), body: n.text }));
   renderEdge();
