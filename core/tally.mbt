@@ -320,7 +320,7 @@ pub fn slip_body_height(body : String) -> Double {
 /// Estimated outer height in points of one slip for `note`.
 pub fn slip_height(note : Note) -> Double {
   let mut h = slip_pad_top + slip_pad_bottom + slip_body_height(note.body)
-  if !note.quote.is_empty() {
+  if !note.quote.is_empty() || note.element is Some(_) {
     h += slip_quote_h + slip_quote_gap
   }
   h

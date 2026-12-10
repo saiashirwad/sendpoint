@@ -45,11 +45,17 @@ pub fn StackId::all() -> ReadOnlyArray[StackId] {
 pub(all) struct Note {
   quote : String
   body : String
+  /// The UI element a point note is about; never set together with `quote`.
+  element : ElementAnchor?
 }
 
 ///|
-pub fn Note::new(quote~ : String = "", body~ : String = "") -> Note {
-  { quote, body, }
+pub fn Note::new(
+  quote~ : String = "",
+  body~ : String = "",
+  element? : ElementAnchor,
+) -> Note {
+  { quote, body, element, }
 }
 
 ///|

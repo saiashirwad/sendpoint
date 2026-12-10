@@ -21,6 +21,8 @@ pub fn card_material(@core.World) -> Material
 
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
 
+pub fn excerpt_line(String, @core.ElementAnchor?) -> String
+
 pub fn is_note(@core.Mode) -> Bool
 
 pub fn note_height(@core.Config, content_h~ : Double, excerpt~ : Bool) -> Double

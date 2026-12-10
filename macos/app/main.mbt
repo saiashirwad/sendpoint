@@ -34,13 +34,23 @@ fn main {
   @sys.sp_on_native_event(fn(ev) {
     match ev {
       Hotkey(action~, down~) =>
-        ctrl.on_key(action, down, fn() { @sys.sp_selection_read() }, fn() {
-          @host.copy_selection_fallback(
-            0.3,
-            fn(q) { ctrl.send(@core.Quoted(q)) },
-            timers,
-          )
-        })
+        ctrl.on_key(
+          action,
+          down,
+          fn() { @sys.sp_selection_read() },
+          fn() {
+            @host.copy_selection_fallback(
+              0.3,
+              fn(q) { ctrl.send(@core.Quoted(q)) },
+              timers,
+            )
+          },
+          point=fn() {
+            @host.element_at_pointer(
+              allow_enhanced_ui=ctrl.world.config.browser_enhanced_accessibility,
+            )
+          },
+        )
       KeyProblem(_) => ()
       VoiceState(state~, pct~, msg~) => {
         let v : @core.Voice = match state {
@@ -94,7 +104,7 @@ fn main {
   )
 
   if is_first_run {
-    ctrl.send(@core.Capture(selection=""))
+    ctrl.send(@core.Capture(selection="", aim=Off))
   } else {
     ctrl.render()
   }

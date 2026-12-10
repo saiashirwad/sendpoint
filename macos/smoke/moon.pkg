@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/math",
+  "moonbitlang/core/string",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
   "saiashirwad/film/Film",

@@ -205,6 +205,20 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         "shortcut-rec-clear",
       ),
       hairline(theme=t),
+      key_row(
+        @core.PointNote,
+        "Point note",
+        "Type a note about what the pointer is on",
+        "shortcut-rec-point-note",
+      ),
+      hairline(theme=t),
+      key_row(
+        @core.PointSpeak,
+        "Point speak",
+        "Speak a note about what the pointer is on",
+        "shortcut-rec-point-speak",
+      ),
+      hairline(theme=t),
       settings_row(
         theme=t,
         "Voice language",

@@ -36,6 +36,8 @@ pub fn ease_toward(Double, Double, Double, attack_ms? : Double, release_ms? : Do
 
 pub fn elapsed_label(Int32) -> String
 
+pub fn element_anchor(app~ : String, Array[AxNode]) -> ElementAnchor?
+
 pub fn english_casing(String) -> String
 
 pub fn export_markdown(Array[Note]) -> String
@@ -51,6 +53,10 @@ pub fn format_config(Config) -> String
 pub fn gate_level(Double, floor? : Double) -> Double
 
 pub let hybrid_hold_threshold_ms : Int64
+
+pub fn keep_class(String) -> Bool
+
+pub fn keep_dom_id(String) -> Bool
 
 pub fn lerp(Double, Double, Double) -> Double
 
@@ -277,10 +283,19 @@ pub(all) enum Action {
   Speak
   Paste
   Clear
+  PointNote
+  PointSpeak
 }
 pub fn Action::all() -> ReadOnlyArray[Self]
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Aim {
+  Off
+  Seeking
+  On(ElementAnchor)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Appearance {
@@ -290,6 +305,25 @@ pub(all) enum Appearance {
 }
 pub fn Appearance::name(Self) -> String
 pub fn Appearance::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AxNode {
+  role : String
+  subrole : String
+  role_description : String
+  description : String
+  title : String
+  value : String
+  placeholder : String
+  help : String
+  identifier : String
+  dom_id : String
+  classes : Array[String]
+  url : String
+  document : String
+  filename : String
+  frame : AxRect?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AxRect {
@@ -372,9 +406,12 @@ pub(all) struct Draft {
   quote : String
   detached_quote : String
   body : String
+  aim : Aim
 }
+pub fn Draft::element(Self) -> ElementAnchor?
 pub fn Draft::has_content(Self) -> Bool
-pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String) -> Self
+pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String, aim? : Aim) -> Self
+pub fn Draft::pointing(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
@@ -392,9 +429,29 @@ pub(all) enum Effect {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ElementAnchor {
+  app : String
+  role : String
+  label : String
+  help : String
+  window : String
+  page : String
+  link : String
+  file : String
+  dom : String
+  frame : AxRect
+}
+pub fn ElementAnchor::chip(Self) -> String
+pub fn ElementAnchor::headline(Self) -> String
+pub fn ElementAnchor::parse_storage(Array[String]) -> Self?
+pub fn ElementAnchor::paste_lines(Self) -> Array[String]
+pub fn ElementAnchor::storage_lines(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Event {
-  Capture(selection~ : String)
-  SpeakDown(selection~ : String, now_ms~ : Int64)
+  Capture(selection~ : String, aim~ : Aim)
+  SpeakDown(selection~ : String, now_ms~ : Int64, aim~ : Aim)
+  AimElement(ElementAnchor)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
@@ -485,8 +542,9 @@ pub impl BitOr for Mods
 pub(all) struct Note {
   quote : String
   body : String
+  element : ElementAnchor?
 }
-pub fn Note::new(quote? : String, body? : String) -> Self
+pub fn Note::new(quote? : String, body? : String, element? : ElementAnchor) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PanelFrame {

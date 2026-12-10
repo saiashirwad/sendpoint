@@ -9,7 +9,7 @@ stack persistence for Sendpoint.
 ///|
 test "capture, edit, and commit a note" {
   let w0 = @core.World::default()
-  let (w1, _) = @core.step(w0, @core.Capture(selection="let x = 1"))
+  let (w1, _) = @core.step(w0, @core.Capture(selection="let x = 1", aim=Off))
   let (w2, _) = @core.step(w1, @core.Edit("Check invariant"))
   let (w3, fx) = @core.step(w2, @core.Commit)
   assert_eq(w3.mode, @core.Idle)

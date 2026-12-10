@@ -267,6 +267,8 @@ void mbt_sp_compose_all_screens(const char *dir_utf8) {
       "card-line-voice-setup.png",
       "card-voice-setup-note.png",
       "card-voice-preview-note.png",
+      "card-element-ring.png",
+      "card-element-voice.png",
       "card-tally.png",
       "card-tally-undo.png",
       "card-tally-slips.png",

@@ -98,8 +98,8 @@ test "prop: markdown stack_document lossless round-trip" {
 fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
   let id = @core.StackId::all()[pos_mod(n, @core.stack_count)]
   match pos_mod(tag, 26) {
-    0 => @core.Capture(selection=text)
-    1 => @core.SpeakDown(selection=text, now_ms=n.to_int64())
+    0 => @core.Capture(selection=text, aim=Off)
+    1 => @core.SpeakDown(selection=text, now_ms=n.to_int64(), aim=Off)
     2 => @core.Quoted(text)
     3 => @core.SpeakUp(now_ms=n.to_int64())
     4 => @core.SpeakStopNow

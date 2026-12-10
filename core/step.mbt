@@ -19,7 +19,9 @@ fn joined(body : String, spoken : String) -> String {
 
 ///|
 fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
-  if draft.quote.is_empty() && draft.detached_quote.is_empty() {
+  if draft.quote.is_empty() &&
+    draft.detached_quote.is_empty() &&
+    !draft.pointing() {
     Some({ ..draft, quote: text, })
   } else {
     None
@@ -27,8 +29,33 @@ fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
 }
 
 ///|
+/// A fresh draft: a point draft (seeking or on its element) when a point
+/// shortcut opened it, else about the selected passage.
+fn point_draft(selection : String, aim : Aim) -> Draft {
+  match aim {
+    Off => Draft::new(quote=selection)
+    Seeking | On(_) => Draft::new(quote="", aim~)
+  }
+}
+
+///|
+/// The point draft aimed at `el` (its first element, or a re-aim); drafts
+/// that are not pointing ignore it.
+fn aim_draft(draft : Draft, el : ElementAnchor) -> Draft {
+  if draft.pointing() {
+    { ..draft, aim: On(el), }
+  } else {
+    draft
+  }
+}
+
+///|
 fn draft_to_note(draft : Draft) -> Note {
-  Note::new(quote=trimmed(draft.quote), body=trimmed(draft.body))
+  Note::new(
+    quote=trimmed(draft.quote),
+    body=trimmed(draft.body),
+    element?=draft.element(),
+  )
 }
 
 ///|
@@ -113,6 +140,7 @@ fn handle_final(
     quote=draft.quote,
     detached_quote=draft.detached_quote,
     body=joined(draft.body, text),
+    aim=draft.aim,
   )
   let notice = fn(message : String, effects : Array[Effect]) {
     let next_seq = w.toast_seq + 1
@@ -235,13 +263,13 @@ fn start_take(
 ///|
 fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
   match event {
-    Capture(selection~) =>
+    Capture(selection~, aim~) =>
       Some(
         (
           {
             ..w,
             mode: Drafting(
-              Draft::new(quote=selection),
+              point_draft(selection, aim),
               queue_open=false,
               view=Capture,
             ),
@@ -249,7 +277,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
           [],
         ),
       )
-    SpeakDown(selection~, now_ms~) =>
+    SpeakDown(selection~, now_ms~, aim~) =>
       if w.voice != Ready {
         let (voice, effs) = voice_load(w)
         Some(
@@ -257,13 +285,13 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
             {
               ..w,
               voice,
-              mode: VoiceSetup(Draft::new(quote=selection), save=true),
+              mode: VoiceSetup(point_draft(selection, aim), save=true),
             },
             effs,
           ),
         )
       } else {
-        Some(start_take(w, Draft::new(quote=selection), IntoStack, now_ms))
+        Some(start_take(w, point_draft(selection, aim), IntoStack, now_ms))
       }
     // Dictation never opens the focus-taking setup card: while voice gets
     // ready it only says so.
@@ -326,7 +354,14 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
           let (updated_stack, popped) = w.active_stack().pop_note()
           let next_w = w.with_active_stack(fn(_) { updated_stack })
           let effs = if popped is Some(_) { [Save] } else { [] }
-          let draft = Draft::new(quote=note.quote, body=note.body)
+          let draft = Draft::new(
+            quote=note.quote,
+            body=note.body,
+            aim=match note.element {
+              Some(el) => On(el)
+              None => Off
+            },
+          )
           Some(
             (
               {
@@ -389,6 +424,10 @@ fn step_drafting(
           Some(({ ..w, mode: Drafting(next_draft, queue_open~, view~), }, []))
         None => Some((w, []))
       }
+    AimElement(el) =>
+      Some(
+        ({ ..w, mode: Drafting(aim_draft(draft, el), queue_open~, view~), }, []),
+      )
     Edit(text) =>
       Some(
         (
@@ -547,6 +586,8 @@ fn step_voice_setup(
           Some(({ ..w, mode: VoiceSetup(next_draft, save~), }, []))
         None => Some((w, []))
       }
+    AimElement(el) =>
+      Some(({ ..w, mode: VoiceSetup(aim_draft(draft, el), save~), }, []))
     Cancel =>
       if save {
         Some(({ ..w, mode: Idle, }, []))
@@ -619,6 +660,16 @@ fn step_recording(
           )
         None => Some((w, []))
       }
+    AimElement(el) =>
+      Some(
+        (
+          {
+            ..w,
+            mode: Recording(aim_draft(draft, el), dest~, latched~, down_ms~),
+          },
+          [],
+        ),
+      )
     Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     _ => None
   }

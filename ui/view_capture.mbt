@@ -233,11 +233,14 @@ fn voice_setup_card_view(
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
-  if note_shows_excerpt(draft.quote, m.passage_tie.beside_passage()) {
+  if note_shows_excerpt(
+      excerpt_line(draft.quote, draft.element()),
+      m.passage_tie.beside_passage(),
+    ) {
     kids.push(
       @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", [
         @UiNative.label(
-          single_line_excerpt(draft.quote, 200),
+          single_line_excerpt(excerpt_line(draft.quote, draft.element()), 200),
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,

@@ -197,6 +197,13 @@ test "card_app unified panel headless tests" {
     host.text_of(host.node_by_testid("dictate-toggle-label").unwrap()),
     "Right ⌥",
   )
+  // The point shortcuts are rows with their defaults.
+  assert_eq(
+    host.text_of(host.node_by_testid("shortcut-rec-point-speak-key-1").unwrap()),
+    "`",
+  )
+  assert_true(host.node_by_testid("shortcut-rec-point-speak-key-2") is None)
+  assert_true(host.node_by_testid("shortcut-rec-point-note-key-3") is Some(_))
   emitted.clear()
   root.send(@ui.CardMsg::ToggleDictate)
   root.flush()
@@ -590,10 +597,26 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
       @core.Note::new(body="Check alignment"),
+      @core.Note::new(body="Wrong label", element={
+        app: "Finder",
+        role: "button",
+        label: "Share",
+        help: "",
+        window: "texoport",
+        page: "",
+        link: "",
+        file: "",
+        dom: "",
+        frame: { x: 0.0, y: 0.0, w: 1.0, h: 1.0, },
+      }),
     ])
   })
   root.send(@ui.CardMsg::SyncWorld(world))
   root.flush()
+  assert_eq(
+    host.text_of(host.node_by_testid("slip-quote-3").unwrap()),
+    "Finder · texoport · button \"Share\"",
+  )
 
   // One slip per note: quote only when present, body, Clear.
   assert_eq(

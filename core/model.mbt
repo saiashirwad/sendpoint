@@ -5,11 +5,28 @@
 pub let hybrid_hold_threshold_ms : Int64 = 250L
 
 ///|
+/// Whether a note points at a UI element. The shortcut that opens the draft
+/// decides: the point shortcuts start `Seeking` (or `On` when the hit-test
+/// already answered), every other note is `Off`. A point note never falls
+/// back to a plain note: it keeps seeking until an element answers.
+#derive(Eq, Debug)
+pub(all) enum Aim {
+  /// Not a point note: about the selected passage, or a free note.
+  Off
+  /// A point note still looking for the element under the pointer.
+  Seeking
+  /// A point note about this element.
+  On(ElementAnchor)
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Draft {
   quote : String
   detached_quote : String
   body : String
+  /// What a point note is about; a pointing draft never has a `quote`.
+  aim : Aim
 }
 
 ///|
@@ -17,13 +34,31 @@ pub fn Draft::new(
   quote~ : String,
   body~ : String = "",
   detached_quote~ : String = "",
+  aim~ : Aim = Off,
 ) -> Draft {
-  { quote, detached_quote, body, }
+  { quote, detached_quote, body, aim, }
+}
+
+///|
+/// The element a point draft is about, once one has answered.
+pub fn Draft::element(self : Draft) -> ElementAnchor? {
+  match self.aim {
+    On(el) => Some(el)
+    Off | Seeking => None
+  }
+}
+
+///|
+/// Whether the draft was opened by a point shortcut (seeking or on an element).
+pub fn Draft::pointing(self : Draft) -> Bool {
+  self.aim != Off
 }
 
 ///|
 pub fn Draft::has_content(self : Draft) -> Bool {
-  !trimmed(self.quote).is_empty() || !trimmed(self.body).is_empty()
+  self.element() is Some(_) ||
+  !trimmed(self.quote).is_empty() ||
+  !trimmed(self.body).is_empty()
 }
 
 ///|
@@ -219,8 +254,15 @@ pub fn World::with_active_stack(self : World, f : (Stack) -> Stack) -> World {
 ///|
 #derive(Eq, Debug)
 pub(all) enum Event {
-  Capture(selection~ : String)
-  SpeakDown(selection~ : String, now_ms~ : Int64)
+  /// `aim` is `Off` for Note/Speak; the point shortcuts send `Seeking` or
+  /// `On(element)`: the note is about the element under the pointer, never
+  /// the selected text.
+  Capture(selection~ : String, aim~ : Aim)
+  SpeakDown(selection~ : String, now_ms~ : Int64, aim~ : Aim)
+  /// The native side found the element under the pointer (a seeking draft's
+  /// first answer, or a re-aim before the first word): the point draft is
+  /// now about it. Ignored by drafts that are not pointing.
+  AimElement(ElementAnchor)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow

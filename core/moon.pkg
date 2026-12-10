@@ -1,5 +1,7 @@
 import {
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/math",
+  "moonbitlang/core/string",
 }
 
 import {
