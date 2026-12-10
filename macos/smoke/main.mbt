@@ -1073,7 +1073,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         })
       }
     }
-    if !cs.click_testid("appearance-seg-2") {
+    if !cs.click_through_window_testid("appearance-seg-2") {
       @sys.sp_eprintln("UI smoke failed: could not click the Dark segment")
       @sys.sp_exit(1)
     }
@@ -1095,6 +1095,33 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: capture card-settings-appearance.png")
       @sys.sp_exit(1)
     }
+    // Every other control takes a click routed through the window too: the
+    // keys and wells drawn on them must not catch it.
+    let settings_outs : Array[@ui.Out] = []
+    emit_hook.val = fn(out) { settings_outs.push(out) }
+    for testid in ["voice-model-seg-1", "dictate-toggle"] {
+      if !cs.click_through_window_testid(testid) {
+        @sys.sp_eprintln("UI smoke failed: could not click \{testid}")
+        @sys.sp_exit(1)
+      }
+    }
+    emit_hook.val = fn(_) { () }
+    if !(settings_outs
+      is [@ui.Core(@core.SetVoiceModel(_)), @ui.Core(@core.SetDictateKey(_))]) {
+      @sys.sp_eprintln(
+        "UI smoke failed: model and Talk clicks emitted \{settings_outs.length()} events, want 2",
+      )
+      @sys.sp_exit(1)
+    }
+    panels.render(w_settings)
+    panels.flush()
+    if !cs.click_through_window_testid("shortcut-rec-note") ||
+      cs.text_by_testid("shortcut-rec-note-label") != Some("Type shortcut…") {
+      @sys.sp_eprintln("UI smoke failed: clicking a shortcut did not record")
+      @sys.sp_exit(1)
+    }
+    panels.send_card(@ui.CardMsg::ClearRecordShortcut)
+    panels.flush()
     panels.render(w_settings)
     panels.flush()
     panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
