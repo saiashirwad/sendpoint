@@ -184,7 +184,7 @@ a { color: inherit; }
 .keys span { margin-left: 6px; }
 
 
-.end { padding-top: 22px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+.end { padding-top: 8px; display: grid; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn {
   display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 999px;
@@ -196,7 +196,6 @@ a { color: inherit; }
 .btn.primary { background: var(--ink); color: var(--paper); box-shadow: none; }
 .btn:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 26%, transparent); }
 .btn.primary:hover { opacity: 0.86; }
-.fine { margin: 0; font: 0.7rem/1.5 var(--label); letter-spacing: 0.06em; color: var(--ink-3); }
 .byline { display: inline-flex; align-items: center; gap: 9px; justify-self: start; font-size: 0.86rem; color: var(--ink-2); text-decoration: none; }
 .byline img { border-radius: 50%; box-shadow: 0 0 0 1px var(--rule); }
 
