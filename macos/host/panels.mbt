@@ -430,8 +430,9 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    // One row per shortcut, plus Talk, Voice language and Appearance.
-    let rows = (@core.Action::all().length() + 3).to_double()
+    // One row per shortcut, plus Talk, Second tap, Voice language and
+    // Appearance.
+    let rows = (@core.Action::all().length() + 4).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
   let line_h = @ui.note_line_h
@@ -687,6 +688,14 @@ pub fn Panels::new(
       }
       let is_left = ev.type_() == @AppKit.NSEventType::left_mouse_down()
       let is_right = ev.type_() == @AppKit.NSEventType::right_mouse_down()
+      // A click on the voice tab or capsule ends a note session, keeping its
+      // notes. Consumed, so the card never becomes key.
+      if is_left &&
+        current_mode.val.is_latched_stack_take() &&
+        (from_card || panels.underline.owns(ev.window())) {
+        emit(@ui.Core(@core.EndSession))
+        return None
+      }
       if is_left || is_right {
         // Left-clicking inside a transcript preview edits it (consuming the
         // click so the read-only text view does not swallow it). Any click
@@ -1514,10 +1523,12 @@ fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
   match under {
     Some((u, anchor)) => {
       self.underline.set(u, anchor, reduce_motion=self.reduce_motion.val)
+      self.underline.set_clickable(world.mode.is_latched_stack_take())
       u.hides_card()
     }
     None => {
       self.underline.hide()
+      self.underline.set_clickable(false)
       false
     }
   }

@@ -106,6 +106,8 @@ pub(all) struct Config {
   /// `[keys] dictate`: the talk key, a modifier pressed on its own (hold to
   /// paste into the focused app, tap to collect notes); `None` turns it off.
   dictate : DictateKey?
+  /// `[keys] dictate_tap`: whether the tap that ends a note session pastes.
+  dictate_tap : DictateTap
   voice_model : VoiceModel
   /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact
   /// selection bounds are unavailable, so notes can upgrade from approximate
@@ -184,6 +186,7 @@ pub fn Config::default() -> Config {
   {
     keys: FixedArray::from_array(bindings.map(b => b.2)),
     dictate: Some(RightOption),
+    dictate_tap: TapPastes,
     voice_model: ParakeetEn,
     browser_enhanced_accessibility: true,
     keep_mic_warm: true,
@@ -378,6 +381,7 @@ pub fn format_config(cfg : Config) -> String {
     None => ""
   }
   buf.write_string("dictate = \"\{dictate}\"\n")
+  buf.write_string("dictate_tap = \"\{cfg.dictate_tap.name()}\"\n")
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{cfg.voice_model.id()}\"\n")
   buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
@@ -561,6 +565,15 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
                 message: "unknown dictate key '\{val}' (use \"right_option\" or \"\")",
               })
           }
+        }
+      ("keys", "dictate_tap") =>
+        match DictateTap::parse(val) {
+          Some(tap) => cfg = { ..cfg, dictate_tap: tap, }
+          None =>
+            warnings.push({
+              line: line_no,
+              message: "unknown dictate_tap '\{val}' (use \"paste\" or \"keep\")",
+            })
         }
       ("ui", "appearance") =>
         match Appearance::parse(trimmed(val)) {

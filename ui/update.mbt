@@ -85,6 +85,7 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
     }
     SetVoiceModel(model) => (m, [Core(@core.SetVoiceModel(model))])
     SetAppearance(a) => (m, [Core(@core.SetAppearance(a))])
+    SetDictateTap(tap) => (m, [Core(@core.SetDictateTap(tap))])
     ToggleDictate => {
       let next : @core.DictateKey? = match m.world.record.config.dictate {
         Some(_) => None

@@ -124,6 +124,43 @@ fn perform_clear(w : World) -> (World, Array[Effect]) {
 }
 
 ///|
+/// A closed part's transcript arrived while its take runs: its note goes onto
+/// the active stack now (saved, so a crash later in the take keeps it), and
+/// the part is marked so the take's final transcripts skip it, and ends where
+/// its cut landed (`until`), where crash recovery picks up. `mode` rebuilds
+/// the take's mode around the updated parts.
+fn handle_part(
+  w : World,
+  closed : Array[Slice],
+  take : Int32,
+  index : Int32,
+  heard : Bool,
+  until : Int32,
+  text : String,
+  mode : (Array[Slice]) -> Mode,
+) -> (World, Array[Effect]) {
+  guard take == w.take &&
+    index >= 0 &&
+    index < closed.length() &&
+    !closed[index].saved else {
+    return (w, [])
+  }
+  let part = closed[index]
+  let closed = closed.copy()
+  closed[index] = { ..part, saved: true, until_frame: until, }
+  let spoken = transcript_text(text, heard~, w.record.config)
+  if trimmed(spoken).is_empty() {
+    return ({ ..w, mode: mode(closed), }, [])
+  }
+  let note = draft_to_note({
+    ..part.draft,
+    body: joined(part.draft.body, spoken),
+  })
+  let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
+  ({ ..next_w, mode: mode(closed), }, [Save])
+}
+
+///|
 fn handle_final(
   w : World,
   draft : Draft,
@@ -170,6 +207,35 @@ fn handle_final(
       [Save, ExpirePreview(next_seq)],
     )
   }
+  // Saved notes start a preview, or a note session ending on the talk key
+  // pastes the whole queue (saved notes included) at once. With no new notes
+  // the take recorded nothing, unless parts were saved while it ran.
+  let saved_early = closed.iter().any(fn(s) { s.saved })
+  let save = fn(notes : Array[Note]) {
+    match dest {
+      PasteQueue(editable~) => {
+        let saved = w.with_active_stack(fn(s) {
+          Stack::with_notes(s.notes + notes)
+        })
+        guard !saved.active_stack().notes.is_empty() else {
+          return notice(nothing_recorded, [])
+        }
+        let (pasted, effects) = perform_paste(
+          { ..saved, meter: Meter::empty(), },
+          None,
+          editable,
+        )
+        // A copy (no text field) keeps the queue: save the new notes.
+        if !notes.is_empty() && !effects.contains(Save) {
+          effects.insert(0, Save)
+        }
+        (pasted, effects)
+      }
+      _ if !notes.is_empty() => preview(notes)
+      _ if saved_early => ({ ..w, mode: Idle, meter: Meter::empty(), }, [])
+      _ => notice(nothing_recorded, [])
+    }
+  }
   // A split take: pair each closed part (and the open draft) with its
   // transcript, in order. An empty transcript leaves no note. Any other
   // count is a failure: no note, the text goes to the clipboard.
@@ -185,13 +251,14 @@ fn handle_final(
     drafts.push(draft)
     let notes : Array[Note] = []
     for i in 0..<drafts.length() {
-      if !trimmed(cleaned[i]).is_empty() {
+      // A part saved while the take ran is on the stack already.
+      let saved = i < closed.length() && closed[i].saved
+      if !saved && !trimmed(cleaned[i]).is_empty() {
         let d = drafts[i]
         notes.push(draft_to_note({ ..d, body: joined(d.body, cleaned[i]), }))
       }
     }
-    guard !notes.is_empty() else { return notice(nothing_recorded, []) }
-    return preview(notes)
+    return save(notes)
   }
   let next_draft = { ..draft, body: joined(draft.body, kept.join(" ")), }
   match dest {
@@ -203,6 +270,14 @@ fn handle_final(
           meter: Meter::empty(),
         },
         [],
+      )
+    PasteQueue(_) =>
+      save(
+        if trimmed(next_draft.body).is_empty() {
+          []
+        } else {
+          [draft_to_note(next_draft)]
+        },
       )
     _ if trimmed(next_draft.body).is_empty() => notice(nothing_recorded, [])
     IntoApp(editable=true) => {
@@ -661,23 +736,35 @@ fn step_recording(
   }
   // Split the take at `frame`, opening `next`. With no audio since the last
   // split there is no part to close, so `next` just replaces the open one.
+  // The closed part decodes right away, while the take runs on.
   let open_part = fn(next : Draft, frame : Int32) {
     let closed = closed.copy()
+    let effects : Array[Effect] = []
     if frame > last_frame {
-      closed.push({ draft, until_frame: frame, })
+      closed.push({ draft, until_frame: frame, saved: false, })
+      effects.push(ClosePart(take=w.take, index=closed.length() - 1, frame~))
     }
     Some(
-      ({ ..w, mode: Recording(next, closed~, dest~, latched~, down_ms~), }, []),
+      (
+        { ..w, mode: Recording(next, closed~, dest~, latched~, down_ms~), },
+        effects,
+      ),
     )
   }
   match event {
-    // A latched take stops on the next press of either voice key.
+    // A latched take stops on the next press of either voice key. The talk
+    // key ends a note session by pasting the queue when so configured.
+    DictateDown(target_editable~, ..) if latched &&
+      dest is IntoStack &&
+      w.record.config.dictate_tap is TapPastes =>
+      stop(PasteQueue(editable=target_editable))
     SpeakDown(..) | DictateDown(..) if latched => stop(dest)
+    EndSession if w.mode.is_latched_stack_take() => stop(dest)
     // A held take answers only the key holding it. `IntoApp` means the talk
     // key: its release decides where the take goes.
     SpeakUp(now_ms~) if !latched =>
       match dest {
-        IntoApp(_) => None
+        IntoApp(_) | PasteQueue(_) => None
         IntoStack | IntoNote =>
           if held(now_ms) {
             stop(dest)
@@ -695,7 +782,7 @@ fn step_recording(
           } else {
             stop(IntoStack)
           }
-        IntoStack | IntoNote => None
+        IntoStack | IntoNote | PasteQueue(_) => None
       }
     DictateAbort if !latched && dest is IntoApp(_) =>
       Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
@@ -718,6 +805,12 @@ fn step_recording(
       } else {
         open_part(point_draft("", aim), frame)
       }
+    PartFinal(take~, index~, heard~, until~, text) =>
+      Some(
+        handle_part(w, closed, take, index, heard, until, text, fn(closed) {
+          Recording(draft, closed~, dest~, latched~, down_ms~)
+        }),
+      )
     Final(take~, heard~, parts) =>
       Some(handle_final(w, draft, closed, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
@@ -766,6 +859,12 @@ fn step_transcribing(
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
+    PartFinal(take~, index~, heard~, until~, text) =>
+      Some(
+        handle_part(w, closed, take, index, heard, until, text, fn(closed) {
+          Transcribing(draft, closed~, dest~)
+        }),
+      )
     Final(take~, heard~, parts) =>
       Some(handle_final(w, draft, closed, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
@@ -873,6 +972,48 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
           record: { ..w.record, config: { ..w.record.config, dictate: key, }, },
         },
         [SaveConfig],
+      )
+    }
+    SetDictateTap(tap) => {
+      guard tap != w.record.config.dictate_tap else { return (w, []) }
+      (
+        {
+          ..w,
+          record: {
+            ..w.record,
+            config: { ..w.record.config, dictate_tap: tap, },
+          },
+        },
+        [SaveConfig],
+      )
+    }
+    Recovered(pending, heard~, parts) => {
+      let notes : Array[Note] = []
+      for i, part in pending {
+        let spoken = if i < parts.length() {
+          transcript_text(parts[i], heard~, w.record.config)
+        } else {
+          ""
+        }
+        let body = joined(part.note.body, spoken)
+        if !trimmed(body).is_empty() {
+          notes.push({ ..part.note, body: trimmed(body), })
+        }
+      }
+      guard !notes.is_empty() else { return (w, []) }
+      let next_w = w.with_active_stack(fn(s) {
+        Stack::with_notes(s.notes + notes)
+      })
+      // Say so only where nothing is open to cover.
+      guard w.mode.is_resting() else { return (next_w, [Save]) }
+      let next_seq = w.toast_seq + 1
+      (
+        {
+          ..next_w,
+          toast_seq: next_seq,
+          mode: Notice(recovered_notice(notes.length()), notice_id=next_seq),
+        },
+        [Save, ExpirePreview(next_seq)],
       )
     }
     SetAppearance(a) => {

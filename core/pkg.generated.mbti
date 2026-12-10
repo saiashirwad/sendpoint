@@ -80,6 +80,8 @@ pub let nothing_recorded : String
 
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
+pub fn parse_recovery_json(String) -> Result[Array[PendingPart], String]
+
 pub fn parse_stack_json(String) -> Result[Array[Note], String]
 
 pub let passage_gap : Double
@@ -89,6 +91,10 @@ pub fn pin_for_passage(PanelFrame, reserve_h~ : Double, screen~ : PanelFrame) ->
 pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : Double, target~ : PanelFrame, reduce_motion? : Bool) -> Array[Tween]
 
 pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
+
+pub fn recovered_notice(Int32) -> String
+
+pub fn recovery_json(Array[PendingPart]) -> String
 
 pub let reduced_fade_ms : Double
 
@@ -348,6 +354,7 @@ pub fn AxRect::union(Self, Self) -> Self
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   dictate : DictateKey?
+  dictate_tap : DictateTap
   voice_model : VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
@@ -409,6 +416,14 @@ pub(all) enum DictateSignal {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum DictateTap {
+  TapPastes
+  TapKeeps
+}
+pub fn DictateTap::name(Self) -> String
+pub fn DictateTap::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   target : Target
   body : String
@@ -425,6 +440,7 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
+  ClosePart(take~ : Int32, index~ : Int32, frame~ : Int32)
   ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
@@ -463,9 +479,11 @@ pub(all) enum Event {
   DictateDown(selection~ : String, now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
   DictateAbort
+  EndSession
   PointMark(aim~ : Aim, frame~ : Int32)
   MeterTick(Double)
   Reselect(selection~ : String, frame~ : Int32)
+  PartFinal(take~ : Int32, index~ : Int32, heard~ : Bool, until~ : Int32, String)
   Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
@@ -487,6 +505,8 @@ pub(all) enum Event {
   ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
+  SetDictateTap(DictateTap)
+  Recovered(Array[PendingPart], heard~ : Bool, Array[String])
   SetAppearance(Appearance)
   SetVoiceModel(VoiceModel)
   VoiceChanged(Voice)
@@ -532,6 +552,7 @@ pub fn Mode::is_latched_stack_take(Self) -> Bool
 pub fn Mode::is_queue_open(Self) -> Bool
 pub fn Mode::is_resting(Self) -> Bool
 pub fn Mode::panel_view(Self) -> PanelView
+pub fn Mode::pending_parts(Self) -> Array[PendingPart]
 pub fn Mode::splits_on_selection(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
@@ -597,6 +618,12 @@ pub fn PassageTie::should_follow(Self, awaiting_exact~ : Bool) -> Bool
 pub fn PassageTie::uses_underline(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PendingPart {
+  note : Note
+  from_frame : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Pin {
   BottomCentre
   TopLeft
@@ -632,6 +659,7 @@ pub fn Shortcut::to_toml(Self) -> String
 pub(all) struct Slice {
   draft : Draft
   until_frame : Int32
+  saved : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -742,6 +770,7 @@ pub(all) enum VoiceDest {
   IntoNote
   IntoStack
   IntoApp(editable~ : Bool)
+  PasteQueue(editable~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)

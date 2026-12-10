@@ -113,18 +113,15 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       testid="voice-model-seg-\{idx}",
     )
   }
-  // The appearance track: System, Light, Dark; the chosen one is a raised key.
+  // A labelled track (Appearance, Second tap): the chosen segment is a
+  // raised key in a recessed well.
   let look_seg_w = 72.0
-  let look_segment = fn(
-    a : @core.Appearance,
-    idx : Int32,
+  let text_segment = fn(
+    text : String,
+    selected : Bool,
+    on_press : CardMsg,
+    testid : String,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-    let selected = m.world.record.config.appearance == a
-    let text = match a {
-      System => "System"
-      Light => "Light"
-      Dark => "Dark"
-    }
     let label = @UiNative.hstack(align=Center, justify=Center, grow=true, [
       ink_text(
         text,
@@ -135,19 +132,37 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           k.tertiary
         },
         weight=Medium,
-        testid="appearance-seg-label-\{idx}",
+        testid="\{testid}-label",
       ),
     ])
     track_segment(
       label,
       selected~,
-      on_press=SetAppearance(a),
+      on_press~,
       theme=t,
       width=look_seg_w,
       height=seg_h,
-      testid="appearance-seg-\{idx}",
+      testid~,
     )
   }
+  let text_track = fn(
+    segments : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]],
+    testid : String,
+  ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+    on_glass(
+      theme=t,
+      @UiNative.hstack(
+        padding=@UiNative.Insets::make(top=3.0, right=3.0, bottom=3.0, left=3.0),
+        segments,
+      ),
+      width=segments.length().to_double() * look_seg_w + 6.0,
+      height=seg_h + 6.0,
+      radius=8.5,
+      material=Well,
+      testid~,
+    )
+  }
+  let config = m.world.record.config
   card_root([
     @UiNative.vstack(grow=true, testid="settings-panel", [
       key_row(
@@ -189,6 +204,26 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
               )
           },
         ]),
+      ),
+      hairline(theme=t),
+      settings_row(
+        theme=t,
+        "Second tap",
+        "What the tap that ends a note session does",
+        text_track(
+          [(@core.TapPastes, "Paste"), (@core.TapKeeps, "Keep")].mapi(fn(
+            i,
+            choice,
+          ) {
+            text_segment(
+              choice.1,
+              config.dictate_tap == choice.0,
+              SetDictateTap(choice.0),
+              "dictate-tap-seg-\{i}",
+            )
+          }),
+          "dictate-tap-seg",
+        ),
       ),
       hairline(theme=t),
       key_row(
@@ -255,24 +290,20 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         theme=t,
         "Appearance",
         "Light or dark, or follow the system",
-        on_glass(
-          theme=t,
-          @UiNative.hstack(
-            padding=@UiNative.Insets::make(
-              top=3.0,
-              right=3.0,
-              bottom=3.0,
-              left=3.0,
-            ),
-            [@core.System, @core.Light, @core.Dark].mapi(fn(i, a) {
-              look_segment(a, i)
-            }),
-          ),
-          width=3.0 * look_seg_w + 6.0,
-          height=seg_h + 6.0,
-          radius=8.5,
-          material=Well,
-          testid="appearance-seg",
+        text_track(
+          [
+            (@core.System, "System"),
+            (@core.Light, "Light"),
+            (@core.Dark, "Dark"),
+          ].mapi(fn(i, choice) {
+            text_segment(
+              choice.1,
+              config.appearance == choice.0,
+              SetAppearance(choice.0),
+              "appearance-seg-\{i}",
+            )
+          }),
+          "appearance-seg",
         ),
       ),
     ]),

@@ -8,6 +8,17 @@ pub(all) enum NativeEvent {
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   /// One transcript per part of the take, in order.
   SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
+  /// A closed part of a running take, decoded before the take ended.
+  /// `until` is the frame its cut landed on (where the next part begins).
+  SpeechPart(
+    take~ : Int32,
+    index~ : Int32,
+    heard~ : Bool,
+    until~ : Int32,
+    text~ : String,
+  )
+  /// A spooled take decoded at launch; `ok` false without a voice model.
+  TakeRecovered(ok~ : Bool, heard~ : Bool, parts~ : Array[String])
   /// A take failed: `reason` 1 = microphone did not start, 2 = no voice model.
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
@@ -97,6 +108,13 @@ extern "C" fn cc_sp_speech_stop(
 ) -> Unit = "mbt_sp_speech_stop"
 
 ///|
+extern "C" fn cc_sp_speech_close_part(
+  take : Int32,
+  index : Int32,
+  frame : Int32,
+) -> Unit = "mbt_sp_speech_close_part"
+
+///|
 extern "C" fn cc_sp_speech_release(take : Int32) -> Int32 = "mbt_sp_speech_release"
 
 ///|
@@ -154,6 +172,32 @@ fn decode_native_event(
       Some(SpeechFinal(take=arg1, heard=arg2 != 0, parts~))
     }
     5 => Some(SpeechFailed(take=arg1, reason=arg2, msg=text))
+    6 => {
+      // "<frame>\u{1f}<transcript>"
+      let (until, said) = match text.find("\u{1f}") {
+        Some(at) =>
+          (
+            @string.parse_int(text[:at].to_owned()) catch {
+              _ => 0
+            },
+            text[at + 1:].to_owned(),
+          )
+        None => (0, text)
+      }
+      Some(
+        SpeechPart(
+          take=arg1,
+          index=arg2 >> 1,
+          heard=(arg2 & 1) != 0,
+          until~,
+          text=said,
+        ),
+      )
+    }
+    7 => {
+      let parts = text.split("\u{1f}").map(v => v.to_owned()).collect()
+      Some(TakeRecovered(ok=arg1 != 0, heard=arg2 != 0, parts~))
+    }
     _ => None
   }
 }
@@ -312,6 +356,14 @@ pub fn sp_speech_stop(
 }
 
 ///|
+/// Close part `index` of the running `take` at `frame` (20 ms frames from the
+/// take's first sample) and decode it in the background; its transcript
+/// arrives as `SpeechPart`.
+pub fn sp_speech_close_part(take : Int32, index : Int32, frame : Int32) -> Unit {
+  cc_sp_speech_close_part(take, index, frame)
+}
+
+///|
 /// Mark `take`'s key release; the frame it falls in, or `None` when `take` is
 /// not recording.
 pub fn sp_speech_release(take : Int32) -> Int32? {
@@ -347,6 +399,112 @@ pub fn sp_speech_frame_levels() -> ArrayView[Double] {
 /// Keep the microphone open between takes (it stays cold for Bluetooth inputs).
 pub fn sp_mic_set_warm(want : Bool) -> Unit {
   cc_sp_mic_set_warm(if want { 1 } else { 0 })
+}
+
+///|
+#borrow(path)
+extern "C" fn cc_sp_spool_set_path(path : Bytes) -> Unit = "mbt_sp_spool_set_path"
+
+///|
+/// Spool every take's audio to `path` (16 kHz mono int16, once a second).
+pub fn sp_spool_set_path(path : String) -> Unit {
+  cc_sp_spool_set_path(cstr_bytes(path))
+}
+
+///|
+#borrow(path, cuts)
+extern "C" fn cc_sp_recover_take(
+  path : Bytes,
+  from_frame : Int32,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
+) -> Unit = "mbt_sp_recover_take"
+
+///|
+/// Decode the spooled take at `path` from `from_frame`, split at `cuts`
+/// (absolute 20 ms frames), in the background; the result arrives as
+/// `TakeRecovered`.
+pub fn sp_recover_take(
+  path : String,
+  from_frame : Int32,
+  cuts : FixedArray[Int32],
+) -> Unit {
+  cc_sp_recover_take(cstr_bytes(path), from_frame, cuts, cuts.length())
+}
+
+///|
+#borrow(path, repo, cuts)
+extern "C" fn cc_sp_simulate_recovery(
+  path : Bytes,
+  repo : Bytes,
+  from_frame : Int32,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
+) -> Int32 = "mbt_sp_simulate_recovery"
+
+///|
+/// Smoke runner: load `model` and recover the spool at `path` as the app does
+/// at launch, printing the parts. False when the model did not load.
+pub fn sp_simulate_recovery(
+  path : String,
+  model : String,
+  from_frame : Int32,
+  cuts : FixedArray[Int32],
+) -> Bool {
+  cc_sp_simulate_recovery(
+    cstr_bytes(path),
+    cstr_bytes(model),
+    from_frame,
+    cuts,
+    cuts.length(),
+  ) !=
+  0
+}
+
+///|
+#borrow(path, repo, cuts, spool)
+extern "C" fn cc_sp_simulate_session(
+  path : Bytes,
+  repo : Bytes,
+  cuts : FixedArray[Int32],
+  n_cuts : Int32,
+  speed : Int32,
+  early : Int32,
+  spool : Bytes,
+  crash_frame : Int32,
+) -> Int32 = "mbt_sp_simulate_session"
+
+///|
+/// Play the audio file at `path` into a take `speed` times faster than real
+/// time, closing a part at each of `cuts` (20 ms frames) as the audio reaches
+/// it (only when `early`), then stop it; prints when each part and the final
+/// transcript arrive. With `spool` the take is spooled there, and with
+/// `crash_frame` the process exits abruptly at that frame, take still running.
+/// False when the model or file did not load.
+pub fn sp_simulate_session(
+  path : String,
+  model : String,
+  cuts : FixedArray[Int32],
+  speed~ : Int32,
+  early~ : Bool,
+  spool~ : String = "",
+  crash_frame~ : Int32 = 0,
+) -> Bool {
+  cc_sp_simulate_session(
+    cstr_bytes(path),
+    cstr_bytes(model),
+    cuts,
+    cuts.length(),
+    speed,
+    if early {
+      1
+    } else {
+      0
+    },
+    cstr_bytes(spool),
+    crash_frame,
+  ) !=
+  0
 }
 
 ///|

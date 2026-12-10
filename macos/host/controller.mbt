@@ -13,6 +13,14 @@ pub struct AppController[H] {
   /// What config.toml held when we last read or wrote it (`None`: no file).
   /// A save finding anything else on disk leaves the file alone.
   mut config_text : String?
+  /// What `take.json` holds for the running take (`None`: no file).
+  mut take_doc : String?
+  /// A take the last run did not finish, waiting to be decoded.
+  mut interrupted : Array[@core.PendingPart]
+  /// Its audio is being decoded now.
+  mut recovering : Bool
+  /// A take ran since its spooled audio was last deleted.
+  mut spooling : Bool
   host : H
 }
 
@@ -80,7 +88,18 @@ pub fn[H] AppController::new(
   host~ : H,
 ) -> AppController[H] {
   let (world, stack_files) = load_world_from_disk(data_dir)
-  { world, data_dir, config_path, stack_files, config_text: None, host, }
+  {
+    world,
+    data_dir,
+    config_path,
+    stack_files,
+    config_text: None,
+    take_doc: None,
+    interrupted: [],
+    recovering: false,
+    spooling: false,
+    host,
+  }
 }
 
 ///|
@@ -170,6 +189,8 @@ pub fn[H : Host] AppController::perform_effect(
     MicStart(take~) => self.host.mic_start(take)
     MicStop(take~, quote~, cuts~) => self.host.mic_stop(take, quote, cuts)
     MicCancel => self.host.mic_cancel()
+    ClosePart(take~, index~, frame~) =>
+      self.host.mic_close_part(take, index, frame)
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text) => self.host.paste_text(text)
     CopyText(text) => self.host.copy_text(text)
@@ -202,6 +223,7 @@ pub fn[H : Host] AppController::send(
     self.perform_effect(eff)
   }
   self.host.mic_warm(self.world.wants_warm_mic())
+  self.sync_take_doc()
 }
 
 ///|
@@ -309,7 +331,9 @@ pub fn[H : Host] AppController::on_dictate(
   match signal {
     Press => {
       let starts = self.world.mode.is_resting() && self.world.voice == Ready
-      let editable = starts && self.host.is_editable_focused()
+      // A press that ends a note session may paste the queue.
+      let ends = self.world.mode.is_latched_stack_take()
+      let editable = (starts || ends) && self.host.is_editable_focused()
       let selection = if starts { read_sel().unwrap_or("") } else { "" }
       self.send(
         @core.DictateDown(selection~, now_ms=ts_ms, target_editable=editable),
