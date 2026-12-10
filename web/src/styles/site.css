@@ -69,7 +69,9 @@ a { color: inherit; }
 
 /* ── the page ── */
 .page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 72px; }
-.top { display: flex; align-items: center; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.actions.small { gap: 8px; flex-wrap: nowrap; }
+.actions.small .btn { height: 32px; padding: 0 13px; gap: 7px; font-size: 0.8rem; }
 .brand {
   display: inline-flex; align-items: center; gap: 0.16em;
   font-weight: 600; font-size: 1.2rem; letter-spacing: -0.038em; line-height: 1; text-decoration: none;
@@ -183,7 +185,7 @@ a { color: inherit; }
 .keys span { margin-left: 6px; }
 
 
-.end { margin-top: 72px; padding-top: 26px; border-top: 1px solid var(--rule); display: grid; gap: 16px; }
+.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn {
   display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 999px;
@@ -273,6 +275,10 @@ a { color: inherit; }
 }
 .cursor.on { opacity: 1; }
 
+@media (max-width: 480px) {
+  .actions.small .long { display: none; }
+  .actions.small .btn { padding: 0 11px; }
+}
 @media (max-width: 720px) {
   body { font-size: 16px; }
   .page { padding: 20px 18px 56px; }
