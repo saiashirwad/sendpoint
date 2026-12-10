@@ -40,6 +40,8 @@ pub fn english_casing(String) -> String
 
 pub fn export_markdown(Array[Note]) -> String
 
+pub fn floats_voice_tab(Mode) -> Bool
+
 pub let follow_max_skip : Int32
 
 pub fn follow_skip_ticks(Double, period_s~ : Double) -> Int32
@@ -59,6 +61,8 @@ pub let meter_tick_ms : Int32
 pub fn mode_ends_note(Mode) -> Bool
 
 pub fn mode_hides_card(Mode) -> Bool
+
+pub let no_text_field_copied : String
 
 pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool
 
@@ -206,6 +210,12 @@ pub fn underline_ended(String) -> Underline
 
 pub fn underline_for(Mode, Voice, Meter) -> Underline?
 
+pub let voice_dot_dim : Double
+
+pub let voice_dot_hold : Int32
+
+pub fn voice_dot_opacity(Array[Double]) -> Double
+
 pub let voice_frame_ms : Int32
 
 pub let voice_frame_samples : Int32
@@ -230,7 +240,9 @@ pub let voice_tab_dot : Double
 
 pub let voice_tab_drop : Double
 
-pub fn voice_tab_frame(Underline, PanelFrame, label_w~ : Double, screen~ : PanelFrame) -> PanelFrame
+pub let voice_tab_floor_gap : Double
+
+pub fn voice_tab_frame(Underline, TabAnchor, label_w~ : Double, screen~ : PanelFrame) -> PanelFrame
 
 pub let voice_tab_gap : Double
 
@@ -283,6 +295,7 @@ pub fn AxRect::union(Self, Self) -> Self
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
+  dictate : DictateKey?
   voice_model : String
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
@@ -316,6 +329,35 @@ pub(all) enum Curve {
 pub fn Curve::at(Self, Double) -> Double
 
 #derive(Eq, @debug.Debug)
+pub(all) enum DictateInput {
+  FlagsChanged(key_code~ : Int32, flags~ : Int64)
+  KeyDown
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DictateKey {
+  RightOption
+}
+pub fn DictateKey::label(Self) -> String
+pub fn DictateKey::name(Self) -> String
+pub fn DictateKey::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DictateKeyState {
+  held : Bool
+  spoiled : Bool
+}
+pub fn DictateKeyState::idle() -> Self
+pub fn DictateKeyState::step(Self, DictateKey, DictateInput) -> (Self, DictateSignal?)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DictateSignal {
+  Press
+  Release
+  Abort
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   quote : String
   detached_quote : String
@@ -346,6 +388,9 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
+  DictateDown(now_ms~ : Int64, target_editable~ : Bool)
+  DictateUp(now_ms~ : Int64)
+  DictateAbort
   MeterTick(Double)
   Final(take~ : Int32, heard~ : Bool, String)
   VoiceFailed(take~ : Int32, VoiceFailure)
@@ -366,6 +411,7 @@ pub(all) enum Event {
   Clear
   Configure(Config)
   SetShortcut(Action, Shortcut?)
+  SetDictateKey(DictateKey?)
   SetVoiceModel(String)
   VoiceChanged(Voice)
   RetryVoice
@@ -401,8 +447,8 @@ pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, save~ : Bool, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, save~ : Bool)
+  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
+  Transcribing(Draft, dest~ : VoiceDest)
   VoicePreview(Note, preview_id~ : Int32)
   PasteToast(PasteArchive, toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
@@ -533,6 +579,12 @@ pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
+pub(all) enum TabAnchor {
+  Under(PanelFrame)
+  Floor
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Tally {
   Ticks(Array[Double])
   Undo(Array[Double])
@@ -556,6 +608,7 @@ pub fn Tween::sample(Self, Double) -> (PanelFrame, Double)
 pub(all) enum Underline {
   Wave(Array[Double], seconds~ : Int32)
   Flat
+  Busy(Array[Double], seconds~ : Int32)
   Progress(Int32?)
   Ended(String)
 }
@@ -564,6 +617,7 @@ pub fn Underline::hides_card(Self) -> Bool
 pub fn Underline::label(Self) -> String
 pub fn Underline::shows_bars(Self) -> Bool
 pub fn Underline::shows_dot(Self) -> Bool
+pub fn Underline::shows_spinner(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {
@@ -574,6 +628,13 @@ pub(all) enum Voice {
   Unavailable(String)
 }
 pub fn Voice::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VoiceDest {
+  IntoNote
+  IntoStack
+  IntoApp(editable~ : Bool)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum VoiceFailure {

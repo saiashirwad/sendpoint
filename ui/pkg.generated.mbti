@@ -84,6 +84,7 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  ToggleDictate
   SetHintsVisible(Bool)
   SetReduceMotion(Bool)
   SetPassageTie(@core.PassageTie)

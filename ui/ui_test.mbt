@@ -113,7 +113,7 @@ test "card_app unified panel headless tests" {
     ..world_empty,
     mode: Recording(
       @core.Draft::new(quote="", body=""),
-      save=true,
+      dest=IntoStack,
       latched=false,
       down_ms=0L,
     ),
@@ -133,7 +133,7 @@ test "card_app unified panel headless tests" {
 
   let world_trans : @core.World = {
     ..world_rec,
-    mode: Transcribing(@core.Draft::new(quote="", body=""), save=true),
+    mode: Transcribing(@core.Draft::new(quote="", body=""), dest=IntoStack),
   }
   root.send(@ui.CardMsg::SyncWorld(world_trans))
   root.flush()
@@ -193,6 +193,14 @@ test "card_app unified panel headless tests" {
     host.text_of(host.node_by_testid("shortcut-rec-clear-label").unwrap()),
     "off",
   )
+  assert_eq(
+    host.text_of(host.node_by_testid("dictate-toggle-label").unwrap()),
+    "Right ⌥",
+  )
+  emitted.clear()
+  root.send(@ui.CardMsg::ToggleDictate)
+  root.flush()
+  assert_eq(emitted, [@ui.Core(@core.SetDictateKey(None))])
 
   emitted.clear()
   root.send(@ui.CardMsg::ToggleRecordShortcut(@core.Note))
@@ -291,7 +299,7 @@ test "queue toggle, hint fade, and recording capsule" {
   // Recording fallback: the card is a capsule with the elapsed time.
   let mut rec : @core.World = {
     ..drafting,
-    mode: Recording(draft, save=true, latched=false, down_ms=0L),
+    mode: Recording(draft, dest=IntoStack, latched=false, down_ms=0L),
     voice: @core.Ready,
   }
   for _ in 0..<3 {
@@ -304,7 +312,7 @@ test "queue toggle, hint fade, and recording capsule" {
 
   // Transcribing: the capsule says so and drops the timer.
   root.send(
-    @ui.CardMsg::SyncWorld({ ..rec, mode: Transcribing(draft, save=true), }),
+    @ui.CardMsg::SyncWorld({ ..rec, mode: Transcribing(draft, dest=IntoStack), }),
   )
   root.flush()
   assert_eq(
@@ -325,7 +333,7 @@ test "queue toggle, hint fade, and recording capsule" {
       ..rec,
       mode: Recording(
         @core.Draft::new(quote="first line\nsecond line", body=""),
-        save=true,
+        dest=IntoStack,
         latched=false,
         down_ms=0L,
       ),
@@ -645,12 +653,15 @@ test "card material: smoked while recording, clear while transcribing, else cera
   assert_eq(
     @ui.card_material({
       ..world,
-      mode: Recording(draft, save=true, latched=false, down_ms=0L),
+      mode: Recording(draft, dest=@core.IntoStack, latched=false, down_ms=0L),
     }),
     @ui.Smoke,
   )
   assert_eq(
-    @ui.card_material({ ..world, mode: Transcribing(draft, save=true), }),
+    @ui.card_material({
+      ..world,
+      mode: Transcribing(draft, dest=@core.IntoStack),
+    }),
     @ui.Clear,
   )
   for m in [@ui.Ceramic, @ui.Smoke, @ui.Clear, @ui.Key, @ui.Well, @ui.Sphere] {

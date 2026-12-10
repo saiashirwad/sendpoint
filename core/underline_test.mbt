@@ -9,10 +9,10 @@ test "underline_for: voice states beside a passage" {
     @core.underline_for(mode, voice, meter)
   }
   assert_eq(
-    under(Recording(d, save=true, latched=false, down_ms=0L), Ready),
+    under(Recording(d, dest=IntoStack, latched=false, down_ms=0L), Ready),
     Some(Wave([0.5, 0.9], seconds=2)),
   )
-  assert_eq(under(Transcribing(d, save=true), Ready), Some(Flat))
+  assert_eq(under(Transcribing(d, dest=IntoStack), Ready), Some(Flat))
   assert_eq(
     under(VoiceSetup(d, save=true), Downloading(64)),
     Some(Progress(Some(64))),
@@ -81,7 +81,7 @@ test "voice tab: hangs under the line's start, download sits past its end" {
   let line : @core.PanelFrame = { x: 100.0, y: 500.0, w: 300.0, h: 18.0, }
   let rec = @core.voice_tab_frame(
     Wave([], seconds=0),
-    line,
+    Under(line),
     label_w=28.0,
     screen~,
   )
@@ -90,7 +90,7 @@ test "voice tab: hangs under the line's start, download sits past its end" {
   assert_eq(rec.h, @core.voice_tab_h)
   let dl = @core.voice_tab_frame(
     Progress(Some(40)),
-    line,
+    Under(line),
     label_w=90.0,
     screen~,
   )
@@ -106,7 +106,7 @@ test "voice tab: stays on screen" {
   let wide : @core.PanelFrame = { x: 900.0, y: 500.0, w: 520.0, h: 18.0, }
   let dl = @core.voice_tab_frame(
     Progress(Some(40)),
-    wide,
+    Under(wide),
     label_w=90.0,
     screen~,
   )
@@ -116,11 +116,100 @@ test "voice tab: stays on screen" {
   let late : @core.PanelFrame = { x: 1400.0, y: 500.0, w: 30.0, h: 18.0, }
   let rec = @core.voice_tab_frame(
     Ended("nothing heard"),
-    late,
+    Under(late),
     label_w=80.0,
     screen~,
   )
   assert_eq(rec.x + rec.w, 1440.0 - @core.voice_tab_screen_margin)
+}
+
+///|
+test "voice tab: a take with no passage floats centred at the bottom of the screen" {
+  let screen : @core.PanelFrame = { x: 1440.0, y: 0.0, w: 1200.0, h: 800.0, }
+  let f = @core.voice_tab_frame(
+    Wave([], seconds=0),
+    Floor,
+    label_w=28.0,
+    screen~,
+  )
+  assert_true((f.x + f.w * 0.5 - 2040.0).abs() <= 0.5)
+  assert_eq(f.y, @core.voice_tab_floor_gap)
+  let draft = @core.Draft::new(quote="", body="")
+  assert_true(
+    @core.floats_voice_tab(
+      Recording(draft, dest=IntoApp(editable=true), latched=false, down_ms=0L),
+    ),
+  )
+  assert_true(
+    @core.floats_voice_tab(Transcribing(draft, dest=IntoApp(editable=false))),
+  )
+  // Speak with nothing selected floats too; a take on a passage does not.
+  assert_true(
+    @core.floats_voice_tab(
+      Recording(draft, dest=IntoStack, latched=false, down_ms=0L),
+    ),
+  )
+  assert_true(@core.floats_voice_tab(Transcribing(draft, dest=IntoNote)))
+  let quoted = @core.Draft::new(quote="q", body="")
+  assert_false(
+    @core.floats_voice_tab(
+      Recording(quoted, dest=IntoStack, latched=false, down_ms=0L),
+    ),
+  )
+  assert_false(@core.floats_voice_tab(Transcribing(quoted, dest=IntoStack)))
+  assert_false(
+    @core.floats_voice_tab(Drafting(draft, queue_open=false, view=Capture)),
+  )
+}
+
+///|
+test "voice tab: a floating take transcribes in the recording tab, unchanged in size" {
+  let draft = @core.Draft::new(quote="", body="")
+  let meter = @core.Meter::empty().push(0.5).push(0.25)
+  let busy = @core.underline_for(
+    Transcribing(draft, dest=IntoApp(editable=true)),
+    Ready,
+    meter,
+  )
+  assert_eq(busy, Some(Busy(meter.levels, seconds=meter.elapsed_seconds())))
+  assert_eq(
+    @core.underline_for(Transcribing(draft, dest=IntoStack), Ready, meter),
+    Some(Busy(meter.levels, seconds=meter.elapsed_seconds())),
+  )
+  // A take on a passage clears its glass instead.
+  assert_eq(
+    @core.underline_for(
+      Transcribing(@core.Draft::new(quote="q", body=""), dest=IntoStack),
+      Ready,
+      meter,
+    ),
+    Some(Flat),
+  )
+  let wave = @core.underline_for(
+    Recording(draft, dest=IntoApp(editable=true), latched=false, down_ms=0L),
+    Ready,
+    meter,
+  )
+  assert_eq(busy.map(u => u.label()), wave.map(u => u.label()))
+  assert_eq(
+    @core.voice_tab_width(busy.unwrap(), label_w=28.0),
+    @core.voice_tab_width(wave.unwrap(), label_w=28.0),
+  )
+  assert_true(busy.unwrap().shows_spinner() && !busy.unwrap().shows_dot())
+}
+
+///|
+test "voice dot: lit while talking, held through short gaps, dim in silence" {
+  let quiet = 0.1
+  let talk = 0.6
+  let dim = @core.voice_dot_dim
+  assert_eq(@core.voice_dot_opacity([]), dim)
+  assert_eq(@core.voice_dot_opacity([quiet, quiet, quiet]), dim)
+  assert_eq(@core.voice_dot_opacity([quiet, quiet, talk]), 1.0)
+  // A word a few levels back still holds the dot on...
+  assert_eq(@core.voice_dot_opacity([talk, quiet, quiet, quiet]), 1.0)
+  // ...until it falls out of the hold window.
+  assert_eq(@core.voice_dot_opacity([talk, quiet, quiet, quiet, quiet]), dim)
 }
 
 ///|

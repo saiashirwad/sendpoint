@@ -412,7 +412,7 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 5.0 * 52.0 + 5.0 + gap + footer
+    return pad + 6.0 * 52.0 + 6.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
@@ -1264,6 +1264,12 @@ pub fn Panels::capture_underline_png(self : Panels, path : String) -> Bool {
 }
 
 ///|
+/// Opacity of the voice tab's sphere, if the tab is up.
+pub fn Panels::voice_dot_opacity(self : Panels) -> Double? {
+  self.underline.dot_opacity()
+}
+
+///|
 /// What the line under the passage shows, if it is up.
 pub fn Panels::underline_state(self : Panels) -> @core.Underline? {
   self.underline.state()
@@ -1385,19 +1391,24 @@ fn Panels::passage_last_line(self : Panels) -> @core.PanelFrame? {
 }
 
 ///|
-/// Show, update or hide the line under the passage for `world`; true when
-/// it stands in for the card.
+/// Show, update or hide the voice tab for `world`, under the passage or, for
+/// a take with no passage, floating at the bottom of the screen; true when it
+/// stands in for the card.
 fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
-  let under = match self.passage_last_line() {
-    Some(line) if rail_wanted(world.mode) =>
-      @core.underline_for(world.mode, world.voice, world.meter).map(u => {
-        (u, line)
-      })
-    _ => None
+  let anchor : @core.TabAnchor? = if @core.floats_voice_tab(world.mode) {
+    Some(Floor)
+  } else {
+    match self.passage_last_line() {
+      Some(line) if rail_wanted(world.mode) => Some(Under(line))
+      _ => None
+    }
   }
+  let under = anchor.bind(a => {
+    @core.underline_for(world.mode, world.voice, world.meter).map(u => (u, a))
+  })
   match under {
-    Some((u, line)) => {
-      self.underline.set(u, line, reduce_motion=self.reduce_motion.val)
+    Some((u, anchor)) => {
+      self.underline.set(u, anchor, reduce_motion=self.reduce_motion.val)
       u.hides_card()
     }
     None => {

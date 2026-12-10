@@ -244,7 +244,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.mode ==
     @core.Transcribing(
       @core.Draft::new(quote="Fallback speech quote"),
-      save=true,
+      dest=@core.IntoStack,
     ) &&
     mock.stopped_quotes == [(take1, "Fallback speech quote")],
     root,
@@ -276,7 +276,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.mode ==
     @core.Recording(
       @core.Draft::new(quote="Q2"),
-      save=true,
+      dest=@core.IntoStack,
       latched=true,
       down_ms=2000L,
     ),
@@ -889,7 +889,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_draft,
       mode: @core.Recording(
         @core.Draft::new(quote=rec_quote, body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),
@@ -914,7 +914,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ..w_rec,
       mode: @core.Transcribing(
         @core.Draft::new(quote=rec_quote, body=""),
-        save=true,
+        dest=@core.IntoStack,
       ),
     }
     panels.render(w_trans)
@@ -940,6 +940,81 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
     if !cs.capture_window_png("\{shot_dir}/card-voice-setup.png") {
       @sys.sp_eprintln("UI smoke failed: capture card-voice-setup.png")
+      @sys.sp_exit(1)
+    }
+
+    // Speak with nothing selected floats the voice tab too, not the capsule.
+    panels.render({
+      ..w_rec,
+      mode: @core.Recording(
+        @core.Draft::new(quote="", body=""),
+        dest=@core.IntoStack,
+        latched=true,
+        down_ms=0L,
+      ),
+    })
+    panels.flush()
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      @sys.sp_eprintln(
+        "UI smoke failed: Speak with nothing selected shows the capsule",
+      )
+      @sys.sp_exit(1)
+    }
+
+    // Dictation into another app has no passage: the voice tab floats at the
+    // bottom of the screen in place of the capsule, shakes `nothing heard`
+    // when the take is empty, and no card shows.
+    let dictate_shot = (name : String) => {
+      if !panels.capture_underline_png("\{shot_dir}/card-dictate-\{name}.png") {
+        @sys.sp_eprintln("UI smoke failed: capture card-dictate-\{name}.png")
+        @sys.sp_exit(1)
+      }
+    }
+    let dictate_draft = @core.Draft::new(quote="", body="")
+    let w_dictate : @core.World = {
+      ..w_rec,
+      mode: @core.Recording(
+        dictate_draft,
+        dest=@core.IntoApp(editable=true),
+        latched=false,
+        down_ms=0L,
+      ),
+    }
+    panels.render(w_dictate)
+    panels.flush()
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      @sys.sp_eprintln("UI smoke failed: dictation shows the card, not the tab")
+      @sys.sp_exit(1)
+    }
+    dictate_shot("recording")
+    // A pause between words: the sphere dims until you talk again.
+    let mut w_paused = w_dictate
+    for _ in 0..<(2 * @core.voice_dot_hold) {
+      w_paused = @core.step(w_paused, @core.MeterTick(0.05)).0
+    }
+    panels.render(w_paused)
+    panels.flush()
+    if !(panels.underline_state() is Some(Wave(_, seconds=4))) {
+      @sys.sp_eprintln("UI smoke failed: paused dictation lost the tab")
+      @sys.sp_exit(1)
+    }
+    dictate_shot("paused")
+    panels.render({
+      ..w_dictate,
+      mode: @core.Transcribing(dictate_draft, dest=@core.IntoApp(editable=true)),
+    })
+    if panels.card_shown() ||
+      !(panels.underline_state() is Some(Busy(_, seconds=4))) {
+      @sys.sp_eprintln("UI smoke failed: dictation transcribing lacks the tab")
+      @sys.sp_exit(1)
+    }
+    dictate_shot("transcribing")
+    panels.render(w_notice)
+    if panels.card_shown() ||
+      panels.underline_state() != Some(Ended("nothing heard")) {
+      @sys.sp_eprintln("UI smoke failed: empty dictation shows the pill")
       @sys.sp_exit(1)
     }
 
@@ -981,6 +1056,25 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       fail("recording beside a passage shows the card, not the line")
     }
     line_shot("recording")
+    // Voice annotation: the sphere is lit while you talk and dims in a pause.
+    let dot_near = (want : Double) => {
+      panels.voice_dot_opacity() is Some(o) && (o - want).abs() < 0.01
+    }
+    if !dot_near(1.0) {
+      fail("voice annotation sphere is not lit while talking")
+    }
+    let mut w_rec_paused = w_rec
+    for _ in 0..<(2 * @core.voice_dot_hold) {
+      w_rec_paused = @core.step(w_rec_paused, @core.MeterTick(0.05)).0
+    }
+    panels.render(w_rec_paused)
+    if !dot_near(@core.voice_dot_dim) {
+      fail("voice annotation sphere did not dim in a pause")
+    }
+    panels.render(w_rec)
+    if !dot_near(1.0) {
+      fail("voice annotation sphere did not light again when talking")
+    }
     panels.render(w_trans)
     if panels.card_shown() || panels.underline_state() != Some(Flat) {
       fail("transcribing beside a passage shows the card, not the flat line")
@@ -1122,7 +1216,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         meter: @core.Meter::empty(),
         mode: @core.Recording(
           @core.Draft::new(quote=rec_quote, body=""),
-          save=true,
+          dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
         ),
@@ -1279,7 +1373,7 @@ fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
       voice: @core.Ready,
       mode: @core.Recording(
         @core.Draft::new(quote="the selected passage", body=""),
-        save=true,
+        dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
       ),
@@ -1465,7 +1559,7 @@ fn main {
         voice: @core.Ready,
         mode: @core.Recording(
           @core.Draft::new(quote="two\nlines", body=""),
-          save=true,
+          dest=@core.IntoStack,
           latched=true,
           down_ms=0L,
         ),

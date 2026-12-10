@@ -12,12 +12,44 @@ pub(all) enum Underline {
   Wave(Array[Double], seconds~ : Int32)
   /// Transcribing: still bars with a shimmer travelling across them.
   Flat
+  /// A take with no passage transcribing: the recording tab held still, so
+  /// nothing moves or resizes. The bars stop at their last levels under the shimmer,
+  /// a spinner takes the dot's place and the timer stops.
+  Busy(Array[Double], seconds~ : Int32)
   /// Voice model download: the tab fills, `None` before a percentage is known.
   Progress(Int32?)
   /// The recording ended with nothing to keep, or failed: the tab shakes and
   /// fades with this label.
   Ended(String)
 }
+
+///|
+/// Where the voice tab sits.
+#derive(Eq, Debug)
+pub(all) enum TabAnchor {
+  /// Under the passage whose last line is this frame (AppKit screen points,
+  /// y up).
+  Under(PanelFrame)
+  /// Centred at the bottom of the screen: a take with no passage (dictation,
+  /// or Speak with nothing selected).
+  Floor
+}
+
+///|
+/// A take with no passage (dictation, or Speak with nothing selected) floats
+/// its tab at the bottom of the screen; every other voice tab hangs under its
+/// passage.
+pub fn floats_voice_tab(mode : Mode) -> Bool {
+  match mode {
+    Recording(d, ..) | Transcribing(d, ..) => d.quote.is_empty()
+    _ => false
+  }
+}
+
+///|
+/// Gap between the bottom of the screen and a floating tab, the same as a
+/// bottom-centre card's.
+pub let voice_tab_floor_gap : Double = 44.0
 
 ///|
 /// Height of the voice tab.
@@ -38,6 +70,30 @@ pub let voice_tab_gap : Double = 8.0
 ///|
 /// The live-recording dot: the crimson sphere.
 pub let voice_tab_dot : Double = 9.0
+
+///|
+/// The sphere glows only while you talk: it stays lit while any of this many
+/// newest meter levels (about a quarter second) clears the speech floor, so
+/// it holds through the short gaps between words.
+pub let voice_dot_hold : Int32 = 4
+
+///|
+/// Opacity of the sphere between words: dimmed, not gone, so the tab still
+/// reads as recording.
+pub let voice_dot_dim : Double = 0.3
+
+///|
+/// The sphere's opacity for the newest `levels` (oldest first): full while
+/// you talk, dimmed otherwise.
+pub fn voice_dot_opacity(levels : Array[Double]) -> Double {
+  let n = levels.length()
+  for i in (n - voice_dot_hold).max(0)..<n {
+    if gate_level(levels[i]) > 0.0 {
+      return 1.0
+    }
+  }
+  voice_dot_dim
+}
 
 ///|
 /// Level bars in the tab: the newest levels, oldest at the left.
@@ -89,6 +145,8 @@ pub fn underline_for(mode : Mode, voice : Voice, meter : Meter) -> Underline? {
   match mode {
     Recording(_, ..) =>
       Some(Wave(meter.levels, seconds=meter.elapsed_seconds()))
+    Transcribing(_, ..) if floats_voice_tab(mode) =>
+      Some(Busy(meter.levels, seconds=meter.elapsed_seconds()))
     Transcribing(_, ..) => Some(Flat)
     VoiceSetup(_, ..) =>
       match voice {
@@ -120,7 +178,7 @@ pub fn elapsed_label(seconds : Int32) -> String {
 /// The tab's text.
 pub fn Underline::label(self : Underline) -> String {
   match self {
-    Wave(_, seconds~) => elapsed_label(seconds)
+    Wave(_, seconds~) | Busy(_, seconds~) => elapsed_label(seconds)
     Flat => "transcribing"
     Progress(Some(pct)) => "voice model · \{pct}%"
     Progress(None) => "voice model"
@@ -165,17 +223,23 @@ pub fn Underline::shows_dot(self : Underline) -> Bool {
 }
 
 ///|
+/// A floating tab shows a spinner in the dot's place while it transcribes.
+pub fn Underline::shows_spinner(self : Underline) -> Bool {
+  self is Busy(_, ..)
+}
+
+///|
 /// The tab shows level bars while recording (live) and transcribing (still,
 /// with a shimmer running across them).
 pub fn Underline::shows_bars(self : Underline) -> Bool {
-  self is (Wave(_, ..) | Flat)
+  self is (Wave(_, ..) | Flat | Busy(_, ..))
 }
 
 ///|
 /// Width of the tab for `state` whose label text is `label_w` wide.
 pub fn voice_tab_width(state : Underline, label_w~ : Double) -> Double {
   let parts : Array[Double] = []
-  if state.shows_dot() {
+  if state.shows_dot() || state.shows_spinner() {
     parts.push(voice_tab_dot)
   }
   if state.shows_bars() {
@@ -202,21 +266,30 @@ pub fn voice_tab_width(state : Underline, label_w~ : Double) -> Double {
 pub let voice_tab_screen_margin : Double = 8.0
 
 ///|
-/// Where the tab sits for the passage whose last line is `line` (AppKit
-/// screen points, y up) on `screen`: hanging just under the line's start, or,
-/// for the model download (the note already hangs under the passage), just
-/// past the line's end and centred on it; when that runs off the screen, the
-/// download tab sits just above the line's end instead. Either way it is kept
-/// inside the screen's width.
+/// Where the tab sits on `screen` (AppKit screen points, y up). Under a
+/// passage's last `line`, it hangs just under the line's start, or, for the
+/// model download (the note already hangs under the passage), just past the
+/// line's end and centred on it; when that runs off the screen, the download
+/// tab sits just above the line's end instead. On the floor it is centred
+/// near the bottom of the screen. Either way it is kept inside the screen's
+/// width.
 pub fn voice_tab_frame(
   state : Underline,
-  line : PanelFrame,
+  anchor : TabAnchor,
   label_w~ : Double,
   screen~ : PanelFrame,
 ) -> PanelFrame {
   let w = voice_tab_width(state, label_w~)
   let h = voice_tab_h
   let right = screen.x + screen.w - voice_tab_screen_margin
+  guard anchor is Under(line) else {
+    return {
+      x: (screen.x + (screen.w - w) * 0.5).round(),
+      y: screen.y + voice_tab_floor_gap,
+      w,
+      h,
+    }
+  }
   let (x, y) = if state is Progress(_) {
     let beside_x = line.x + line.w + voice_tab_beside_gap
     if beside_x + w <= right {

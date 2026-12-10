@@ -172,11 +172,11 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
     @core.VoiceSetup(@core.Draft::new(quote="q"), save=true),
     @core.Recording(
       @core.Draft::new(quote="q"),
-      save=true,
+      dest=@core.IntoStack,
       latched=false,
       down_ms=0L,
     ),
-    @core.Transcribing(@core.Draft::new(quote="q"), save=true),
+    @core.Transcribing(@core.Draft::new(quote="q"), dest=@core.IntoStack),
     @core.PasteToast(
       { stack: stack_id(0), notes: [expected_note], cleared: false, },
       toast_id=1,
@@ -199,7 +199,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
     w.mode,
     @core.Recording(
       @core.Draft::new(quote="sel"),
-      save=true,
+      dest=@core.IntoStack,
       latched=true,
       down_ms=1000L,
     ),
@@ -479,4 +479,148 @@ test "a phantom phrase from a take with no speech records nothing" {
     @core.Final(take=1, heard=false, "Thank you."),
   ])
   assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
+}
+
+///|
+test "dictation: hold types the transcript into the focused app" {
+  let (w, fx) = run([
+    @core.DictateDown(now_ms=1000L, target_editable=true),
+    @core.DictateUp(now_ms=1600L),
+    @core.Final(take=1, heard=true, "  hello there "),
+  ])
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(w.stack(stack_id(0)).notes, [])
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote=""),
+    @core.PasteText("hello there"),
+  ])
+}
+
+///|
+test "dictation: a quick tap latches until the next tap" {
+  let (latched, _) = run([
+    @core.DictateDown(now_ms=1000L, target_editable=true),
+    @core.DictateUp(now_ms=1100L),
+  ])
+  assert_eq(
+    latched.mode,
+    @core.Recording(
+      @core.Draft::new(quote=""),
+      dest=@core.IntoApp(editable=true),
+      latched=true,
+      down_ms=1000L,
+    ),
+  )
+  let (stopped, fx) = run(
+    [
+      @core.DictateDown(now_ms=3000L, target_editable=false),
+      @core.DictateUp(now_ms=3050L),
+    ],
+    start=latched,
+  )
+  assert_eq(
+    stopped.mode,
+    @core.Transcribing(
+      @core.Draft::new(quote=""),
+      dest=@core.IntoApp(editable=true),
+    ),
+  )
+  assert_eq(fx, [@core.MicStop(take=1, quote="")])
+}
+
+///|
+test "dictation: another key while held cancels the take" {
+  let (w, fx) = run([
+    @core.DictateDown(now_ms=1000L, target_editable=true),
+    @core.DictateAbort,
+    @core.DictateUp(now_ms=1300L),
+  ])
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(fx, [@core.MicStart(take=1), @core.MicCancel])
+}
+
+///|
+test "dictation: no text field copies the transcript and says so" {
+  let (w, fx) = run([
+    @core.DictateDown(now_ms=0L, target_editable=false),
+    @core.DictateUp(now_ms=500L),
+    @core.Final(take=1, heard=true, "hello"),
+  ])
+  assert_eq(w.mode, @core.Notice(@core.no_text_field_copied, notice_id=1))
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote=""),
+    @core.CopyText("hello"),
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "dictation: hearing nothing types nothing" {
+  let (w, fx) = run([
+    @core.DictateDown(now_ms=0L, target_editable=true),
+    @core.DictateUp(now_ms=500L),
+    @core.Final(take=1, heard=false, "uh"),
+  ])
+  assert_eq(w.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote=""),
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "dictation: before voice is ready it loads and only shows a notice" {
+  let (w, fx) = run(
+    [@core.DictateDown(now_ms=0L, target_editable=true)],
+    start=@core.World::default(),
+  )
+  assert_eq(w.voice, @core.Preparing)
+  assert_eq(w.mode, @core.Notice("Preparing voice…", notice_id=1))
+  assert_eq(fx, [
+    @core.ReloadVoiceModel(@core.Config::default().voice_model),
+    @core.ExpirePreview(1),
+  ])
+}
+
+///|
+test "dictation and Speak takes ignore each other's key" {
+  let (dictating, _) = run([@core.DictateDown(now_ms=0L, target_editable=true)])
+  let (still, fx) = run(
+    [@core.SpeakDown(selection="", now_ms=10L), @core.SpeakUp(now_ms=900L)],
+    start=dictating,
+  )
+  assert_eq(still.mode, dictating.mode)
+  assert_eq(fx, [])
+  let (speaking, _) = run([@core.SpeakDown(selection="q", now_ms=0L)])
+  let (same, more) = run(
+    [
+      @core.DictateDown(now_ms=10L, target_editable=true),
+      @core.DictateAbort,
+      @core.DictateUp(now_ms=900L),
+    ],
+    start=speaking,
+  )
+  assert_eq(same.mode, speaking.mode)
+  assert_eq(more, [])
+}
+
+///|
+test "dictation does nothing while a note is being drafted" {
+  let (drafting, _) = run([@core.Capture(selection="")])
+  let (w, fx) = run(
+    [@core.DictateDown(now_ms=0L, target_editable=true)],
+    start=drafting,
+  )
+  assert_eq(w.mode, drafting.mode)
+  assert_eq(fx, [])
+}
+
+///|
+test "SetDictateKey turns dictation off and saves" {
+  let (w, fx) = run([@core.SetDictateKey(None), @core.SetDictateKey(None)])
+  assert_eq(w.config.dictate, None)
+  assert_eq(fx, [@core.SaveConfig])
 }

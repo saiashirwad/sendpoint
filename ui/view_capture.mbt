@@ -161,7 +161,12 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     )
     kids.push(@UiNative.spacer(grow=true))
   } else {
-    kids.push(sphere(capsule_sphere_d))
+    kids.push(
+      @UiNative.with_opacity(
+        sphere(capsule_sphere_d),
+        @core.voice_dot_opacity(m.world.meter.levels),
+      ),
+    )
     kids.push(
       ink_text(
         capsule_label(quote),

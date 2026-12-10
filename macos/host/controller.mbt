@@ -210,3 +210,23 @@ pub fn[H : Host] AppController::on_key(
     _ => ()
   }
 }
+
+///|
+/// The dictate key changed. Whether a text field has focus is asked only when
+/// a take can start (it is an Accessibility query of up to 100 ms).
+pub fn[H : Host] AppController::on_dictate(
+  self : AppController[H],
+  signal : @core.DictateSignal,
+  ts_ms~ : Int64 = now_ms(),
+) -> Unit {
+  match signal {
+    Press => {
+      let editable = self.world.mode.is_resting() &&
+        self.world.voice == Ready &&
+        self.host.is_editable_focused()
+      self.send(@core.DictateDown(now_ms=ts_ms, target_editable=editable))
+    }
+    Release => self.send(@core.DictateUp(now_ms=ts_ms))
+    Abort => self.send(@core.DictateAbort)
+  }
+}

@@ -60,6 +60,8 @@ pub(all) enum CardMsg {
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
   SetVoiceModel(String)
+  /// Turn hold-to-dictate on (right option) or off.
+  ToggleDictate
   /// Host reports whether shortcut hints should show (⌘ held or pointer over the card).
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.

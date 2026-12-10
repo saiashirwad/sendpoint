@@ -3,7 +3,8 @@
 /// ends with nothing kept, a small pill hangs just under the passage's last
 /// line (see `@core.Underline`). While the microphone is open it is smoked
 /// glass with the crimson sphere, bone level bars and the timer; once it
-/// closes the glass clears, with graphite bars shimmering, then a ceramic
+/// closes the glass clears, with graphite bars shimmering (a take with no
+/// passage instead keeps its smoked tab, with a spinner for the sphere), then a ceramic
 /// pill reads `nothing heard` or the failure notice. While the voice model
 /// downloads, the tab sits past the line's end and fills. It lives in its own transparent, click-through, non-activating
 /// overlay panel that never becomes key.
@@ -27,19 +28,20 @@ let underline_fade_out_s : Double = 0.16
 /// graphite on clear glass and ceramic after.
 fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
   match state {
-    Wave(_, ..) => ink_color(@ui.ink_bone, alpha~)
+    Wave(_, ..) | Busy(_, ..) => ink_color(@ui.ink_bone, alpha~)
     Ended(_) => ink_color(@ui.ink_secondary, alpha~)
     _ => ink_color(@ui.ink_primary, alpha~)
   }
 }
 
 ///|
-/// The tab's material: smoked glass while the microphone is open, clear
-/// glass while it works (transcribing, downloading), and a ceramic pill for
-/// the words it ends on (`nothing heard`, a failure).
+/// The tab's material: smoked glass while the microphone is open (and while
+/// a take with no passage transcribes), clear glass while it works (transcribing,
+/// downloading), and a ceramic pill for the words it ends on
+/// (`nothing heard`, a failure).
 fn tab_material(state : @core.Underline) -> @ui.Material {
   match state {
-    Wave(_, ..) => Smoke
+    Wave(_, ..) | Busy(_, ..) => Smoke
     Ended(_) => Ceramic
     _ => Clear
   }
@@ -62,6 +64,9 @@ pub struct UnderlineView {
   priv fill : @QuartzCore.CALayer
   /// The crimson sphere.
   priv dot : @QuartzCore.CAGradientLayer
+  /// A bone arc turning in the sphere's place while a floating take
+  /// transcribes.
+  priv spinner : @QuartzCore.CAShapeLayer
   priv bars : Array[@QuartzCore.CALayer]
   priv label : @AppKit.NSTextField
   priv mut state : @core.Underline?
@@ -90,6 +95,7 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
   )
   let dot = @QuartzCore.CAGradientLayer::new()
   style_sphere(dot, @core.voice_tab_dot)
+  let spinner = make_spinner(@core.voice_tab_dot)
   let bars = Array::makei(@core.voice_tab_bars, fn(_) {
     let b = @QuartzCore.CALayer::new()
     b.set_background_color(Some(ink_color(@ui.ink_bone).cg_color()))
@@ -97,7 +103,7 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
     b
   })
   if parts.layer() is Some(host) {
-    for l in [fill, dot.as_calayer(), ..bars] {
+    for l in [fill, dot.as_calayer(), spinner.as_calayer(), ..bars] {
       l.set_contents_scale(2.0)
       host.add_sublayer(l)
     }
@@ -105,7 +111,65 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
   let label = @AppKit.NSTextField::label("")
   label.set_text_color(Some(ink_color(@ui.ink_bone)))
   tab.add_subview(label.as_nsview())
-  { ink, tab, glass, parts, fill, dot, bars, label, state: None, }
+  { ink, tab, glass, parts, fill, dot, spinner, bars, label, state: None, }
+}
+
+///|
+/// Thickness of the spinner's arc.
+let spinner_line_w : Double = 1.5
+
+///|
+/// One turn of the spinner.
+let spinner_turn_s : Double = 0.9
+
+///|
+/// A bone arc, most of a circle `d` across, with round ends.
+fn make_spinner(d : Double) -> @QuartzCore.CAShapeLayer {
+  let layer = @QuartzCore.CAShapeLayer::new()
+  layer.set_fill_color(None)
+  layer.set_stroke_color(Some(ink_color(@ui.ink_bone).cg_color()))
+  layer.set_line_width(spinner_line_w)
+  layer.set_stroke_end(0.72)
+  if @QuartzCore.k_ca_line_cap_round() is Some(cap) {
+    layer.set_line_cap(cap)
+  }
+  if @CoreGraphics.cg_path_mutable() is Some(path) {
+    path.with_raw(fn(p) {
+      let r = d * 0.5
+      @CoreGraphics.cg_path_add_arc(
+        Some(p),
+        None,
+        r,
+        r,
+        r - spinner_line_w * 0.5,
+        @math.PI * 0.5,
+        @math.PI * 2.5,
+        false,
+      )
+      layer.set_path(Some(p.as_cgpath()))
+    })
+  }
+  layer
+}
+
+///|
+/// Turn the spinner clockwise, forever.
+fn run_spinner(layer : @QuartzCore.CALayer) -> Unit {
+  let anim = @QuartzCore.CABasicAnimation::animation_with_key_path(
+    Some(ns_str("transform.rotation.z")),
+  )
+  anim.set_from_value(
+    Some(@Foundation.NSNumber::number_with_double(0.0).as_nsobject()),
+  )
+  anim.set_to_value(
+    Some(
+      @Foundation.NSNumber::number_with_double(-2.0 * @math.PI).as_nsobject(),
+    ),
+  )
+  let timing = anim.as_camediatiming()
+  timing.set_duration(spinner_turn_s)
+  timing.set_repeat_count(1.0 / 0.0) // forever
+  layer.add_animation(anim.as_caanimation(), for_key=ns_str("spin"))
 }
 
 ///|
@@ -118,6 +182,7 @@ fn underline_same_kind(a : @core.Underline?, b : @core.Underline) -> Bool {
   match (a, b) {
     (Some(Wave(_, ..)), Wave(_, ..))
     | (Some(Flat), Flat)
+    | (Some(Busy(_, ..)), Busy(_, ..))
     | (Some(Progress(_)), Progress(_))
     | (Some(Ended(_)), Ended(_)) => true
     _ => false
@@ -127,7 +192,7 @@ fn underline_same_kind(a : @core.Underline?, b : @core.Underline) -> Bool {
 ///|
 /// The timer counts in monospaced digits; words read in the system font.
 fn tab_label_font(state : @core.Underline) -> @AppKit.NSFont {
-  if state is Wave(_, ..) {
+  if state is (Wave(_, ..) | Busy(_, ..)) {
     @AppKit.NSFont::monospaced_digit_system_font_of_size(
       underline_label_size,
       weight=0.3,
@@ -207,9 +272,13 @@ fn UnderlineView::apply_state(
   }
   @QuartzCore.CATransaction::without_actions(fn() {
     self.dot.as_calayer().set_hidden(!state.shows_dot())
+    self.spinner.as_calayer().set_hidden(!state.shows_spinner())
+    if !same_kind {
+      self.spinner.as_calayer().remove_all_animations()
+    }
     self.fill.set_hidden(!(state is Progress(_)))
     let heights = match state {
-      Wave(levels, ..) => @core.voice_tab_bar_heights(levels)
+      Wave(levels, ..) | Busy(levels, ..) => @core.voice_tab_bar_heights(levels)
       _ => @core.voice_tab_bar_heights([])
     }
     for i, bar in self.bars {
@@ -224,25 +293,57 @@ fn UnderlineView::apply_state(
       }
     }
   })
-  if !same_kind && state is Flat && shimmer {
+  if state is Wave(levels, ..) {
+    self.light_dot(
+      @core.voice_dot_opacity(levels),
+      animate=same_kind && shimmer,
+    )
+  }
+  if !same_kind && state is (Flat | Busy(_, ..)) && shimmer {
     run_shimmer(self.bars)
+  }
+  if !same_kind && state is Busy(_, ..) && shimmer {
+    run_spinner(self.spinner.as_calayer())
   }
   changed
 }
 
 ///|
-/// Place the tab for the passage's last `line` on `screen` (screen points)
-/// inside the ink view whose origin sits at (`origin_x`, `origin_y`).
+/// How long the sphere takes to light up or dim.
+let dot_fade_s : Double = 0.18
+
+///|
+/// Light or dim the sphere to `opacity`, easing between the two while the
+/// tab is live.
+fn UnderlineView::light_dot(
+  self : UnderlineView,
+  opacity : Double,
+  animate~ : Bool,
+) -> Unit {
+  let dot = self.dot.as_calayer()
+  let now = dot.opacity()
+  // Layer opacity is single precision: compare loosely.
+  guard (now - opacity).abs() > 0.01 else { return }
+  if animate {
+    fade(dot, now, opacity, dot_fade_s)
+  } else {
+    @QuartzCore.CATransaction::without_actions(fn() { dot.set_opacity(opacity) })
+  }
+}
+
+///|
+/// Place the tab at `anchor` on `screen` (screen points) inside the ink view
+/// whose origin sits at (`origin_x`, `origin_y`).
 fn UnderlineView::layout_in(
   self : UnderlineView,
-  line : @core.PanelFrame,
+  anchor : @core.TabAnchor,
   screen~ : @core.PanelFrame,
   origin_x~ : Double,
   origin_y~ : Double,
 ) -> Unit {
   guard self.state is Some(state) else { return }
   let lw = self.label_w()
-  let f = @core.voice_tab_frame(state, line, label_w=lw, screen~)
+  let f = @core.voice_tab_frame(state, anchor, label_w=lw, screen~)
   let h = f.h
   self.tab.set_frame(
     @CoreFoundation.CGRect::new(f.x - origin_x, f.y - origin_y, f.w, h),
@@ -257,11 +358,11 @@ fn UnderlineView::layout_in(
       @CoreFoundation.CGRect::new(0.0, 0.0, f.w * state.fill(), h),
     )
     self.fill.set_corner_radius(radius)
-    if state.shows_dot() {
+    if state.shows_dot() || state.shows_spinner() {
       let d = @core.voice_tab_dot
-      self.dot
-      .as_calayer()
-      .set_frame(@CoreFoundation.CGRect::new(x, mid - d * 0.5, d, d))
+      let slot = @CoreFoundation.CGRect::new(x, mid - d * 0.5, d, d)
+      self.dot.as_calayer().set_frame(slot)
+      self.spinner.as_calayer().set_frame(slot)
       x += d + @core.voice_tab_gap
     }
     if state.shows_bars() {
@@ -296,13 +397,13 @@ fn UnderlineView::layout_in(
 }
 
 ///|
-/// Draw `state` for the passage's last `line` inside a parent view (AppKit
+/// Draw `state` at `anchor` inside a parent view (AppKit
 /// bottom-left coordinates) with a deterministic film-clock shimmer `phase`
 /// and `alpha`.
 pub fn UnderlineView::update(
   self : UnderlineView,
   state : @core.Underline,
-  line : @core.PanelFrame,
+  anchor : @core.TabAnchor,
   phase~ : Double = 0.5,
   alpha~ : Double = 1.0,
 ) -> Unit {
@@ -315,9 +416,9 @@ pub fn UnderlineView::update(
     w: b.size.width,
     h: b.size.height,
   }
-  self.layout_in(line, screen~, origin_x=0.0, origin_y=0.0)
+  self.layout_in(anchor, screen~, origin_x=0.0, origin_y=0.0)
   @QuartzCore.CATransaction::without_actions(fn() {
-    if state is Flat {
+    if state is (Flat | Busy(_, ..)) {
       for i, bar in self.bars {
         bar.set_opacity(@core.voice_tab_shimmer_alpha(i, phase))
       }
@@ -351,8 +452,11 @@ pub struct PassageUnderline {
   /// rect in screen points.
   priv mut backdrop : (@AppKit.NSView, @core.PanelFrame)?
   priv mut state : @core.Underline?
-  /// The passage's last line in AppKit screen points (y up).
-  priv mut line : @core.PanelFrame
+  /// Where the tab sits.
+  priv mut anchor : @core.TabAnchor
+  /// The visible frame of the screen the tab is on, picked when the anchor
+  /// changes so a floating tab never jumps screens mid-take.
+  priv mut screen : @core.PanelFrame
   priv mut shown : Bool
   /// Bumped on every show/hide so a stale fade-out never orders out.
   priv mut gen : Int32
@@ -367,7 +471,8 @@ pub fn PassageUnderline::new(timers : Timers, live~ : Bool) -> PassageUnderline 
     view: None,
     backdrop: None,
     state: None,
-    line: { x: 0.0, y: 0.0, w: 0.0, h: 0.0, },
+    anchor: Floor,
+    screen: { x: 0.0, y: 0.0, w: 0.0, h: 0.0, },
     shown: false,
     gen: 0,
   }
@@ -435,19 +540,28 @@ fn shake(layer : @QuartzCore.CALayer) -> Unit {
 }
 
 ///|
-/// Draw `state` under `line` (the passage's last line, AppKit screen
-/// points), showing the overlay if it is not up yet.
+/// Draw `state` at `anchor` (under a passage's last line, in AppKit screen
+/// points, or floating at the bottom of the screen under the pointer),
+/// showing the overlay if it is not up yet.
 pub fn PassageUnderline::set(
   self : PassageUnderline,
   state : @core.Underline,
-  line : @core.PanelFrame,
+  anchor : @core.TabAnchor,
   reduce_motion~ : Bool,
 ) -> Unit {
   self.ensure_window()
   guard self.view is Some(view) else { return }
-  let moved = line != self.line
+  let moved = !self.shown || anchor != self.anchor
   self.state = Some(state)
-  self.line = line
+  if moved {
+    self.anchor = anchor
+    self.screen = visible_frame_at(
+      match anchor {
+        Under(line) => @CoreFoundation.CGPoint::new(line.x, line.y)
+        Floor => @AppKit.NSEvent::mouse_location()
+      },
+    )
+  }
   let changed = view.apply_state(state, shimmer=!reduce_motion)
   if changed || moved {
     self.layout()
@@ -466,7 +580,7 @@ pub fn PassageUnderline::move_to(
   reduce_motion~ : Bool,
 ) -> Unit {
   if self.shown && self.state is Some(s) {
-    self.set(s, line, reduce_motion~)
+    self.set(s, Under(line), reduce_motion~)
   }
 }
 
@@ -478,12 +592,10 @@ fn PassageUnderline::layout(self : PassageUnderline) -> Unit {
     self.state is Some(state) else {
     return
   }
-  let screen = visible_frame_at(
-    @CoreFoundation.CGPoint::new(self.line.x, self.line.y),
-  )
+  let screen = self.screen
   let f = @core.voice_tab_frame(
     state,
-    self.line,
+    self.anchor,
     label_w=view.label_w(),
     screen~,
   )
@@ -504,7 +616,7 @@ fn PassageUnderline::layout(self : PassageUnderline) -> Unit {
   if self.backdrop is Some((bv, b)) {
     bv.set_frame(@CoreFoundation.CGRect::new(b.x - x0, b.y - y0, b.w, b.h))
   }
-  view.layout_in(self.line, screen~, origin_x=x0, origin_y=y0)
+  view.layout_in(self.anchor, screen~, origin_x=x0, origin_y=y0)
 }
 
 ///|
@@ -552,7 +664,7 @@ pub fn PassageUnderline::nothing_heard(
   done : () -> Unit,
 ) -> Unit {
   guard self.shown && self.view is Some(view) else { return }
-  self.set(@core.underline_ended(notice), self.line, reduce_motion~)
+  self.set(@core.underline_ended(notice), self.anchor, reduce_motion~)
   if !reduce_motion {
     if view.tab.layer() is Some(layer) {
       shake(layer)
@@ -593,6 +705,13 @@ pub fn PassageUnderline::stage_backdrop(
   )
   self.backdrop = Some((view, rect))
   self.layout()
+}
+
+///|
+/// Opacity of the tab's sphere, if the tab is up (for smoke checks).
+pub fn PassageUnderline::dot_opacity(self : PassageUnderline) -> Double? {
+  guard self.shown && self.view is Some(view) else { return None }
+  Some(view.dot.as_calayer().opacity())
 }
 
 ///|
