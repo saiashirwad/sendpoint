@@ -1,17 +1,10 @@
 ---
 import Base from "../layouts/Base.astro";
-
-// The maker's notes: already kept when the page opens, so the edge tally
-// carries the pitch. `target` names the passage each one answers.
-const makerNotes = [
-  { target: "m1", body: "Select it and hold ⌘E. Say what's wrong; it's transcribed on your Mac." },
-  { target: "m2", body: "Your notes wait as ticks on the edge of the screen, like these. Hover to reread." },
-  { target: "m3", body: "⌃⌘V pastes them all as Markdown, each under its quote." },
-];
+import { ask, intro, outro, plan } from "../data/session";
 ---
 
 <Base
-  title="Sendpoint: annotate anything you read on your Mac"
+  title="Sendpoint: think out loud while you read"
   description="Sendpoint lets you annotate anything you read on your Mac, such as an AI agent's reply. Select a passage, type or speak a note beside it, and paste all your notes back as one message."
 >
   <main class="page">
@@ -23,50 +16,57 @@ const makerNotes = [
       </nav>
     </header>
 
-    <article class="essay" data-annotate>
-      <h1>Reading is where the thinking happens.</h1>
-      <p class="lead" data-say="This is exactly the line I'd want to flag.">
-        An agent hands you four hundred lines. Somewhere in the middle, <span class="mark" id="m1">one line is wrong, and you notice.</span>
-      </p>
-      <p data-say="I do this constantly. By the prompt box I've forgotten half of it.">
-        Then you scroll down to the prompt box to say so, and by the time you get there you've <span class="mark" id="m2">lost the next three things you would have noticed.</span>
-      </p>
-      <p data-say="So the note stays here and I keep reading?">
-        Your reaction belongs next to the line that caused it. Leave it there, keep reading, and <span class="mark" id="m3">send every note back at once</span> when you're done.
-      </p>
-    </article>
+    <section class="hero">
+      <h1>Think out loud while you read.</h1>
+      <p>Select a passage, then say or type what you think right under it. Keep reading. When you're done, every note goes back to the agent at once, each under the line it answers.</p>
+    </section>
 
-    <section class="try" aria-labelledby="try">
-      <h2 id="try">Try it on this reply</h2>
-      <p class="how">
-        Select any line. Type a note, <span class="voice-hint">or hold <kbd>⌘E</kbd> to talk,</span> and press <kbd>↩</kbd>.{" "}
-        <span class="paste-hint"><kbd>⌃⌘V</kbd> sends your notes to the prompt.</span>
-      </p>
+    <section class="film" aria-label="A Claude Code session annotated with Sendpoint: four spoken notes and two typed notes, pasted back as one message">
+      <div class="film-bar">
+        <button class="sound" id="sound" type="button" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cone" d="M3 7.5h3l4-3.5v12l-4-3.5H3z"></path><path class="waves" d="M13 7.2a3.6 3.6 0 0 1 0 5.6M15.2 5a6.6 6.6 0 0 1 0 10"></path><path class="mute" d="M13 7.5l5 5M18 7.5l-5 5"></path></svg>
+          <span>Sound off</span>
+        </button>
+      </div>
 
-      <div class="session">
-        <div class="transcript" data-annotate>
-          <p class="ask">❯ how does WAL let readers and writers run at once?</p>
-          <p data-say="So the database file is never touched during a write?">
-            In WAL mode SQLite never overwrites the database file during a write. Each commit appends its pages to a separate <code>-wal</code> file instead.
-          </p>
-          <p data-say="So the reader just remembers a frame number and never locks the file?">
-            When a reader starts, it records a read-mark: the last commit frame in the WAL at that moment. Every page it reads comes from frames up to that mark, or from the main file.
-          </p>
-          <p data-say="Does that mean two writers can commit at the same time?">
-            Writers keep appending past the mark, so writers never block readers and readers never block writers.
-          </p>
-          <p data-say="What happens to the WAL if a reader hangs for an hour?">
-            A checkpoint later copies frames back into the main file, but it can't pass the oldest reader's read-mark. A reader that never finishes pins the log, and the WAL keeps growing.
-          </p>
-          <div class="reply" id="reply" aria-live="polite"></div>
+      <div class="term">
+        <div class="term-title">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term-name">✳ Offline sync plan</span>
         </div>
-        <div class="prompt" id="prompt" role="button" tabindex="0" aria-label="Paste your notes into the prompt">
-          <div class="rule"><span>claude</span></div>
+        <div class="screen" id="screen">
+          <div class="scroll" id="scroll">
+            <div class="head">
+              <svg class="clawd" viewBox="0 0 136 84" aria-hidden="true"><path fill="#d77757" d="M16 0h104v34h16v16h-16v18H16V50H0V34h16zM32 68h8v16h-8zM48 68h8v16h-8zM80 68h8v16h-8zM96 68h8v16h-8z"></path><path fill="#000" d="M32 17h8v16h-8zM96 17h8v16h-8z"></path></svg>
+              <div class="row"><b>Claude Code</b> <span class="d">v2.1.341</span></div>
+              <div class="row d">Opus 5.5 · Claude Max</div>
+              <div class="row d">~/code/notes-app</div>
+            </div>
+            <div class="row"> </div>
+            <div class="row you"><span class="d">❯ </span>{ask}</div>
+            <div class="row"> </div>
+            <div class="row"><i class="bullet"></i>{intro}</div>
+            <div class="row"> </div>
+            {plan.map((item, i) => <div class="row ind">{i + 1}. <span class="line" data-line={i}>{item}</span></div>)}
+            <div class="row"> </div>
+            <div class="row ind"><span class="line" data-line="outro">{outro}</span></div>
+            <div class="row"> </div>
+            <div id="after"></div>
+            <div class="marks" id="marks"></div>
+          </div>
+        </div>
+        <div class="prompt">
+          <div class="rule"><span>Offline sync plan</span></div>
           <div class="input" id="input">❯ <span class="caret"></span></div>
           <div class="rule"></div>
-          <div class="hint"><span class="paste-hint">⌃⌘V or </span>click here to paste your notes</div>
+          <div class="row d">? for shortcuts</div>
         </div>
       </div>
+      <div class="keys" id="keys" aria-hidden="true"></div>
+    </section>
+
+    <section class="notes">
+      <p>Spoken notes are transcribed on your Mac, with the ums dropped. Typed ones open right under the passage. Every note waits as a tick on the edge of your screen until you paste them.</p>
     </section>
 
     <footer class="end">
@@ -85,6 +85,5 @@ const makerNotes = [
     </footer>
   </main>
 
-  <script type="application/json" id="maker-notes" set:html={JSON.stringify(makerNotes)} />
-  <script src="../scripts/sendpoint.ts"></script>
+  <script src="../scripts/film.ts"></script>
 </Base>

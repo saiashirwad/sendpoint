@@ -1,0 +1,8 @@
+Keystrokes (key-*.wav, heavy-*.wav): "Keyboard Soundpack #1" by Unicae Games
+(Cherry KC 1000, recorded with a Shure SM7B), CC0.
+https://opengameart.org/content/keyboard-soundpack-1-typing-and-single-keystrokes
+
+Mouse (mouse-down.wav, mouse-up.wav): "UI SFX Set" by Kenney Vleugels (www.kenney.nl), CC0.
+https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks
+
+Each sample is trimmed, faded and peak-normalized to -3 dB.
