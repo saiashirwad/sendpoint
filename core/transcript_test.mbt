@@ -121,7 +121,7 @@ test "transcript cleanup: English models clean up, Qwen keeps the words" {
     clean("Um, i think.", config=cfg.with_remove_fillers(false)),
     "Um, I think.",
   )
-  let qwen = cfg.with_voice_model("qwen3-asr-0.6b-int8")
+  let qwen = cfg.with_voice_model(Qwen3)
   assert_eq(
     clean("Er kommt um acht. i sendpoint", config=qwen),
     "Er kommt um acht. i Sendpoint",

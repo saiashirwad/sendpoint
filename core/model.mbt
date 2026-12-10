@@ -5,8 +5,8 @@
 pub let hybrid_hold_threshold_ms : Int64 = 250L
 
 ///|
-/// Whether a note points at a UI element. The shortcut that opens the draft
-/// decides: the point shortcuts start `Seeking` (or `On` when the hit-test
+/// Whether a note points at a UI element, as the shortcut that opens a draft
+/// says (it becomes the draft's `Target`): the point shortcuts start `Seeking` (or `On` when the hit-test
 /// already answered), every other note is `Off`. A point note never falls
 /// back to a plain note: it keeps seeking until an element answers.
 #derive(Eq, Debug)
@@ -20,38 +20,71 @@ pub(all) enum Aim {
 }
 
 ///|
+/// What a draft is about. `Seeking` is a point note still looking for the
+/// element under the pointer: it never falls back to a plain note. A
+/// `Passage` is never the empty string (see `Target::passage`).
+#derive(Eq, Debug)
+pub(all) enum Target {
+  Free
+  Passage(String)
+  Seeking
+  Element(ElementAnchor)
+}
+
+///|
+/// The passage target for `text`; empty text targets nothing.
+pub fn Target::passage(text : String) -> Target {
+  if text.is_empty() {
+    Free
+  } else {
+    Passage(text)
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Draft {
-  quote : String
-  detached_quote : String
+  target : Target
   body : String
-  /// What a point note is about; a pointing draft never has a `quote`.
-  aim : Aim
+  /// The excerpt detached from a `Free` draft, which `ReattachExcerpt` puts
+  /// back. Session-only: a saved note has no shadow.
+  shadow_quote : String?
 }
 
 ///|
 pub fn Draft::new(
-  quote~ : String,
+  target~ : Target = Free,
   body~ : String = "",
-  detached_quote~ : String = "",
-  aim~ : Aim = Off,
+  shadow_quote? : String,
 ) -> Draft {
-  { quote, detached_quote, body, aim, }
+  { target, body, shadow_quote, }
+}
+
+///|
+/// The quoted passage, or "" when the draft is not about one.
+pub fn Draft::quote(self : Draft) -> String {
+  match self.target {
+    Passage(q) => q
+    Free | Seeking | Element(_) => ""
+  }
 }
 
 ///|
 /// The element a point draft is about, once one has answered.
 pub fn Draft::element(self : Draft) -> ElementAnchor? {
-  match self.aim {
-    On(el) => Some(el)
-    Off | Seeking => None
+  match self.target {
+    Element(el) => Some(el)
+    Free | Passage(_) | Seeking => None
   }
 }
 
 ///|
 /// Whether the draft was opened by a point shortcut (seeking or on an element).
 pub fn Draft::pointing(self : Draft) -> Bool {
-  self.aim != Off
+  match self.target {
+    Seeking | Element(_) => true
+    Free | Passage(_) => false
+  }
 }
 
 ///|
@@ -66,7 +99,7 @@ pub(all) struct Slice {
 ///|
 pub fn Draft::has_content(self : Draft) -> Bool {
   self.element() is Some(_) ||
-  !trimmed(self.quote).is_empty() ||
+  !trimmed(self.quote()).is_empty() ||
   !trimmed(self.body).is_empty()
 }
 
@@ -78,8 +111,10 @@ pub(all) enum PanelView {
 }
 
 ///|
+/// What the last paste or clear took out of a queue, kept (here only) so
+/// `UndoPaste` can put it back. `cleared` tells a clear from a paste.
 #derive(Eq, Debug)
-pub(all) struct PasteArchive {
+pub(all) struct Undo {
   stack : StackId
   notes : Array[Note]
   cleared : Bool
@@ -107,10 +142,20 @@ pub(all) enum Mode {
   /// Voice is loading before a take; `save` picks `IntoStack` over `IntoNote`
   /// once it is ready. Dictation never waits here: this card takes focus.
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, dest~ : VoiceDest)
-  VoicePreview(Note, preview_id~ : Int32)
-  PasteToast(PasteArchive, toast_id~ : Int32)
+  /// The draft is the open (last) part of the take; `closed` are the earlier
+  /// parts, oldest first, left behind when the selection changed.
+  Recording(
+    Draft,
+    closed~ : Array[Slice],
+    dest~ : VoiceDest,
+    latched~ : Bool,
+    down_ms~ : Int64,
+  )
+  Transcribing(Draft, closed~ : Array[Slice], dest~ : VoiceDest)
+  /// The just-saved voice note, found in `stack` at `index` (see
+  /// `World::preview_note`); it is never copied here.
+  VoicePreview(stack~ : StackId, index~ : Int32, preview_id~ : Int32)
+  PasteToast(toast_id~ : Int32)
   /// Brief one-line message (e.g. "Nothing recorded") that closes itself.
   Notice(String, notice_id~ : Int32)
 }
@@ -120,7 +165,7 @@ pub(all) enum Mode {
 /// shortcuts can start a fresh interaction.
 pub fn Mode::is_resting(self : Mode) -> Bool {
   match self {
-    Idle | PasteToast(_, ..) | VoicePreview(_, ..) | Notice(_, ..) => true
+    Idle | PasteToast(..) | VoicePreview(..) | Notice(_, ..) => true
     Drafting(_, ..)
     | VoiceSetup(_, ..)
     | Recording(_, ..)
@@ -172,6 +217,11 @@ pub fn Voice::label(self : Voice) -> String {
 pub let nothing_recorded : String = "Nothing recorded"
 
 ///|
+/// Notice shown when a split take came back with a different number of
+/// transcripts than it has parts: no note is made, the text is copied.
+pub let split_failed_copied : String = "Take split failed — copied to clipboard"
+
+///|
 /// Notice shown when text meant for the focused app had no text field to go
 /// to, so it went to the clipboard.
 pub let no_text_field_copied : String = "No text field focused — copied to clipboard"
@@ -197,20 +247,24 @@ pub fn VoiceFailure::message(self : VoiceFailure) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct World {
+pub(all) struct Record {
   stacks : FixedArray[Stack]
+  config : Config
+}
+
+///|
+/// The whole state. `record` is what is persisted (queues and settings);
+/// every other field is session state that is never saved.
+#derive(Eq, Debug)
+pub(all) struct World {
+  record : Record
   active : StackId
   mode : Mode
   meter : Meter
   take : Int32
-  config : Config
   voice : Voice
-  paste_archive : PasteArchive?
+  undo : Undo?
   toast_seq : Int32
-  /// Closed parts of the running take, oldest first; the draft in
-  /// `Recording`/`Transcribing` is the open (last) part. Empty whenever the
-  /// mode is not `Recording` or `Transcribing`.
-  slices : Array[Slice]
 }
 
 ///|
@@ -218,16 +272,14 @@ pub(all) struct World {
 pub fn World::default() -> World {
   let config = Config::default()
   {
-    stacks: Stack::default_all(),
+    record: { stacks: Stack::default_all(), config, },
     active: StackId::first(),
     mode: Idle,
     meter: Meter::empty(),
     take: 0,
-    config,
     voice: NotLoaded,
-    paste_archive: None,
+    undo: None,
     toast_seq: 0,
-    slices: [],
   }
 }
 
@@ -235,17 +287,33 @@ pub fn World::default() -> World {
 /// Whether the microphone should stay open between takes, so a take can keep
 /// the audio from just before its key went down.
 pub fn World::wants_warm_mic(self : World) -> Bool {
-  self.voice == Ready && self.config.keep_mic_warm
+  self.voice == Ready && self.record.config.keep_mic_warm
 }
 
 ///|
 pub fn World::stack(self : World, id : StackId) -> Stack {
-  self.stacks[id.index()]
+  self.record.stacks[id.index()]
+}
+
+///|
+/// The note a `VoicePreview` shows, looked up in its queue.
+pub fn World::preview_note(self : World) -> Note? {
+  match self.mode {
+    VoicePreview(stack~, index~, ..) => {
+      let notes = self.stack(stack).notes
+      if index >= 0 && index < notes.length() {
+        Some(notes[index])
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
 }
 
 ///|
 pub fn World::active_stack(self : World) -> Stack {
-  self.stacks[self.active.index()]
+  self.stack(self.active)
 }
 
 ///|
@@ -254,10 +322,10 @@ pub fn World::with_stack(
   id : StackId,
   f : (Stack) -> Stack,
 ) -> World {
-  let stacks = self.stacks.copy()
+  let stacks = self.record.stacks.copy()
   let idx = id.index()
   stacks[idx] = f(stacks[idx])
-  { ..self, stacks, }
+  { ..self, record: { ..self.record, stacks, }, }
 }
 
 ///|
@@ -310,11 +378,14 @@ pub(all) enum Event {
   UndoPaste
   Clear
   Configure(Config)
+  /// Show a brief notice (e.g. a config file that changed on disk) when no
+  /// work is open to lose.
+  ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   /// Follow the system's light or dark mode, or keep one (Settings).
   SetAppearance(Appearance)
-  SetVoiceModel(String)
+  SetVoiceModel(VoiceModel)
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -322,18 +393,17 @@ pub(all) enum Event {
   DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
-  Edited(stack~ : StackId, Array[Note])
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) enum Effect {
   MicStart(take~ : Int32)
-  /// `cuts` is the `until_frame` of each closed slice, empty when the take
+  /// `cuts` is the `until_frame` of each closed part, empty when the take
   /// never split.
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
-  ReloadVoiceModel(String)
+  ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
   Save

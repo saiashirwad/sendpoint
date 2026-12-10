@@ -34,8 +34,8 @@ test "Shortcut::parse valid and invalid inputs" {
 test "format_config and parse_config round-trip" {
   let opt_space = try! @core.Shortcut::parse("opt+space")
   let cfg = @core.Config::default()
-    .with_key(1, Some(opt_space))
-    .with_voice_model("qwen3-asr-0.6b-int8")
+    .set(Speak, Some(opt_space))
+    .with_voice_model(Qwen3)
     .with_browser_enhanced_accessibility(false)
     .with_keep_mic_warm(false)
     .with_remove_fillers(false)
@@ -159,12 +159,12 @@ test "parse_config browser.enhanced_accessibility defaults on and validates bool
 }
 
 ///|
-test "parse_config ignores legacy stacks and reports warnings for bad lines and duplicates" {
+test "parse_config reports warnings for bad lines and lets the newest duplicate win" {
   let raw =
     #|# leading comment
     #|[keys]
     #|note = "cmd+k" # inline comment
-    #|speak = "cmd+k" # duplicate should be cleared
+    #|speak = "cmd+k" # newest assignment wins
     #|paste = ""
     #|bad_line_without_equals
     #|unknown_key = "foo"
@@ -179,18 +179,22 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
       #|(
       #|  <FixedArray:
       #|    [
-      #|      Some({ code: 40, mods: Mods(256) }),
       #|      None,
+      #|      Some({ code: 40, mods: Mods(256) }),
       #|      None,
       #|      None,
       #|      Some({ code: 45, mods: Mods(6400) }),
       #|      Some({ code: 50, mods: Mods(256) }),
       #|    ]>,
-      #|  "parakeet-unified-en-0.6b-int8",
+      #|  ParakeetEn,
       #|  [
+      #|    {
+      #|      line: 4,
+      #|      message: "shortcut cmd+k moved to 'speak'; cleared on 'note'",
+      #|    },
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
       #|    { line: 7, message: "unknown key 'unknown_key' in section 'keys'" },
-      #|    { line: 0, message: "duplicate shortcut cmd+k cleared on speak" },
+      #|    { line: 10, message: "unknown key '2' in section 'stacks'" },
       #|  ],
       #|)
     ),
@@ -198,91 +202,100 @@ test "parse_config ignores legacy stacks and reports warnings for bad lines and 
 }
 
 ///|
-test "stack_document and parse_stack_document round-trip" {
+test "stack_json round-trips passages, free notes and awkward text" {
   let notes : Array[@core.Note] = [
     @core.Note::new(
-      quote="line one\n\n  indented",
+      anchor=Passage("line one\n\n  indented"),
       body="thought\n\nsecond paragraph",
     ),
     @core.Note::new(body="Check alignment"),
-    @core.Note::new(quote="just a quote"),
+    @core.Note::new(anchor=Passage("just a quote")),
+    @core.Note::new(body="---\n\\---\n_No notes yet._\n> not a quote \"q\" \\"),
+    @core.Note::new(anchor=Passage("real quote"), body="---"),
   ]
-  let doc = @core.stack_document(name="Queue", notes~)
-  inspect(
-    doc,
-    content=(
-      #|# Queue
-      #|
-      #|> line one
-      #|>
-      #|>   indented
-      #|
-      #|thought
-      #|
-      #|second paragraph
-      #|
-      #|---
-      #|
-      #|Check alignment
-      #|
-      #|---
-      #|
-      #|> just a quote
-      #|
-    ),
-  )
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, notes)
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
 }
 
 ///|
-test "stack_document lossless round-trip for --- placeholder and leading >" {
+test "stack_json layout" {
+  inspect(
+    @core.stack_json([]),
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "notes": []
+      #|}
+      #|
+    ),
+  )
+  inspect(
+    @core.stack_json([
+      @core.Note::new(anchor=Passage("q"), body="b"),
+      @core.Note::new(body="free"),
+    ]),
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "notes": [
+      #|    {
+      #|      "anchor": {
+      #|        "passage": "q"
+      #|      },
+      #|      "body": "b"
+      #|    },
+      #|    {
+      #|      "anchor": "free",
+      #|      "body": "free"
+      #|    }
+      #|  ]
+      #|}
+      #|
+    ),
+  )
+}
+
+///|
+test "stack_json: a passage that looks like an element stays a passage" {
   let notes : Array[@core.Note] = [
-    @core.Note::new(body="---\n\\---\n_No notes yet._"),
-    @core.Note::new(body="_No notes yet._"),
-    @core.Note::new(body="> not a quote\nsecond line"),
-    @core.Note::new(quote="real quote", body="---"),
-  ]
-  let doc = @core.stack_document(name="Queue", notes~)
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, notes)
-}
-
-///|
-test "parse_stack_document migrates legacy prompt comments" {
-  let legacy =
-    #|# Reading notes
-    #|<!-- sendpoint-prompt: Keep it short -->
-    #|
-    #|> quoted line
-    #|
-    #|body text
-    #|
-    #|---
-    #|
-    #|Fix padding
-    #|
-  let parsed = @core.parse_stack_document(legacy)
-  assert_eq(parsed, [
-    @core.Note::new(quote="quoted line", body="body text"),
-    @core.Note::new(body="Fix padding"),
-  ])
-}
-
-///|
-test "stack_document empty queue" {
-  let doc = @core.stack_document(name="Queue", notes=[])
-  inspect(
-    doc,
-    content=(
-      #|# Queue
-      #|
-      #|_No notes yet._
-      #|
+    @core.Note::new(
+      anchor=Passage(
+        "Element: Helium · button \"Share\"\napp: x\nrole: button",
+      ),
+      body="body",
     ),
+  ]
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
+}
+
+///|
+test "an empty passage is a free note" {
+  assert_eq(@core.Anchor::passage(""), Free)
+  assert_eq(@core.Anchor::passage("x"), Passage("x"))
+  let text =
+    #|{"version":1,"notes":[{"anchor":{"passage":""},"body":"kept"},{"anchor":"free","body":""}]}
+  assert_eq(@core.parse_stack_json(text), Ok([@core.Note::new(body="kept")]))
+}
+
+///|
+test "parse_stack_json warns on unknown version and malformed files" {
+  assert_true(@core.parse_stack_json("") is Err(_))
+  assert_true(@core.parse_stack_json("# Queue\n\n> old markdown\n") is Err(_))
+  assert_true(@core.parse_stack_json("[]") is Err(_))
+  assert_true(@core.parse_stack_json("{\"version\":2,\"notes\":[]}") is Err(_))
+  assert_true(@core.parse_stack_json("{\"version\":1}") is Err(_))
+  assert_true(
+    @core.parse_stack_json(
+      "{\"version\":1,\"notes\":[{\"anchor\":\"nope\",\"body\":\"x\"}]}",
+    )
+    is Err(_),
   )
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, [])
+  assert_true(
+    @core.parse_stack_json(
+      "{\"version\":1,\"notes\":[{\"anchor\":{\"element\":{\"role\":\"button\"}},\"body\":\"x\"}]}",
+    )
+    is Err(_),
+  )
+  assert_eq(@core.parse_stack_json("{\"version\":1,\"notes\":[]}"), Ok([]))
 }
 
 ///|
@@ -321,4 +334,64 @@ test "appearance: defaults to system, light and dark stick, unknown warns" {
   let (odd, w2) = @core.parse_config("[ui]\nappearance = \"sepia\"\n")
   assert_eq(odd.appearance, System)
   assert_eq(w2.length(), 1)
+}
+
+///|
+test "VoiceModel ids are the native engine's ids and unknown ids keep the default" {
+  assert_eq(@core.VoiceModel::ParakeetEn.id(), "parakeet-unified-en-0.6b-int8")
+  assert_eq(@core.VoiceModel::Qwen3.id(), "qwen3-asr-0.6b-int8")
+  assert_eq(@core.VoiceModel::parse("qwen3-asr-0.6b-int8"), Some(Qwen3))
+  assert_eq(@core.VoiceModel::parse(""), None)
+  let (cfg, warnings) = @core.parse_config(
+    (
+      #|[voice]
+      #|model = "qwen3-asr-9b"
+    ),
+  )
+  assert_eq(cfg.voice_model, ParakeetEn)
+  assert_eq(warnings.length(), 1)
+  assert_eq(warnings[0].line, 2)
+}
+
+///|
+test "Config::set is newest wins and names the action it displaced" {
+  let cfg = @core.Config::default()
+  let sc = try! @core.Shortcut::parse("cmd+e")
+  let next = cfg.set(Note, Some(sc))
+  assert_eq(next.key(Note), Some(sc))
+  assert_eq(next.key(Speak), None)
+  assert_eq(next.holder(sc), Some(Note))
+  assert_eq(next.set(Note, None).key(Note), None)
+  // A file line overriding a default holder clears it silently.
+  let (parsed, warnings) = @core.parse_config(
+    (
+      #|[keys]
+      #|clear = "cmd+e"
+    ),
+  )
+  assert_eq(parsed.key(Clear), Some(sc))
+  assert_eq(parsed.key(Speak), None)
+  assert_eq(warnings, [])
+  // Two lines of the same file clashing do warn.
+  let (parsed, warnings) = @core.parse_config(
+    (
+      #|[keys]
+      #|speak = "cmd+e"
+      #|clear = "cmd+e"
+    ),
+  )
+  assert_eq(parsed.key(Clear), Some(sc))
+  assert_eq(parsed.key(Speak), None)
+  assert_eq(warnings, [
+    { line: 3, message: "shortcut cmd+e moved to 'clear'; cleared on 'speak'", },
+  ])
+}
+
+///|
+test "a written config parses back without warnings" {
+  let sc = @core.Shortcut::parse("cmd+e")
+  let cfg = @core.Config::default().set(Note, Some(sc)).set(Speak, None)
+  let (back, warnings) = @core.parse_config(@core.format_config(cfg))
+  assert_eq(warnings, [])
+  assert_eq(back.keys, cfg.keys)
 }

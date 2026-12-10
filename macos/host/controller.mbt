@@ -6,7 +6,13 @@ pub struct AppController[H] {
   mut world : @core.World
   data_dir : String
   config_path : String
-  stack_files : FixedArray[String]
+  /// What each stack file held when we last read or wrote it. `None`: the
+  /// file could not be read as a stack nor moved aside, so it is never saved
+  /// over.
+  stack_files : FixedArray[String?]
+  /// What config.toml held when we last read or wrote it (`None`: no file).
+  /// A save finding anything else on disk leaves the file alone.
+  mut config_text : String?
   host : H
 }
 
@@ -17,7 +23,7 @@ pub fn now_ms() -> Int64 {
 
 ///|
 pub fn stack_path(data_dir : String, id : @core.StackId) -> String {
-  "\{data_dir}/stack-\{id.index() + 1}.md"
+  "\{data_dir}/stack-\{id.index() + 1}.json"
 }
 
 ///|
@@ -31,15 +37,37 @@ pub fn[H] AppController::stack_path_in(
 ///|
 pub fn load_world_from_disk(
   data_dir : String,
-) -> (@core.World, FixedArray[String]) {
-  let stack_files = FixedArray::make(@core.stack_count, "")
+) -> (@core.World, FixedArray[String?]) {
+  let stack_files = FixedArray::make(@core.stack_count, Some(""))
   let mut world = @core.World::default()
   for id in @core.StackId::all() {
     let path = stack_path(data_dir, id)
     if read_text_file(path) is Some(text) {
-      stack_files[id.index()] = text
-      let notes = @core.parse_stack_document(text)
-      world = world.with_stack(id, fn(s) { { ..s, notes, } })
+      stack_files[id.index()] = Some(text)
+      match @core.parse_stack_json(text) {
+        Ok(notes) => world = world.with_stack(id, fn(_) { { notes, } })
+        Err(warning) => {
+          // The slot starts empty and the next save would overwrite the file:
+          // move it aside byte for byte first (never over an existing file).
+          let bad = "\{path}.bad-\{now_ms() / 1000L}"
+          try move_file(path, bad) catch {
+            err => {
+              // Leave it untouched and never save over it.
+              stack_files[id.index()] = None
+              @sys.sp_eprintln(
+                "\{path}: \{warning}; could not move it to \{bad} (\{err}); leaving it alone and not saving this stack",
+              )
+            }
+          } noraise {
+            _ => {
+              stack_files[id.index()] = Some("")
+              @sys.sp_eprintln(
+                "\{path}: \{warning}; moved to \{bad}, starting empty",
+              )
+            }
+          }
+        }
+      }
     }
   }
   (world, stack_files)
@@ -52,36 +80,37 @@ pub fn[H] AppController::new(
   host~ : H,
 ) -> AppController[H] {
   let (world, stack_files) = load_world_from_disk(data_dir)
-  { world, data_dir, config_path, stack_files, host, }
+  { world, data_dir, config_path, stack_files, config_text: None, host, }
 }
 
 ///|
 pub fn[H : Host] AppController::load_config_once(
   self : AppController[H],
-  default_voice_model~ : String = "",
+  default_voice_model~ : @core.VoiceModel? = None,
 ) -> Bool {
   match read_text_file(self.config_path) {
     None => {
-      if !default_voice_model.is_empty() {
-        let cfg = self.world.config.with_voice_model(default_voice_model)
-        if cfg != self.world.config {
+      if default_voice_model is Some(model) {
+        let cfg = self.world.record.config.with_voice_model(model)
+        if cfg != self.world.record.config {
           self.send(@core.Configure(cfg))
         }
       }
-      write_text_atomic(
-        self.config_path,
-        @core.format_config(self.world.config),
-      ) catch {
+      let text = @core.format_config(self.world.record.config)
+      try write_text_atomic(self.config_path, text) catch {
         err => @sys.sp_eprintln("config write failed: \{err}")
+      } noraise {
+        _ => self.config_text = Some(text)
       }
       true
     }
     Some(text) => {
+      self.config_text = Some(text)
       let (cfg, warnings) = @core.parse_config(text)
       for w in warnings {
         @sys.sp_eprintln("config.toml:\{w.line}: \{w.message}")
       }
-      if cfg != self.world.config {
+      if cfg != self.world.record.config {
         self.send(@core.Configure(cfg))
       }
       false
@@ -90,9 +119,21 @@ pub fn[H : Host] AppController::load_config_once(
 }
 
 ///|
-pub fn[H] AppController::save_config(self : AppController[H]) -> Unit {
-  write_text_atomic(self.config_path, @core.format_config(self.world.config)) catch {
+/// Write the settings to config.toml, unless the file no longer holds what we
+/// read or wrote (edited by hand, or by another copy): then it is left alone
+/// and a notice asks for a restart.
+pub fn[H : Host] AppController::save_config(self : AppController[H]) -> Unit {
+  if read_text_file(self.config_path) != self.config_text {
+    let message = "config.toml changed on disk; restart to load it"
+    @sys.sp_eprintln("config save skipped: \{message}")
+    self.send(@core.ShowNotice(message))
+    return
+  }
+  let text = @core.format_config(self.world.record.config)
+  try write_text_atomic(self.config_path, text) catch {
     err => @sys.sp_eprintln("config save failed: \{err}")
+  } noraise {
+    _ => self.config_text = Some(text)
   }
 }
 
@@ -104,12 +145,12 @@ pub fn[H] AppController::save_stacks(self : AppController[H]) -> Unit {
     let idx = id.index()
     let stack = self.world.stack(id)
     let path = self.stack_path_in(id)
-    let doc = @core.stack_document(name=stack.name, notes=stack.notes)
-    if doc != self.stack_files[idx] {
+    let doc = @core.stack_json(stack.notes)
+    if self.stack_files[idx] is Some(saved) && doc != saved {
       try write_text_atomic(path, doc) catch {
         err => @sys.sp_eprintln("stack save failed (\{path}): \{err}")
       } noraise {
-        _ => self.stack_files[idx] = doc
+        _ => self.stack_files[idx] = Some(doc)
       }
     }
   }
@@ -135,7 +176,7 @@ pub fn[H : Host] AppController::perform_effect(
     Save => self.save_stacks()
     SaveConfig => self.save_config()
     BindKeys => {
-      self.host.bind_keys(self.world.config.keys)
+      self.host.bind_keys(self.world.record.config.keys)
       self.render()
     }
     ExpirePreview(n) =>
@@ -178,16 +219,13 @@ pub fn[H : Host] AppController::handle_ui_out(
 ///|
 pub fn[H : Host] AppController::on_key(
   self : AppController[H],
-  action_idx : Int32,
+  action : @core.Action,
   down : Bool,
   read_sel : () -> String?,
   request_fallback : () -> Unit,
   point~ : () -> @core.ElementAnchor? = fn() { None },
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
-  let actions = @core.Action::all()
-  guard action_idx >= 0 && action_idx < actions.length() else { return }
-  let action = actions[action_idx]
   let idle = self.world.mode == Idle
   match (action, down) {
     (Note, true) => {

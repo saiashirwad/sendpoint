@@ -1,6 +1,6 @@
 ///|
 /// Slim escape-hatch menu bar item: active stack switcher, Paste, Undo Paste,
-/// Open .md in Finder, and native Settings.
+/// and native Settings.
 
 ///|
 pub struct StatusMenu {
@@ -83,7 +83,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   self.tray.set_title(title)
 
   let ax_trusted = @sys.sp_ax_trusted(false)
-  let has_undo = world.paste_archive is Some(_)
+  let has_undo = world.undo is Some(_)
   let key_buf = StringBuilder()
   let mode_tag = if world.mode == Idle { "idle" } else { "busy" }
   key_buf.write_string(
@@ -91,9 +91,9 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   )
   for id in @core.StackId::all() {
     let s = world.stack(id)
-    key_buf.write_string("\{s.name}:\{s.notes.length()},")
+    key_buf.write_string("\{s.notes.length()},")
   }
-  for sc in world.config.keys {
+  for sc in world.record.config.keys {
     match sc {
       Some(s) => key_buf.write_string("\{s.code}:\{s.mods.bits()},")
       None => key_buf.write_string("none,")
@@ -123,7 +123,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   )
 
   let paste_item = self.tray.add_menu_item(
-    "Paste \{active_stack.name}",
+    "Paste \{world.active.name()}",
     fn(_item) {
       (self.on_event)(
         @core.Paste(target_editable=@sys.sp_ax_is_editable_focused()),
@@ -131,10 +131,10 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     },
     enabled=active_count > 0 && world.mode == Idle,
   )
-  apply_shortcut(paste_item, world.config.keys[@core.Action::Paste.index()])
+  apply_shortcut(paste_item, world.record.config.key(Paste))
 
-  if world.paste_archive is Some(archive) {
-    let undo_label = if archive.cleared {
+  if world.undo is Some(undo) {
+    let undo_label = if undo.cleared {
       "Undo Last Clear"
     } else {
       "Undo Last Paste"
@@ -155,7 +155,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
         let plural = if n == 1 { "" } else { "s" }
         ignore(
           self.tray.add_menu_item(
-            "\{stack.name} — \{n} note\{plural}",
+            "\{id.name()} — \{n} note\{plural}",
             fn(_item) { (self.on_event)(@core.Select(id)) },
             checked=id == world.active,
           ),

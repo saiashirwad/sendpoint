@@ -1,7 +1,7 @@
 # Sendpoint Core
 
-Pure, platform-free state machine, configuration parser, and lossless Markdown
-stack persistence for Sendpoint.
+Pure, platform-free state machine, configuration parser, and JSON stack
+storage for Sendpoint.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ test "capture, edit, and commit a note" {
   let (w3, fx) = @core.step(w2, @core.Commit)
   assert_eq(w3.mode, @core.Idle)
   assert_eq(w3.active_stack().notes, [
-    @core.Note::new(quote="let x = 1", body="Check invariant"),
+    @core.Note::new(anchor=Passage("let x = 1"), body="Check invariant"),
   ])
   assert_eq(fx, [@core.Save])
 }
@@ -35,16 +35,14 @@ test "parse shortcut and round-trip config" {
 }
 ```
 
-## Lossless Markdown stack storage
+## Stack storage (JSON)
 
 ```mbt check
 ///|
-test "lossless stack document round-trip" {
+test "stack JSON round-trip" {
   let notes : Array[@core.Note] = [
-    @core.Note::new(quote="quoted line", body="---\n_No notes yet._"),
+    @core.Note::new(anchor=Passage("quoted line"), body="---\n_No notes yet._"),
   ]
-  let doc = @core.stack_document(name="Queue", notes~)
-  let parsed = @core.parse_stack_document(doc)
-  assert_eq(parsed, notes)
+  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
 }
 ```

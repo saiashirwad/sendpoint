@@ -3,16 +3,22 @@
 
 ///|
 test "underline_for: voice states beside a passage" {
-  let d = @core.Draft::new(quote="q")
+  let d = @core.Draft::new(target=Passage("q"))
   let meter : @core.Meter = { levels: [0.5, 0.9], ticks: 61, }
   let under = (mode : @core.Mode, voice : @core.Voice) => {
     @core.underline_for(mode, voice, meter)
   }
   assert_eq(
-    under(Recording(d, dest=IntoStack, latched=false, down_ms=0L), Ready),
+    under(
+      Recording(closed=[], d, dest=IntoStack, latched=false, down_ms=0L),
+      Ready,
+    ),
     Some(Wave([0.5, 0.9], seconds=2)),
   )
-  assert_eq(under(Transcribing(d, dest=IntoStack), Ready), Some(Flat))
+  assert_eq(
+    under(Transcribing(closed=[], d, dest=IntoStack), Ready),
+    Some(Flat),
+  )
   assert_eq(
     under(VoiceSetup(d, save=true), Downloading(64)),
     Some(Progress(Some(64))),
@@ -134,29 +140,41 @@ test "voice tab: a take with no passage floats centred at the bottom of the scre
   )
   assert_true((f.x + f.w * 0.5 - 2040.0).abs() <= 0.5)
   assert_eq(f.y, @core.voice_tab_floor_gap)
-  let draft = @core.Draft::new(quote="", body="")
+  let draft = @core.Draft::new(body="")
   assert_true(
     @core.floats_voice_tab(
-      Recording(draft, dest=IntoApp(editable=true), latched=false, down_ms=0L),
+      Recording(
+        closed=[],
+        draft,
+        dest=IntoApp(editable=true),
+        latched=false,
+        down_ms=0L,
+      ),
     ),
   )
   assert_true(
-    @core.floats_voice_tab(Transcribing(draft, dest=IntoApp(editable=false))),
+    @core.floats_voice_tab(
+      Transcribing(closed=[], draft, dest=IntoApp(editable=false)),
+    ),
   )
   // Speak with nothing selected floats too; a take on a passage does not.
   assert_true(
     @core.floats_voice_tab(
-      Recording(draft, dest=IntoStack, latched=false, down_ms=0L),
+      Recording(closed=[], draft, dest=IntoStack, latched=false, down_ms=0L),
     ),
   )
-  assert_true(@core.floats_voice_tab(Transcribing(draft, dest=IntoNote)))
-  let quoted = @core.Draft::new(quote="q", body="")
+  assert_true(
+    @core.floats_voice_tab(Transcribing(closed=[], draft, dest=IntoNote)),
+  )
+  let quoted = @core.Draft::new(target=Passage("q"), body="")
   assert_false(
     @core.floats_voice_tab(
-      Recording(quoted, dest=IntoStack, latched=false, down_ms=0L),
+      Recording(closed=[], quoted, dest=IntoStack, latched=false, down_ms=0L),
     ),
   )
-  assert_false(@core.floats_voice_tab(Transcribing(quoted, dest=IntoStack)))
+  assert_false(
+    @core.floats_voice_tab(Transcribing(closed=[], quoted, dest=IntoStack)),
+  )
   assert_false(
     @core.floats_voice_tab(Drafting(draft, queue_open=false, view=Capture)),
   )
@@ -164,29 +182,43 @@ test "voice tab: a take with no passage floats centred at the bottom of the scre
 
 ///|
 test "voice tab: a floating take transcribes in the recording tab, unchanged in size" {
-  let draft = @core.Draft::new(quote="", body="")
+  let draft = @core.Draft::new(body="")
   let meter = @core.Meter::empty().push(0.5).push(0.25)
   let busy = @core.underline_for(
-    Transcribing(draft, dest=IntoApp(editable=true)),
+    Transcribing(closed=[], draft, dest=IntoApp(editable=true)),
     Ready,
     meter,
   )
   assert_eq(busy, Some(Busy(meter.levels, seconds=meter.elapsed_seconds())))
   assert_eq(
-    @core.underline_for(Transcribing(draft, dest=IntoStack), Ready, meter),
+    @core.underline_for(
+      Transcribing(closed=[], draft, dest=IntoStack),
+      Ready,
+      meter,
+    ),
     Some(Busy(meter.levels, seconds=meter.elapsed_seconds())),
   )
   // A take on a passage clears its glass instead.
   assert_eq(
     @core.underline_for(
-      Transcribing(@core.Draft::new(quote="q", body=""), dest=IntoStack),
+      Transcribing(
+        closed=[],
+        @core.Draft::new(target=Passage("q"), body=""),
+        dest=IntoStack,
+      ),
       Ready,
       meter,
     ),
     Some(Flat),
   )
   let wave = @core.underline_for(
-    Recording(draft, dest=IntoApp(editable=true), latched=false, down_ms=0L),
+    Recording(
+      closed=[],
+      draft,
+      dest=IntoApp(editable=true),
+      latched=false,
+      down_ms=0L,
+    ),
     Ready,
     meter,
   )

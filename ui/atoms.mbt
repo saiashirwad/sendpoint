@@ -274,7 +274,7 @@ fn note_editor(
       ("value", @Ui.PropValue::Str(body)),
       ("placeholder", @Ui.PropValue::Str(placeholder)),
       ("editable", @Ui.PropValue::Bool(editable)),
-      ("font_size", @Ui.PropValue::Num(m.world.config.font_size)),
+      ("font_size", @Ui.PropValue::Num(note_font_size)),
       ("focus_seq", @Ui.PropValue::Num(m.focus_seq.to_double())),
       ("theme", @Ui.PropValue::Str(m.theme.name())),
     ],

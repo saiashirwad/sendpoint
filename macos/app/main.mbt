@@ -47,7 +47,7 @@ fn main {
           },
           point=fn() {
             @host.element_at_pointer(
-              allow_enhanced_ui=ctrl.world.config.browser_enhanced_accessibility,
+              allow_enhanced_ui=ctrl.world.record.config.browser_enhanced_accessibility,
             )
           },
         )
@@ -78,10 +78,10 @@ fn main {
   })
 
   let is_first_run = ctrl.load_config_once(
-    default_voice_model=@sys.sp_default_voice_model(),
+    default_voice_model=@core.VoiceModel::parse(@sys.sp_default_voice_model()),
   )
-  @sys.sp_keys_bind(ctrl.world.config.keys)
-  @host.watch_dictate_key(key=fn() { ctrl.world.config.dictate }, on_signal=fn(
+  @sys.sp_keys_bind(ctrl.world.record.config.keys)
+  @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
     signal,
   ) {
     ctrl.on_dictate(signal)
@@ -90,9 +90,9 @@ fn main {
   // Preload the configured voice model into memory at launch ONLY when its
   // weights are already cached on disk; never trigger a network download
   // silently before the user presses Speak.
-  if @sys.sp_speech_model_cached(ctrl.world.config.voice_model) {
+  if @sys.sp_speech_model_cached(ctrl.world.record.config.voice_model.id()) {
     ctrl.send(@core.VoiceChanged(@core.Preparing))
-    @sys.sp_speech_load_model(ctrl.world.config.voice_model)
+    @sys.sp_speech_load_model(ctrl.world.record.config.voice_model.id())
   }
 
   ignore(

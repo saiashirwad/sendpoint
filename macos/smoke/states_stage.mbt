@@ -397,23 +397,27 @@ fn run_states_stage(
     let base : @core.World = { ..@core.World::default(), voice: @core.Ready, }
     let three_notes = [
       @core.Note::new(
-        quote="Cache tokens in localStorage so sessions survive reloads.",
+        anchor=Passage(
+          "Cache tokens in localStorage so sessions survive reloads.",
+        ),
         body="Use an HttpOnly cookie instead of localStorage.",
       ),
       @core.Note::new(body="Cap retries at 2 and add jitter."),
       @core.Note::new(
-        quote="pub fn Selection::paste(self, text, restore)",
+        anchor=Passage("pub fn Selection::paste(self, text, restore)"),
         body="Restore the prior clipboard after Cmd+V completes.",
       ),
     ]
-    let w_three = base.with_active_stack(fn(s) { s.with_notes(three_notes) })
+    let w_three = base.with_active_stack(fn(_) {
+      @core.Stack::with_notes(three_notes)
+    })
 
     // 1. Note under a passage
     let w_note : @core.World = {
       ..base,
       mode: @core.Drafting(
         @core.Draft::new(
-          quote=passage_line,
+          target=Passage(passage_line),
           body="Restore the prior clipboard even if Cmd+V fires early.",
         ),
         queue_open=false,
@@ -449,7 +453,8 @@ fn run_states_stage(
     let mut w_rec : @core.World = {
       ..base,
       mode: @core.Recording(
-        @core.Draft::new(quote=passage_line, body=""),
+        closed=[],
+        @core.Draft::new(target=Passage(passage_line), body=""),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -505,16 +510,14 @@ fn run_states_stage(
 
     // 4. Transcript beside passage (read-only slim note with `␣ edit`)
     underline_view.hide()
-    let w_preview : @core.World = {
-      ..base,
-      mode: @core.VoicePreview(
-        @core.Note::new(
-          quote=passage_line,
-          body="Restore the prior clipboard after Cmd+V completes.",
-        ),
-        preview_id=1,
+    let w_preview = with_preview(
+      base,
+      @core.Note::new(
+        anchor=Passage(passage_line),
+        body="Restore the prior clipboard after Cmd+V completes.",
       ),
-    }
+      1,
+    )
     ignore(
       render_card_state(
         {
@@ -586,7 +589,7 @@ fn run_states_stage(
       ..base,
       mode: @core.Drafting(
         @core.Draft::new(
-          quote="let final_w = if next_w.mode != Idle",
+          target=Passage("let final_w = if next_w.mode != Idle"),
           body="Check edge case in world.mbt",
         ),
         queue_open=false,
@@ -612,7 +615,8 @@ fn run_states_stage(
     let mut w_pill : @core.World = {
       ..base,
       mode: @core.Recording(
-        @core.Draft::new(quote=passage_line, body=""),
+        closed=[],
+        @core.Draft::new(target=Passage(passage_line), body=""),
         dest=@core.IntoStack,
         latched=true,
         down_ms=0L,
@@ -642,7 +646,7 @@ fn run_states_stage(
       ..base,
       voice: @core.Downloading(64),
       mode: @core.VoiceSetup(
-        @core.Draft::new(quote=passage_line, body=""),
+        @core.Draft::new(target=Passage(passage_line), body=""),
         save=true,
       ),
     }
@@ -679,7 +683,7 @@ fn run_states_stage(
     let w_denied : @core.World = {
       ..base,
       voice: @core.Unavailable("Microphone access denied"),
-      mode: @core.VoiceSetup(@core.Draft::new(quote="", body=""), save=true),
+      mode: @core.VoiceSetup(@core.Draft::new(body=""), save=true),
     }
     ignore(
       render_card_state(
@@ -700,7 +704,7 @@ fn run_states_stage(
     let w_settings : @core.World = {
       ..base,
       mode: @core.Drafting(
-        @core.Draft::new(quote="", body=""),
+        @core.Draft::new(body=""),
         queue_open=false,
         view=Settings,
       ),

@@ -108,11 +108,11 @@ pub fn tick_widths(notes : Array[Note]) -> Array[Double] {
 /// and no paste/clear undo is pending.
 pub fn tally_for(world : World) -> Tally? {
   match world.mode {
-    PasteToast(archive, ..) =>
-      if archive.notes.is_empty() {
-        None
-      } else {
-        Some(Undo(tick_widths(archive.notes)))
+    PasteToast(..) =>
+      match world.undo {
+        Some({ notes, .. }) if !notes.is_empty() =>
+          Some(Undo(tick_widths(notes)))
+        _ => None
       }
     _ => {
       let notes = world.active_stack().notes
@@ -320,7 +320,7 @@ pub fn slip_body_height(body : String) -> Double {
 /// Estimated outer height in points of one slip for `note`.
 pub fn slip_height(note : Note) -> Double {
   let mut h = slip_pad_top + slip_pad_bottom + slip_body_height(note.body)
-  if !note.quote.is_empty() || note.element is Some(_) {
+  if !(note.anchor is Free) {
     h += slip_quote_h + slip_quote_gap
   }
   h

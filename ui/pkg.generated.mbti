@@ -25,13 +25,21 @@ pub fn excerpt_line(String, @core.ElementAnchor?) -> String
 
 pub fn is_note(@core.Mode) -> Bool
 
-pub fn note_height(@core.Config, content_h~ : Double, excerpt~ : Bool) -> Double
+pub let note_font_size : Double
+
+pub fn note_height(content_h~ : Double, excerpt~ : Bool) -> Double
+
+pub let note_line_h : Double
+
+pub let note_max_lines : Int32
+
+pub let note_max_width : Double
 
 pub let note_radius : Double
 
 pub fn note_shows_excerpt(String, Bool) -> Bool
 
-pub fn note_width(@core.Config, Double?) -> Double
+pub fn note_width(Double?) -> Double
 
 pub fn preview_capsule_size(@core.Note) -> (Double, Double)
 
@@ -76,7 +84,7 @@ pub(all) enum CardMsg {
   OpenMicSettings
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
-  SetVoiceModel(String)
+  SetVoiceModel(@core.VoiceModel)
   SetAppearance(@core.Appearance)
   ToggleDictate
   SetHintsVisible(Bool)

@@ -152,8 +152,8 @@ let capsule_sphere_d : Double = 11.0
 fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = m.theme.inks()
   let (quote, frozen) = match m.world.mode {
-    Recording(d, ..) => (d.quote, false)
-    Transcribing(d, ..) => (d.quote, true)
+    Recording(d, ..) => (d.quote(), false)
+    Transcribing(d, ..) => (d.quote(), true)
     _ => ("", true)
   }
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
@@ -234,13 +234,13 @@ fn voice_setup_card_view(
   let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if note_shows_excerpt(
-      excerpt_line(draft.quote, draft.element()),
+      excerpt_line(draft.quote(), draft.element()),
       m.passage_tie.beside_passage(),
     ) {
     kids.push(
       @UiNative.hstack(spacing=12.0, align=Center, testid="excerpt-chip", [
         @UiNative.label(
-          single_line_excerpt(excerpt_line(draft.quote, draft.element()), 200),
+          single_line_excerpt(excerpt_line(draft.quote(), draft.element()), 200),
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,
@@ -276,7 +276,8 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     return note_view(m)
   }
   match m.world.mode {
-    VoicePreview(note, ..) => preview_capsule_view(note, m.theme)
+    VoicePreview(..) if m.world.preview_note() is Some(note) =>
+      preview_capsule_view(note, m.theme)
     VoiceSetup(d, ..) => voice_setup_card_view(m, d)
     _ => card_root([])
   }

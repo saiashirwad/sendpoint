@@ -112,7 +112,7 @@ pub(all) struct ElementHit {
 }
 
 pub(all) enum NativeEvent {
-  Hotkey(action~ : Int32, down~ : Bool)
+  Hotkey(action~ : @core.Action, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])

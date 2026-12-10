@@ -26,8 +26,6 @@ pub let collapse_edge : Double
 
 pub fn compose(Array[Note]) -> String
 
-pub fn default_stack_name(Int32) -> String
-
 pub fn ease_in(Double) -> Double
 
 pub fn ease_out(Double) -> Double
@@ -82,7 +80,7 @@ pub let nothing_recorded : String
 
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
-pub fn parse_stack_document(StringView) -> Array[Note]
+pub fn parse_stack_json(String) -> Result[Array[Note], String]
 
 pub let passage_gap : Double
 
@@ -158,9 +156,11 @@ pub fn speech_amp(Double) -> Double
 
 pub let speech_floor : Double
 
+pub let split_failed_copied : String
+
 pub let stack_count : Int32
 
-pub fn stack_document(name~ : String, notes~ : Array[Note]) -> String
+pub fn stack_json(Array[Note]) -> String
 
 pub fn step(World, Event) -> (World, Array[Effect])
 
@@ -286,7 +286,8 @@ pub(all) enum Action {
   PointNote
   PointSpeak
 }
-pub fn Action::all() -> ReadOnlyArray[Self]
+pub fn Action::all() -> Array[Self]
+pub fn Action::from_index(Int32) -> Self?
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
@@ -296,6 +297,14 @@ pub(all) enum Aim {
   Seeking
   On(ElementAnchor)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Anchor {
+  Passage(String)
+  Element(ElementAnchor)
+  Free
+}
+pub fn Anchor::passage(String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Appearance {
@@ -339,24 +348,22 @@ pub fn AxRect::union(Self, Self) -> Self
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   dictate : DictateKey?
-  voice_model : String
+  voice_model : VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
   remove_fillers : Bool
   replacements : FixedArray[(String, String)]
-  lines : Int32
-  font_size : Double
-  opacity : Double
-  width : Double
   appearance : Appearance
 }
 pub fn Config::default() -> Self
+pub fn Config::holder(Self, Shortcut) -> Action?
+pub fn Config::key(Self, Action) -> Shortcut?
+pub fn Config::set(Self, Action, Shortcut?) -> Self
 pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
 pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
-pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
 pub fn Config::with_remove_fillers(Self, Bool) -> Self
 pub fn Config::with_replacements(Self, FixedArray[(String, String)]) -> Self
-pub fn Config::with_voice_model(Self, String) -> Self
+pub fn Config::with_voice_model(Self, VoiceModel) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConfigWarning {
@@ -403,22 +410,22 @@ pub(all) enum DictateSignal {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Draft {
-  quote : String
-  detached_quote : String
+  target : Target
   body : String
-  aim : Aim
+  shadow_quote : String?
 }
 pub fn Draft::element(Self) -> ElementAnchor?
 pub fn Draft::has_content(Self) -> Bool
-pub fn Draft::new(quote~ : String, body? : String, detached_quote? : String, aim? : Aim) -> Self
+pub fn Draft::new(target? : Target, body? : String, shadow_quote? : String) -> Self
 pub fn Draft::pointing(Self) -> Bool
+pub fn Draft::quote(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
-  ReloadVoiceModel(String)
+  ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
   Save
@@ -443,9 +450,7 @@ pub(all) struct ElementAnchor {
 }
 pub fn ElementAnchor::chip(Self) -> String
 pub fn ElementAnchor::headline(Self) -> String
-pub fn ElementAnchor::parse_storage(Array[String]) -> Self?
 pub fn ElementAnchor::paste_lines(Self) -> Array[String]
-pub fn ElementAnchor::storage_lines(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Event {
@@ -478,10 +483,11 @@ pub(all) enum Event {
   UndoPaste
   Clear
   Configure(Config)
+  ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   SetAppearance(Appearance)
-  SetVoiceModel(String)
+  SetVoiceModel(VoiceModel)
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -489,7 +495,6 @@ pub(all) enum Event {
   DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
-  Edited(stack~ : StackId, Array[Note])
 }
 
 #derive(Eq, @debug.Debug)
@@ -516,10 +521,10 @@ pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, dest~ : VoiceDest)
-  VoicePreview(Note, preview_id~ : Int32)
-  PasteToast(PasteArchive, toast_id~ : Int32)
+  Recording(Draft, closed~ : Array[Slice], dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
+  Transcribing(Draft, closed~ : Array[Slice], dest~ : VoiceDest)
+  VoicePreview(stack~ : StackId, index~ : Int32, preview_id~ : Int32)
+  PasteToast(toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
 pub fn Mode::is_queue_open(Self) -> Bool
@@ -541,11 +546,12 @@ pub impl BitOr for Mods
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Note {
-  quote : String
+  anchor : Anchor
   body : String
-  element : ElementAnchor?
 }
-pub fn Note::new(quote? : String, body? : String, element? : ElementAnchor) -> Self
+pub fn Note::element(Self) -> ElementAnchor?
+pub fn Note::new(anchor? : Anchor, body? : String) -> Self
+pub fn Note::quote(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PanelFrame {
@@ -588,13 +594,6 @@ pub fn PassageTie::should_follow(Self, awaiting_exact~ : Bool) -> Bool
 pub fn PassageTie::uses_underline(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
-pub(all) struct PasteArchive {
-  stack : StackId
-  notes : Array[Note]
-  cleared : Bool
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum Pin {
   BottomCentre
   TopLeft
@@ -602,6 +601,12 @@ pub(all) enum Pin {
 }
 pub fn Pin::grow_shift(Self, Double, Double) -> (Double, Double)
 pub fn Pin::rest(Self, canvas_w~ : Double, canvas_h~ : Double, margin~ : Double, w~ : Double, h~ : Double) -> PanelFrame
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Record {
+  stacks : FixedArray[Stack]
+  config : Config
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SelectionWatch {
@@ -645,14 +650,13 @@ pub(all) struct SlipsLayout {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Stack {
-  name : String
   notes : Array[Note]
 }
 pub fn Stack::default_all() -> FixedArray[Self]
-pub fn Stack::empty(String) -> Self
-pub fn Stack::pop_note(Self) -> (Self, Note?)
+pub fn Stack::empty() -> Self
 pub fn Stack::push_note(Self, Note) -> Self
-pub fn Stack::with_notes(Self, Array[Note]) -> Self
+pub fn Stack::remove_note(Self, Int32) -> (Self, Note?)
+pub fn Stack::with_notes(Array[Note]) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct StackId(Int32)
@@ -660,6 +664,7 @@ pub fn StackId::all() -> ReadOnlyArray[Self]
 pub fn StackId::first() -> Self
 pub fn StackId::from_int(Int32) -> Self?
 pub fn StackId::index(Self) -> Int32
+pub fn StackId::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TabAnchor {
@@ -674,6 +679,15 @@ pub(all) enum Tally {
 }
 pub fn Tally::is_undo(Self) -> Bool
 pub fn Tally::widths(Self) -> Array[Double]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Target {
+  Free
+  Passage(String)
+  Seeking
+  Element(ElementAnchor)
+}
+pub fn Target::passage(String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Tween {
@@ -703,6 +717,13 @@ pub fn Underline::shows_dot(Self) -> Bool
 pub fn Underline::shows_spinner(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Undo {
+  stack : StackId
+  notes : Array[Note]
+  cleared : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Voice {
   NotLoaded
   Preparing
@@ -727,20 +748,27 @@ pub(all) enum VoiceFailure {
 pub fn VoiceFailure::message(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum VoiceModel {
+  ParakeetEn
+  Qwen3
+}
+pub fn VoiceModel::id(Self) -> String
+pub fn VoiceModel::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) struct World {
-  stacks : FixedArray[Stack]
+  record : Record
   active : StackId
   mode : Mode
   meter : Meter
   take : Int32
-  config : Config
   voice : Voice
-  paste_archive : PasteArchive?
+  undo : Undo?
   toast_seq : Int32
-  slices : Array[Slice]
 }
 pub fn World::active_stack(Self) -> Stack
 pub fn World::default() -> Self
+pub fn World::preview_note(Self) -> Note?
 pub fn World::stack(Self, StackId) -> Stack
 pub fn World::wants_warm_mic(Self) -> Bool
 pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self

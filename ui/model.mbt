@@ -62,7 +62,7 @@ pub(all) enum CardMsg {
   OpenMicSettings
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
-  SetVoiceModel(String)
+  SetVoiceModel(@core.VoiceModel)
   SetAppearance(@core.Appearance)
   /// Turn hold-to-dictate on (right option) or off.
   ToggleDictate

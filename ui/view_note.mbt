@@ -49,7 +49,7 @@ pub fn is_note(mode : @core.Mode) -> Bool {
 /// instead). A model that cannot load keeps its card with Retry.
 pub fn shows_note(world : @core.World, voice_underline : Bool) -> Bool {
   match world.mode {
-    VoicePreview(_, ..) => voice_underline
+    VoicePreview(..) => voice_underline
     VoiceSetup(_, ..) => voice_underline && !(world.voice is Unavailable(_))
     mode => is_note(mode)
   }
@@ -64,38 +64,43 @@ let note_edit_hint : String = "␣ edit"
 let note_edit_w : Double = 48.0
 
 ///|
-/// Line advance of the note text at the configured font size.
-fn note_line_h(config : @core.Config) -> Double {
-  (config.font_size * 22.0 / 15.0).round()
-}
+/// Font size of the note text.
+pub let note_font_size : Double = 13.5
+
+///|
+/// Line advance of the note text.
+pub let note_line_h : Double = (note_font_size * 22.0 / 15.0).round()
+
+///|
+/// Widest the note grows.
+pub let note_max_width : Double = 480.0
+
+///|
+/// Most lines the note grows to; the editor scrolls past that.
+pub let note_max_lines : Int32 = 3
 
 ///|
 /// Width of the note: beside a passage `passage_w` wide, the passage plus the
-/// text inset on both sides, clamped to 260 … `config.width`; otherwise
-/// `config.width`.
-pub fn note_width(config : @core.Config, passage_w : Double?) -> Double {
+/// text inset on both sides, clamped to 260 … `note_max_width`; otherwise
+/// `note_max_width`.
+pub fn note_width(passage_w : Double?) -> Double {
   match passage_w {
-    Some(w) => (w + 2.0 * note_pad_x).max(note_min_width).min(config.width)
-    None => config.width
+    Some(w) => (w + 2.0 * note_pad_x).max(note_min_width).min(note_max_width)
+    None => note_max_width
   }
 }
 
 ///|
 /// Height of the note whose editor text is `content_h` tall: one line at
-/// least, `config.lines` at most (the editor scrolls past that), plus the
+/// least, `note_max_lines` at most (the editor scrolls past that), plus the
 /// excerpt row when `excerpt`.
-pub fn note_height(
-  config : @core.Config,
-  content_h~ : Double,
-  excerpt~ : Bool,
-) -> Double {
-  let line_h = note_line_h(config)
-  let lines = (content_h / line_h - 0.01)
+pub fn note_height(content_h~ : Double, excerpt~ : Bool) -> Double {
+  let lines = (content_h / note_line_h - 0.01)
     .ceil()
     .max(1.0)
-    .min(config.lines.to_double().max(1.0))
+    .min(note_max_lines.to_double())
   let top = if excerpt { note_excerpt_h + note_excerpt_gap } else { 0.0 }
-  2.0 * note_pad_y + top + lines * line_h
+  2.0 * note_pad_y + top + lines * note_line_h
 }
 
 ///|
@@ -136,7 +141,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       }
       note_row(
         m,
-        excerpt_line(d.quote, d.element()),
+        excerpt_line(d.quote(), d.element()),
         d.body,
         "Add a note…",
         true,
@@ -149,17 +154,17 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     VoiceSetup(d, ..) =>
       note_row(
         m,
-        excerpt_line(d.quote, d.element()),
+        excerpt_line(d.quote(), d.element()),
         d.body,
         "Type instead…",
         true,
         [],
         note_return_w,
       )
-    VoicePreview(note, ..) =>
+    VoicePreview(..) if m.world.preview_note() is Some(note) =>
       note_row(
         m,
-        excerpt_line(note.quote, note.element),
+        excerpt_line(note.quote(), note.element()),
         note.body,
         "",
         false,
@@ -190,7 +195,7 @@ fn note_row(
   trailing : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]],
   trailing_w : Double,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  let line_h = note_line_h(m.world.config)
+  let line_h = note_line_h
   let k = m.theme.inks()
   let kids : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if note_shows_excerpt(quote, m.passage_tie.beside_passage()) {
