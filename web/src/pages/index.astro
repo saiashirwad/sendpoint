@@ -2,11 +2,10 @@
 import Base from "../layouts/Base.astro";
 import { ask, intro, outro, plan } from "../data/session";
 
-const headline = ["Think", "out", "loud", "while", "you", "read"];
 ---
 
 <Base
-  title="Sendpoint: think out loud while you read"
+  title="Sendpoint: annotate anything on your Mac"
   description="Annotate anything on your Mac."
 >
   <main class="page">
@@ -24,11 +23,7 @@ const headline = ["Think", "out", "loud", "while", "you", "read"];
       </div>
     </header>
 
-    <section class="hero" id="hero">
-      <h1 class="spoken" id="headline" aria-label="Think out loud while you read.">
-        {headline.map((w, i) => <Fragment><span class="w" aria-hidden="true">{w}</span>{i < headline.length - 1 ? " " : ""}</Fragment>)}<span class="period" aria-hidden="true"></span>
-      </h1>
-    </section>
+    <h1 class="sr-only">Sendpoint: annotate anything on your Mac</h1>
 
     <section class="film" aria-label="A Claude Code session annotated with Sendpoint: four spoken notes and two typed notes, pasted back as one message">
       <div class="film-bar">
@@ -80,6 +75,5 @@ const headline = ["Think", "out", "loud", "while", "you", "read"];
     </footer>
   </main>
 
-  <script src="../scripts/hero.ts"></script>
   <script src="../scripts/film.ts"></script>
 </Base>
