@@ -206,6 +206,10 @@ pub fn underline_ended(String) -> Underline
 
 pub fn underline_for(Mode, Voice, Meter) -> Underline?
 
+pub let voice_frame_ms : Int32
+
+pub let voice_frame_samples : Int32
+
 pub let voice_tab_bar_gap : Double
 
 pub fn voice_tab_bar_heights(Array[Double]) -> Array[Double]
@@ -213,10 +217,6 @@ pub fn voice_tab_bar_heights(Array[Double]) -> Array[Double]
 pub let voice_tab_bar_max_h : Double
 
 pub let voice_tab_bar_min_h : Double
-
-pub let voice_frame_ms : Int32
-
-pub let voice_frame_samples : Int32
 
 pub let voice_tab_bar_w : Double
 
