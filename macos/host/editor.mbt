@@ -19,13 +19,9 @@ pub struct NoteEditor {
 }
 
 ///|
+/// Graphite: the note's text and caret on ceramic.
 fn ink_primary_color() -> @AppKit.NSColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    242.0 / 255.0,
-    green=242.0 / 255.0,
-    blue=240.0 / 255.0,
-    alpha=1.0,
-  )
+  ink_color(@ui.ink_primary)
 }
 
 ///|
@@ -124,16 +120,7 @@ pub fn NoteEditor::attach(
 
   let placeholder = @AppKit.NSTextField::label("Add a note…")
   placeholder.as_nscontrol().set_font(Some(init_font))
-  placeholder.set_text_color(
-    Some(
-      @AppKit.NSColor::color_with_srgb_red(
-        156.0 / 255.0,
-        green=156.0 / 255.0,
-        blue=152.0 / 255.0,
-        alpha=1.0,
-      ),
-    ),
-  )
+  placeholder.set_text_color(Some(ink_color(@ui.ink_tertiary)))
   placeholder
   .as_nsview()
   .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, 22.0))

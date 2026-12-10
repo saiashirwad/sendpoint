@@ -1,8 +1,8 @@
 ///|
-/// Reusable UI atoms for the Graphite card.
+/// Reusable UI atoms for the ceramic card.
 
 ///|
-/// SF Pro text in an exact Graphite ink colour.
+/// SF Pro text in an exact ink colour.
 fn ink_text(
   text : String,
   size : Double,
@@ -24,61 +24,20 @@ fn ink_text(
 }
 
 ///|
-/// SF Mono text. Tailwind-styled labels are re-fonted to the system font, so
-/// mono labels opt out of styling (system chrome) and keep a native colour token.
-fn mono_text(
+/// SF Mono text in an exact ink colour (the timer, the download percentage).
+fn mono_ink(
   text : String,
   size : Double,
-  color : @UiNative.ColorToken,
-  weight~ : @UiNative.FontWeight = Regular,
-  grow~ : Bool = false,
-  flex_shrink? : Double,
+  ink : String,
   testid? : String,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  keep_native_font(
-    @UiNative.label(
-      text,
-      role=Mono,
-      font_size=size,
-      weight~,
-      color~,
-      grow~,
-      flex_shrink?,
-      testid?,
-    ),
+  @UiNative.label(
+    text,
+    role=Mono,
+    font_size=size,
+    class="text-[\{ink}] font-mono font-medium",
+    testid?,
   )
-}
-
-///|
-fn keep_native_font(
-  node : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
-) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  match node.to_vnode() {
-    Element(tag~, key~, attrs~, dyn_attrs~, props~, children~, ..) => {
-      let mut b : @Ui.ViewBuilder[CardMsg, @Ui.NoEnv] = @Ui.ViewBuilder::make(
-        tag,
-      )
-      if key is Some(k) {
-        b = b.key(k)
-      }
-      for pair in attrs {
-        b = b.attr(pair.0, pair.1)
-      }
-      for pair in dyn_attrs {
-        b = b.dyn_attr(pair.0, pair.1)
-      }
-      for pair in props {
-        match pair.1 {
-          Str(s) => b = b.prop_str(pair.0, s)
-          Bool(flag) => b = b.prop_bool(pair.0, flag)
-          Num(n) => b = b.prop_num(pair.0, n)
-        }
-      }
-      b = b.prop_str("chrome", "system:glass")
-      b.children(children.map(fn(c) { @Ui.ViewNode::from_vnode(c) }))
-    }
-    _ => node
-  }
 }
 
 ///|
@@ -87,20 +46,24 @@ fn hairline() -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// `content` on the liquid-glass surface, drawn behind it by the host's
-/// `glass` custom view with corner `radius`; `lit` brightens the rim. A
-/// zstack takes no size from its layers, so the surface is `width` x `height`.
+/// `content` on `material`, drawn behind it by the host's `glass` custom view
+/// with corner `radius`; `lit` marks it active (a slip being edited, a
+/// shortcut being recorded) and `shadow` casts the floating shadow. A zstack
+/// takes no size from its layers, so the surface is `width` x `height`.
 fn on_glass(
   content : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
   width~ : Double,
   height~ : Double,
   radius~ : Double,
+  material~ : Material = Ceramic,
   lit~ : Bool = false,
   shadow~ : Bool = false,
   key? : String,
+  testid? : String,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  @UiNative.zstack(width~, height~, align=Stretch, key?, [
+  @UiNative.zstack(width~, height~, align=Stretch, key?, testid?, [
     @UiNative.custom_view("glass", grow=true, props=[
+      ("material", @Ui.PropValue::Str(material.name())),
       ("radius", @Ui.PropValue::Num(radius)),
       ("lit", @Ui.PropValue::Bool(lit)),
       ("shadow", @Ui.PropValue::Bool(shadow)),
@@ -110,16 +73,66 @@ fn on_glass(
 }
 
 ///|
-fn keycap(key : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  @UiNative.hstack(
-    height=20.0,
-    min_width=20.0,
-    align=Center,
-    justify=Center,
-    padding=@UiNative.Insets::make(left=6.0, right=6.0),
-    class=glass_chip_class,
-    [ink_text(key, 11.5, ink_key, weight=Medium)],
+/// Height of a raised key or recessed well.
+let key_h : Double = 20.0
+
+///|
+/// `text` centred on a raised ceramic key (or a recessed well), at least
+/// `key_h` wide.
+fn keycap(
+  text : String,
+  ink~ : String = ink_primary,
+  size~ : Double = 11.5,
+  material~ : Material = Key,
+  lit~ : Bool = false,
+  height~ : Double = key_h,
+  testid? : String,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let w = (text_px(text, size) + 12.0).max(height)
+  on_glass(
+    @UiNative.hstack(align=Center, justify=Center, grow=true, [
+      ink_text(text, size, ink, weight=Medium, testid?),
+    ]),
+    width=w,
+    height~,
+    radius=if material is Well { 6.0 } else { 5.5 },
+    material~,
+    lit~,
   )
+}
+
+///|
+/// The crimson sphere, `d` across.
+fn sphere(d : Double) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  on_glass(
+    @UiNative.spacer(),
+    width=d,
+    height=d,
+    radius=d * 0.5,
+    material=Sphere,
+  )
+}
+
+///|
+/// A smoked-glass action pill reading `text` in bone.
+fn smoke_pill(
+  text : String,
+  on_press : CardMsg,
+  testid~ : String,
+  height~ : Double = 22.0,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let size = 11.5
+  @UiNative.pressable(on_press~, testid~, [
+    on_glass(
+      @UiNative.hstack(align=Center, justify=Center, grow=true, [
+        ink_text(text, size, ink_bone, weight=Medium),
+      ]),
+      width=text_px(text, size) + 22.0,
+      height~,
+      radius=height * 0.5,
+      material=Smoke,
+    ),
+  ])
 }
 
 ///|
@@ -134,7 +147,7 @@ fn hint(
   fade? : @UiNative.AnimValue,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let content = @UiNative.hstack(spacing=6.0, align=Center, [
-    keycap(key),
+    keycap(key, ink=ink_secondary),
     ink_text(word, 12.0, ink_tertiary, weight=Medium),
   ])
   let node = match on_press {

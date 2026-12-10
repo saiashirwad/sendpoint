@@ -168,10 +168,10 @@ test "slip_body_lines and slip_height account for wrapping and quotes" {
 
   let plain = @core.Note::new(body="Fix typo")
   let quoted = @core.Note::new(quote="const x = 1", body="Fix typo")
-  // Plain 1-line slip: 7 top + 17 body + 8 bottom = 32
-  assert_eq(@core.slip_height(plain), 32.0)
+  // Plain 1-line slip: 10 top + 17 body + 11 bottom = 38
+  assert_eq(@core.slip_height(plain), 38.0)
   // Quote adds 14 + 2 = 16 pt
-  assert_eq(@core.slip_height(quoted), 48.0)
+  assert_eq(@core.slip_height(quoted), 54.0)
 }
 
 ///|

@@ -1,14 +1,102 @@
 ///|
-/// Graphite palette constants and pure text-formatting helpers.
+/// Ceramic Light palette, materials and pure text-formatting helpers. Every
+/// ink is defined once here; the host draws with the same values.
 
 ///|
-let ink_primary : String = "#F2F2F0"
+/// Graphite: all type on ceramic, the caret and the tally ticks.
+pub let ink_primary : String = "#2C2C2E"
 
 ///|
-let ink_tertiary : String = "#9C9C98"
+pub let ink_secondary : String = "#5F5C56"
 
 ///|
-let ink_key : String = "#C7C7C3"
+/// Placeholders, quotes and quiet labels on ceramic.
+pub let ink_tertiary : String = "#8C887F"
+
+///|
+/// Bone: type and level bars on smoked glass.
+pub let ink_bone : String = "#F7F4EE"
+
+///|
+/// The warm shadow every material casts (rgb 58 46 28); hairlines on
+/// ceramic are this at low alpha.
+pub let ink_shade : String = "#3A2E1C"
+
+///|
+/// The four materials, plus the small cast parts built from them. Ceramic
+/// holds (note, slips, tally, settings, notice), smoked glass acts (the open
+/// microphone, action pills), clear glass is the voice tab while it
+/// transcribes or downloads, and the crimson sphere is the open microphone.
+#derive(Eq, Debug)
+pub(all) enum Material {
+  /// Matte alabaster plate with a raised lip, engraved groove and warm shadow.
+  Ceramic
+  /// Dark warm translucent pill under a bright top sheen.
+  Smoke
+  /// Light frosted pill: smoked glass with nothing in it.
+  Clear
+  /// A raised ceramic key (shortcut keys, buttons, the note's ↩).
+  Key
+  /// A recessed ceramic well (an unset shortcut, the model track).
+  Well
+  /// The glossy crimson sphere: the open microphone, the chosen model.
+  Sphere
+}
+
+///|
+/// Name passed to the host's `glass` custom view.
+pub fn Material::name(self : Material) -> String {
+  match self {
+    Ceramic => "ceramic"
+    Smoke => "smoke"
+    Clear => "clear"
+    Key => "key"
+    Well => "well"
+    Sphere => "sphere"
+  }
+}
+
+///|
+pub fn Material::from_name(name : String) -> Material {
+  match name {
+    "smoke" => Smoke
+    "clear" => Clear
+    "key" => Key
+    "well" => Well
+    "sphere" => Sphere
+    _ => Ceramic
+  }
+}
+
+///|
+/// The card's material for `world`: smoked glass while the fallback capsule
+/// records, clear glass while it transcribes, ceramic for everything else.
+pub fn card_material(world : @core.World) -> Material {
+  match world.mode {
+    Recording(_, ..) => Smoke
+    Transcribing(_, ..) => Clear
+    _ => Ceramic
+  }
+}
+
+///|
+/// Approximate advance of `text` at `size` in SF Pro, for sizing a key or
+/// pill behind a label (a zstack takes no size from its layers).
+fn text_px(text : String, size : Double) -> Double {
+  let mut w = 0.0
+  for ch in text {
+    w += if ch == ' ' || ch == '.' || ch == ',' || ch == 'i' || ch == 'l' {
+      0.3
+    } else if ch.to_int() > 0x2000 {
+      0.85
+    } else if ch >= 'A' && ch <= 'Z' {
+      0.66
+    } else {
+      0.55
+    }
+  }
+  (w * size).ceil()
+}
 
 ///|
 /// The recording capsule (Recording / Transcribing): a 232x44 pill.
@@ -61,10 +149,6 @@ pub fn preview_capsule_size(note : @core.Note) -> (Double, Double) {
 }
 
 ///|
-/// Quiet label ink inside the capsule.
-let ink_capsule : String = "#BEBEBA"
-
-///|
 /// Capsule label for the quote a note is about: "“ N lines" for a
 /// multi-line quote, "“ N words" for a single line, "New note" when empty.
 pub fn capsule_label(quote : String) -> String {
@@ -102,15 +186,8 @@ let enter_rise_px : Double = 6.0
 let hint_fade_ms : Double = 150.0
 
 ///|
-let hairline_class : String = "bg-[#FFFFFF14]"
-
-///|
-/// A small control sitting on the glass: a lighter pane of the same glass.
-let glass_chip_class : String = "bg-[#FFFFFF14] rounded-[7px] border border-[#FFFFFF1F]"
-
-///|
-/// A chip that is on (the selected segment, a primary action).
-let glass_chip_on_class : String = "bg-[#FFFFFF2E] rounded-[7px] border border-[#FFFFFF33]"
+/// A rule between settings rows: the warm shade at 14%.
+let hairline_class : String = "bg-[\{ink_shade}24]"
 
 ///|
 fn single_line_excerpt(s : String, max_chars : Int32) -> String {
@@ -198,9 +275,23 @@ fn wrap_excerpt_lines(
 }
 
 ///|
-fn shortcut_display(sc : @core.Shortcut?) -> String {
-  match sc {
-    Some(s) => s.label()
-    None => "Off"
+/// The keys of `sc`, one keycap each, in the order `Shortcut::label` writes
+/// them (⌃ ⌥ ⇧ ⌘, then the key).
+fn shortcut_keys(sc : @core.Shortcut) -> Array[String] {
+  let keys : Array[String] = []
+  for
+    pair in [
+      (@core.Mods::ctrl(), "⌃"),
+      (@core.Mods::opt(), "⌥"),
+      (@core.Mods::shift(), "⇧"),
+      (@core.Mods::cmd(), "⌘"),
+    ] {
+    if sc.mods.contains(pair.0) {
+      keys.push(pair.1)
+    }
   }
+  if @core.Key::from_code(sc.code) is Some(key) {
+    keys.push(key.label)
+  }
+  keys
 }

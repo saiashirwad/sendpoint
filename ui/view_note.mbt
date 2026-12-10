@@ -3,19 +3,15 @@
 /// row that hangs under the passage it answers.
 
 ///|
-/// Dim ink for the `↩` and the pointer excerpt.
-let ink_dim : String = "#9C9C98"
-
-///|
 /// Corner radius of the note at every height.
-pub let note_radius : Double = 14.0
+pub let note_radius : Double = 15.0
 
 ///|
-/// Horizontal text inset.
-let note_pad_x : Double = 10.0
+/// Horizontal text inset: clear of the ceramic lip and groove.
+let note_pad_x : Double = 14.0
 
 ///|
-let note_pad_y : Double = 7.0
+let note_pad_y : Double = 9.0
 
 ///|
 /// Narrowest note beside a short passage.
@@ -32,9 +28,9 @@ let note_excerpt_size : Double = 10.5
 let note_excerpt_gap : Double = 2.0
 
 ///|
-/// Slot kept at the right for the `↩`, so the editor's wrap width does not
-/// change when it appears.
-let note_return_w : Double = 12.0
+/// Slot kept at the right for the `↩` key, so the editor's wrap width does
+/// not change when it appears.
+let note_return_w : Double = 26.0
 
 ///|
 let note_return_gap : Double = 8.0
@@ -60,12 +56,12 @@ pub fn shows_note(world : @core.World, voice_underline : Bool) -> Bool {
 }
 
 ///|
-/// Dim hint at the right of the read-only transcript.
+/// Key at the right of the read-only transcript.
 let note_edit_hint : String = "␣ edit"
 
 ///|
-/// Slot kept at the right for the edit hint.
-let note_edit_w : Double = 40.0
+/// Slot kept at the right for the edit key.
+let note_edit_w : Double = 48.0
 
 ///|
 /// Line advance of the note text at the configured font size.
@@ -117,7 +113,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       let ret = if d.body.is_empty() {
         []
       } else {
-        [ink_text("↩", 12.0, ink_dim, testid="note-return")]
+        [keycap("↩", ink=ink_secondary, size=12.0, testid="note-return")]
       }
       note_row(m, d.quote, d.body, "Add a note…", true, ret, note_return_w)
     }
@@ -132,7 +128,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         note.body,
         "",
         false,
-        [ink_text(note_edit_hint, 12.0, ink_dim, testid="voice-preview-hint")],
+        [keycap(note_edit_hint, ink=ink_secondary, testid="voice-preview-hint")],
         note_edit_w,
       )
     _ => note_row(m, "", "", "", false, [], note_return_w)
@@ -140,9 +136,9 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// One note row: the editor holding `body`, a `trailing` mark in a fixed
-/// slot at the right, and the pointer excerpt of `quote` above when there is
-/// no passage on screen.
+/// One note row: the editor holding `body`, a `trailing` key in a fixed
+/// slot at the right (on the last line as the note grows), and the pointer
+/// excerpt of `quote` above when there is no passage on screen.
 fn note_row(
   m : CardModel,
   quote : String,
@@ -166,7 +162,7 @@ fn note_row(
             role=Mono,
             font_size=note_excerpt_size,
             flex_shrink=1.0,
-            class="text-[\{ink_dim}] font-mono",
+            class="text-[\{ink_tertiary}] font-mono",
             testid="excerpt-text",
           ),
         ],
@@ -180,7 +176,7 @@ fn note_row(
         width=trailing_w,
         height=line_h,
         align=End,
-        justify=Center,
+        justify=End,
         trailing,
       ),
     ]),

@@ -618,8 +618,7 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// Host the real `@ui.card_view` on the same liquid glass as the floating
-/// card, with its corner radius, positioned at `frame` (AppKit bottom-left
+/// Host the real `@ui.card_view` on the same material as the floating card, with its corner radius, positioned at `frame` (AppKit bottom-left
 /// coordinates inside a canvas `canvas_h` tall).
 fn[M] stage_card_layer(
   world : @core.World,
@@ -648,6 +647,7 @@ fn[M] stage_card_layer(
     testid="stage-card",
     [
       @UiNative.custom_view("glass", grow=true, props=[
+        ("material", @Ui.PropValue::Str(@ui.card_material(world).name())),
         ("radius", @Ui.PropValue::Num(radius)),
         ("shadow", @Ui.PropValue::Bool(true)),
       ]),

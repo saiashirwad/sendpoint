@@ -296,11 +296,11 @@ const under = (line: Line) => {
 const openNote = (line: Line, text: string, hint: string) => {
   const u = under(line);
   const room = marks.clientWidth;
-  // ui/view_note.mbt `note_width`: the passage plus the text inset, 260 to 480 wide.
-  const width = Math.min(Math.max(u.right - u.left + 24, 260), 480, room);
-  const note = el("div", "glass note", `<div class="text">${esc(text)}</div><span class="hint">${hint}</span>`);
+  // ui/view_note.mbt `note_width`: the passage plus the 14 pt text inset on both sides, 260 to 480 wide.
+  const width = Math.min(Math.max(u.right - u.left + 28, 260), 480, room);
+  const note = el("div", "ceramic note", `<div class="text">${esc(text)}</div><span class="hint">${hint}</span>`);
   Object.assign(note.style, {
-    left: `${Math.max(0, Math.min(u.left - 12, room - width))}px`,
+    left: `${Math.max(0, Math.min(u.left - 14, room - width))}px`,
     top: `${u.bottom + 3}px`,
     width: `${width}px`,
   });
@@ -316,7 +316,7 @@ const speak = async (n: SpokenNote) => {
     cast("⌘E");
     castHeld = true;
   });
-  const tab = el("div", "glass vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
+  const tab = el("div", "smoke vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
   Object.assign(tab.style, { left: `${u.lastLeft}px`, top: `${u.bottom + 4}px` });
   marks.append(tab);
   const bars = [...tab.querySelectorAll<HTMLElement>(".bars i")];
@@ -346,7 +346,9 @@ const speak = async (n: SpokenNote) => {
   castHeld = false;
   castAt = clock;
 
+  // the microphone has closed: the sphere goes and the glass clears
   tab.querySelector(".live")?.remove();
+  tab.classList.replace("smoke", "clear");
   label.textContent = "transcribing";
   const shimmer = (t: number) => {
     const crest = -2 + (BARS + 3) * (((t - start) / 900) % 1);
@@ -390,8 +392,8 @@ const type = async (n: Note) => {
 // ── the edge tally, slips, and the paste ────────────────────────────────────
 
 const edge = el("div", "edge");
-const tally = el("div", "glass tally");
-const undoChip = el("div", "glass undo", "⌘Z");
+const tally = el("div", "tally");
+const undoChip = el("div", "smoke undo", "⌘Z Undo");
 const slips = el("div", "slips");
 tally.dataset.n = "0";
 edge.append(slips, undoChip, tally);
@@ -407,7 +409,7 @@ const renderEdge = (popLast = false) => {
     .map((k, i) => `<i class="${popLast && i === kept.length - 1 ? "pop" : ""}" style="width:${tickWidth(k.body)}px"></i>`)
     .join("");
   slips.innerHTML = kept
-    .map((k) => `<div class="glass slip"><div class="quote">${esc(k.quote)}</div><div class="body">${esc(k.body)}</div></div>`)
+    .map((k) => `<div class="ceramic slip"><div class="quote">${esc(k.quote)}</div><div class="body">${esc(k.body)}</div></div>`)
     .join("");
 };
 

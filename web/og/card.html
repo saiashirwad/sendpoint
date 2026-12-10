@@ -7,20 +7,20 @@
 <style>
   @font-face { font-family: "Geist"; font-weight: 500; src: url(../public/fonts/Geist-Medium.ttf) format("truetype"); }
   @font-face { font-family: "Geist"; font-weight: 600; src: url(../public/fonts/Geist-SemiBold.ttf) format("truetype"); }
-  :root { --paper: #f4f2ee; --ink: #1b1b1a; --sel: rgba(46, 111, 230, 0.2); --dot: #db1a66;
+  /* Ceramic Light, as in src/styles/site.css, at the card's scale */
+  :root { --shade: 58 46 28; --paper: #e8e5de; --ink: #2c2c2e; --bone: #f7f4ee; --sel: rgba(84, 138, 226, 0.24);
     --system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif; }
   * { box-sizing: border-box; }
   html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
-  body { position: relative; background: var(--paper); color: var(--ink); font-family: "Geist", var(--system); -webkit-font-smoothing: antialiased; }
+  body { position: relative; background: radial-gradient(130% 100% at 12% 0%, #f0ede7, var(--paper) 48%, #ddd9d0); color: var(--ink);
+    font-family: "Geist", var(--system); -webkit-font-smoothing: antialiased; }
 
-  .brand { position: absolute; left: 88px; top: 70px; display: inline-flex; align-items: center; gap: 0.16em;
+  .brand { position: absolute; left: 86px; top: 58px; display: inline-flex; align-items: center; gap: 15px;
     font-weight: 600; font-size: 30px; letter-spacing: -0.038em; line-height: 1; }
-  .brand i, .dot { display: inline-block; width: 0.2em; height: 0.2em; border-radius: 50%; background: var(--dot); }
-  .brand i { margin-top: 0.12em; }
+  .brand img { width: 52px; height: 52px; filter: drop-shadow(0 1px 1px rgb(var(--shade) / 0.4)) drop-shadow(0 7px 9px rgb(var(--shade) / 0.24)); }
 
   h1 { position: absolute; left: 82px; top: 168px; margin: 0; font-weight: 600; font-size: 112px;
     letter-spacing: -0.045em; line-height: 1.02; }
-  h1 .dot { width: 0.16em; height: 0.16em; margin-left: 0.03em; }
   h1 .line { display: block; }
   /* room for the voice tab hanging under the selected word */
   h1 .second { margin-top: 62px; }
@@ -29,27 +29,34 @@
   .sel::before { content: ""; position: absolute; left: -4px; right: -4px; top: 0.12em; bottom: 0.06em;
     background: var(--sel); border-radius: 6px; z-index: -1; }
 
-  /* Sendpoint's glass (macos/host/glass.mbt), at the card's scale */
-  .glass { color: #f5f5f7; font-family: var(--system);
-    background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 42%, rgba(255,255,255,.02) 80%, rgba(255,255,255,.06)), rgba(22, 22, 26, 0.9);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22), 0 3px 8px rgba(0, 0, 0, 0.18), inset 0 0 0 1.5px rgba(255, 255, 255, 0.16); }
-  /* the voice tab hanging under the passage while it records (core/underline.mbt), at 2x */
-  .vtab { position: absolute; display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 24px 0 22px;
-    border-radius: 26px; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .vtab .live { width: 15px; height: 15px; border-radius: 50%; background: #f5f5f7; }
+  /* the voice tab hanging under the passage while it records (core/underline.mbt), at 2x:
+     smoked glass with the crimson sphere */
+  .vtab { position: absolute; display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 24px 0 20px;
+    border-radius: 26px; font: 600 23px/1 var(--system); font-variant-numeric: tabular-nums; color: var(--bone);
+    background: linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.07) 38%, rgba(255,255,255,0) 56%, rgba(255,255,255,.1)), rgba(52, 47, 44, 0.9);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.44), inset 0 -2px 0 rgba(255,255,255,.16), inset 0 0 14px rgba(16,12,10,.45),
+      0 0 0 1px rgba(22,18,16,.75), 0 2px 3px rgb(var(--shade) / 0.4), 0 18px 28px -12px rgb(var(--shade) / 0.5); }
+  .vtab .live { width: 19px; height: 19px; border-radius: 50%;
+    background: radial-gradient(circle at 36% 30%, #ffa3b3 0, #f23659 30%, #d81642 66%, #a30d2f 100%);
+    box-shadow: 0 0 0 1px rgba(120,0,28,.5), 0 0 12px rgba(242,54,89,.6); }
   .vtab .bars { display: flex; align-items: center; gap: 4px; height: 30px; }
-  .vtab .bars i { width: 5px; border-radius: 3px; background: #f5f5f7; }
-  /* the edge tally (core/tally.mbt): ticks for kept notes, flush with the edge */
-  .tally { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 52px; padding: 14px 10px 14px 12px;
-    border-radius: 20px 0 0 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-  .tally i { display: block; height: 5px; border-radius: 3px; background: #f5f5f7; }
+  .vtab .bars i { width: 5px; border-radius: 3px; background: var(--bone); }
+  /* the edge tally (core/tally.mbt): a ceramic tab flared into the edge, a graphite tick per kept note */
+  .tally { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 60px; padding: 22px 14px 22px 16px;
+    border-radius: 22px 0 0 22px; display: flex; flex-direction: column; align-items: flex-end; gap: 11px;
+    background: linear-gradient(180deg, #fcfaf6, #ece8df); box-shadow: inset 0 2px 0 #fff, inset 2px 0 0 rgba(255,255,255,.85);
+    filter: drop-shadow(-1px 0 0 rgb(var(--shade) / 0.28)) drop-shadow(-4px 6px 8px rgb(var(--shade) / 0.3)); }
+  .tally::before, .tally::after { content: ""; position: absolute; right: 0; width: 20px; height: 20px; }
+  .tally::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent 19px, #fcfaf6 20px); }
+  .tally::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent 19px, #ece8df 20px); }
+  .tally i { display: block; height: 7px; border-radius: 4px; background: var(--ink); }
 </style>
 </head>
 <body>
-  <div class="brand">Sendpoint<i></i></div>
-  <h1><span class="line">Annotate <span class="sel" id="sel">anything</span></span><span class="line second">on your Mac<span class="dot"></span></span></h1>
-  <div class="glass vtab" id="note"><span class="live"></span><span class="bars"><i style="height:6px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:16px"></i><i style="height:26px"></i><i style="height:30px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:24px"></i><i style="height:28px"></i><i style="height:17px"></i><i style="height:9px"></i></span><span>0:02</span></div>
-  <div class="glass tally"><i style="width:28px"></i><i style="width:18px"></i><i style="width:24px"></i></div>
+  <div class="brand"><img src="../public/icon.svg" alt="">Sendpoint</div>
+  <h1><span class="line">Annotate <span class="sel" id="sel">anything</span></span><span class="line second">on your Mac</span></h1>
+  <div class="vtab" id="note"><span class="live"></span><span class="bars"><i style="height:6px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:16px"></i><i style="height:26px"></i><i style="height:30px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:24px"></i><i style="height:28px"></i><i style="height:17px"></i><i style="height:9px"></i></span><span>0:02</span></div>
+  <div class="tally"><i style="width:28px"></i><i style="width:18px"></i><i style="width:24px"></i></div>
   <script>
     // hang the voice tab just under the selected passage, from its start,
     // once Geist has loaded (the fallback font measures differently)

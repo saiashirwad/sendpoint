@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- The Sendpoint mark: a graphite bracket, a smoked-glass pill and a crimson
+       sphere on an alabaster plate. The site's header, favicon and link
+       preview card all draw this file (public/icon.png is rendered from it by
+       `bun run og`). -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f9f7f1"/><stop offset=".5" stop-color="#ece8df"/><stop offset="1" stop-color="#e1dcd1"/>
+    </linearGradient>
+    <linearGradient id="graphite" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a4a4d"/><stop offset=".45" stop-color="#2f2f31"/><stop offset="1" stop-color="#222224"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4b4542" stop-opacity=".8"/><stop offset=".6" stop-color="#3b3633" stop-opacity=".62"/><stop offset="1" stop-color="#6d655f" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="sphere" cx=".38" cy=".32" r=".75">
+      <stop offset="0" stop-color="#ff93a6"/><stop offset=".3" stop-color="#f0304f"/><stop offset=".7" stop-color="#d51541"/><stop offset="1" stop-color="#9f0c2d"/>
+    </radialGradient>
+    <filter id="cast" x="-40%" y="-40%" width="190%" height="200%">
+      <feDropShadow dx="2.5" dy="4" stdDeviation="3" flood-color="#3a2c18" flood-opacity=".34"/>
+    </filter>
+  </defs>
+  <path d="M100 6C12 6 6 12 6 100S12 194 100 194 194 188 194 100 188 6 100 6Z" fill="url(#plate)" stroke="#5a4628" stroke-opacity=".2" stroke-width=".8"/>
+  <path d="M100 14.9C19 14.9 14 19.9 14 100.9S19 186.9 100 186.9 186 181.9 186 100.9 181 14.9 100 14.9Z" fill="none" stroke="#fff" stroke-opacity=".95" stroke-width=".9"/>
+  <path d="M100 14C19 14 14 19 14 100S19 186 100 186 186 181 186 100 181 14 100 14Z" fill="url(#plate)" stroke="#5a4628" stroke-opacity=".24" stroke-width=".8"/>
+  <path filter="url(#cast)" fill="url(#graphite)" d="M58 40.5H98Q100 40.5 100 42.5V54.5Q100 56.5 98 56.5H67Q61 56.5 61 62.5V137Q61 143 67 143H98Q100 143 100 145V157Q100 159 98 159H58Q45 159 45 146V53.5Q45 40.5 58 40.5Z"/>
+  <g filter="url(#cast)">
+    <rect x="87.5" y="67.5" width="72" height="26" rx="13" fill="url(#glass)" stroke="#1e1a18" stroke-opacity=".5" stroke-width=".8"/>
+  </g>
+  <rect x="93" y="69.6" width="61" height="9" rx="4.5" fill="url(#shine)"/>
+  <rect x="97" y="87.6" width="53" height="3.6" rx="1.8" fill="#fff" opacity=".2"/>
+  <circle filter="url(#cast)" cx="100.4" cy="118.8" r="13.4" fill="url(#sphere)"/>
+  <ellipse cx="95.6" cy="113" rx="4.2" ry="2.6" transform="rotate(-32 95.6 113)" fill="#fff" opacity=".72"/>
+</svg>

@@ -10,10 +10,37 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     testid : String,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let is_rec = m.recording_action == Some(action)
-    let label_text = if is_rec {
-      "Type shortcut…"
-    } else {
-      shortcut_display(m.world.config.keys[action.index()])
+    // One raised key per key of the shortcut; an unset one is a recessed
+    // well reading "off", and the recorder is a lit well.
+    let control : @Ui.ViewNode[CardMsg, @Ui.NoEnv] = match
+      (is_rec, m.world.config.keys[action.index()]) {
+      (true, _) =>
+        keycap(
+          "Type shortcut…",
+          size=12.0,
+          material=Well,
+          lit=true,
+          height=22.0,
+          testid="\{testid}-label",
+        )
+      (false, None) =>
+        keycap(
+          "off",
+          ink=ink_tertiary,
+          material=Well,
+          height=22.0,
+          testid="\{testid}-label",
+        )
+      (false, Some(sc)) => {
+        let keys = shortcut_keys(sc)
+        @UiNative.hstack(
+          spacing=4.0,
+          align=Center,
+          keys.mapi(fn(i, k) {
+            keycap(k, size=12.0, height=22.0, testid="\{testid}-key-\{i}")
+          }),
+        )
+      }
     }
     settings_row(
       title,
@@ -23,72 +50,40 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         subtitle
       },
       @UiNative.pressable(on_press=ToggleRecordShortcut(action), testid~, [
-        @UiNative.hstack(
-          height=24.0,
-          min_width=44.0,
-          align=Center,
-          justify=Center,
-          padding=@UiNative.Insets::make(
-            left=if is_rec { 10.0 } else { 8.0 },
-            right=if is_rec { 10.0 } else { 8.0 },
-          ),
-          class=if is_rec {
-            "bg-[#FFFFFF1F] rounded-[7px] border border-[#F2F2F08C]"
-          } else {
-            glass_chip_class
-          },
-          [
-            ink_text(
-              label_text,
-              if is_rec {
-                12.0
-              } else {
-                11.5
-              },
-              if is_rec {
-                ink_primary
-              } else {
-                ink_key
-              },
-              weight=Medium,
-              testid="\{testid}-label",
-            ),
-          ],
-        ),
+        control,
       ]),
     )
   }
+  // The model track: a recessed well; the chosen model is a raised key
+  // carrying the crimson sphere.
+  let seg_w = 92.0
+  let seg_h = 22.0
   let segment = fn(
     value : String,
     text : String,
     idx : Int32,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let selected = m.world.config.voice_model == value
+    let label = @UiNative.hstack(
+      spacing=6.0,
+      align=Center,
+      justify=Center,
+      grow=true,
+      if selected {
+        [sphere(7.0), ink_text(text, 12.0, ink_primary, weight=Medium)]
+      } else {
+        [ink_text(text, 12.0, ink_tertiary, weight=Medium)]
+      },
+    )
     @UiNative.pressable(
       on_press=SetVoiceModel(value),
       testid="voice-model-seg-\{idx}",
       [
-        @UiNative.hstack(
-          padding=@UiNative.Insets::make(
-            top=4.0,
-            right=10.0,
-            bottom=4.0,
-            left=10.0,
-          ),
-          class=if selected { glass_chip_on_class } else { "rounded-[7px]" },
-          [
-            ink_text(
-              text,
-              12.0,
-              if selected {
-                ink_primary
-              } else {
-                ink_tertiary
-              },
-              weight=Medium,
-            ),
-          ],
-        ),
+        if selected {
+          on_glass(label, width=seg_w, height=seg_h, radius=6.0, material=Key)
+        } else {
+          @UiNative.hstack(width=seg_w, height=seg_h, [label])
+        },
       ],
     )
   }
@@ -131,19 +126,24 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           Unavailable(err) => err
           NotLoaded => "Downloads on first Speak"
         },
-        @UiNative.hstack(
-          padding=@UiNative.Insets::make(
-            top=2.0,
-            right=2.0,
-            bottom=2.0,
-            left=2.0,
+        on_glass(
+          @UiNative.hstack(
+            padding=@UiNative.Insets::make(
+              top=3.0,
+              right=3.0,
+              bottom=3.0,
+              left=3.0,
+            ),
+            [
+              segment("parakeet-unified-en-0.6b-int8", "English", 0),
+              segment("qwen3-asr-0.6b-int8", "Multilingual", 1),
+            ],
           ),
-          class="bg-[#00000047] rounded-[9px]",
+          width=2.0 * seg_w + 6.0,
+          height=seg_h + 6.0,
+          radius=8.5,
+          material=Well,
           testid="voice-model-seg",
-          [
-            segment("parakeet-unified-en-0.6b-int8", "English", 0),
-            segment("qwen3-asr-0.6b-int8", "Multilingual", 1),
-          ],
         ),
       ),
     ]),

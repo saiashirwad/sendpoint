@@ -4,8 +4,8 @@
 /// `CardMsg`, and `update_model`.
 
 ///|
-/// Corner radius of a slip's glass.
-let slip_radius : Double = 14.0
+/// Corner radius of a slip's ceramic card.
+let slip_radius : Double = 15.0
 
 ///|
 /// One slip card for note `idx`: optional truncated mono excerpt, editable
@@ -29,7 +29,7 @@ fn slip_item(
             font_size=10.0,
             flex_shrink=1.0,
             max_width=@core.slip_text_width,
-            class="text-[10px] text-[\{ink_dim}] font-mono",
+            class="text-[10px] text-[\{ink_tertiary}] font-mono",
             testid="slip-quote-\{idx}",
           ),
         ],
@@ -60,20 +60,20 @@ fn slip_item(
       corner_radius=4.0,
       hover_surface=SubtleCard,
       testid="slip-delete-\{idx}",
-      [ink_text("×", 12.5, ink_dim)],
+      [ink_text("×", 12.5, ink_tertiary)],
     )
   } else {
     @UiNative.spacer(width=16.0, height=16.0)
   }
-  // Outer padding top=5, right=7, bottom=8, left=10; content adds top=2 so
-  // text starts at top=7, left=10, right=26 (3 gap + 16 button + 7 right pad)
-  // while `×` sits at top=5, right=7.
+  // Outer padding top=8, right=7; content adds top=2 so text starts at
+  // `slip_pad_top`, `slip_pad_left` in from the edge, right=26 (3 gap + 16
+  // button + 7 right pad) while `×` sits at top=8, right=7, inside the lip.
   let slip = @UiNative.hstack(
     width=@core.slips_width,
     spacing=3.0,
     align=Start,
     padding=@UiNative.Insets::make(
-      top=5.0,
+      top=@core.slip_pad_top - 2.0,
       right=7.0,
       bottom=@core.slip_pad_bottom,
       left=@core.slip_pad_left,
@@ -135,12 +135,14 @@ pub fn slips_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     width=@core.slips_width,
     height=@core.slip_clear_h,
     align=Center,
-    padding=@UiNative.Insets::make(right=4.0),
     [
       @UiNative.spacer(grow=true),
-      @UiNative.pressable(on_press=RequestClear, testid="slips-clear-btn", [
-        ink_text("Clear", 11.0, ink_dim),
-      ]),
+      smoke_pill(
+        "Clear",
+        RequestClear,
+        testid="slips-clear-btn",
+        height=@core.slip_clear_h,
+      ),
     ],
   )
   @UiNative.vstack(

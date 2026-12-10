@@ -1,10 +1,11 @@
 ///|
 /// The voice tab: while a note tied to a passage records, transcribes or
-/// ends with nothing kept, a small glass pill hangs just under the passage's
-/// last line (see `@core.Underline`): a live dot, level bars and the timer,
-/// then a shimmer across still bars, then `nothing heard` or the failure
-/// notice. While the voice model downloads, the tab sits past the line's end
-/// and fills. It lives in its own transparent, click-through, non-activating
+/// ends with nothing kept, a small pill hangs just under the passage's last
+/// line (see `@core.Underline`). While the microphone is open it is smoked
+/// glass with the crimson sphere, bone level bars and the timer; once it
+/// closes the glass clears, with graphite bars shimmering, then a ceramic
+/// pill reads `nothing heard` or the failure notice. While the voice model
+/// downloads, the tab sits past the line's end and fills. It lives in its own transparent, click-through, non-activating
 /// overlay panel that never becomes key.
 
 ///|
@@ -22,18 +23,31 @@ let underline_fade_in_s : Double = 0.16
 let underline_fade_out_s : Double = 0.16
 
 ///|
-fn dim_ink_color() -> @AppKit.NSColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    156.0 / 255.0,
-    green=156.0 / 255.0,
-    blue=152.0 / 255.0,
-    alpha=1.0,
-  )
+/// Ink on the tab: bone on smoked glass while the microphone is open,
+/// graphite on clear glass and ceramic after.
+fn tab_ink(state : @core.Underline, alpha~ : Double = 1.0) -> @AppKit.NSColor {
+  match state {
+    Wave(_, ..) => ink_color(@ui.ink_bone, alpha~)
+    Ended(_) => ink_color(@ui.ink_secondary, alpha~)
+    _ => ink_color(@ui.ink_primary, alpha~)
+  }
 }
 
 ///|
-/// Embeddable voice tab (glass pill with dot, level bars, label and download
-/// fill) shared between the floating `PassageUnderline` window and offscreen
+/// The tab's material: smoked glass while the microphone is open, clear
+/// glass while it works (transcribing, downloading), and a ceramic pill for
+/// the words it ends on (`nothing heard`, a failure).
+fn tab_material(state : @core.Underline) -> @ui.Material {
+  match state {
+    Wave(_, ..) => Smoke
+    Ended(_) => Ceramic
+    _ => Clear
+  }
+}
+
+///|
+/// Embeddable voice tab (glass pill with sphere, level bars, label and
+/// download fill) shared between the floating `PassageUnderline` window and offscreen
 /// film stages.
 pub struct UnderlineView {
   /// Click-through view filling the parent; the tab is placed inside it.
@@ -46,7 +60,8 @@ pub struct UnderlineView {
   priv parts : @AppKit.NSView
   /// The download's fill, from the tab's left end.
   priv fill : @QuartzCore.CALayer
-  priv dot : @QuartzCore.CALayer
+  /// The crimson sphere.
+  priv dot : @QuartzCore.CAGradientLayer
   priv bars : Array[@QuartzCore.CALayer]
   priv label : @AppKit.NSTextField
   priv mut state : @core.Underline?
@@ -63,30 +78,32 @@ pub fn UnderlineView::new(live~ : Bool = false) -> UnderlineView {
   )
   let tab = make_passthrough_view(rect)
   ink.add_subview(tab)
-  let glass = GlassView::new(live~)
-  glass.set_shadow(opacity=0.45, radius=10.0, offset_y=-3.0)
+  let glass = GlassView::new(live~, material=Smoke)
+  glass.set_shadow(true)
   tab.add_subview(glass.view())
   let parts = make_passthrough_view(rect)
   tab.add_subview(parts)
+  // The download fill: a graphite tint growing across the clear pill.
   let fill = @QuartzCore.CALayer::new()
-  fill.set_background_color(Some(tally_ink_color(0.16).cg_color()))
-  let dot = @QuartzCore.CALayer::new()
-  dot.set_background_color(Some(tally_ink_color(1.0).cg_color()))
-  dot.set_corner_radius(@core.voice_tab_dot * 0.5)
+  fill.set_background_color(
+    Some(ink_color(@ui.ink_primary, alpha=0.16).cg_color()),
+  )
+  let dot = @QuartzCore.CAGradientLayer::new()
+  style_sphere(dot, @core.voice_tab_dot)
   let bars = Array::makei(@core.voice_tab_bars, fn(_) {
     let b = @QuartzCore.CALayer::new()
-    b.set_background_color(Some(tally_ink_color(1.0).cg_color()))
+    b.set_background_color(Some(ink_color(@ui.ink_bone).cg_color()))
     b.set_corner_radius(@core.voice_tab_bar_w * 0.5)
     b
   })
   if parts.layer() is Some(host) {
-    for l in [fill, dot, ..bars] {
+    for l in [fill, dot.as_calayer(), ..bars] {
       l.set_contents_scale(2.0)
       host.add_sublayer(l)
     }
   }
   let label = @AppKit.NSTextField::label("")
-  label.set_text_color(Some(tally_ink_color(1.0)))
+  label.set_text_color(Some(ink_color(@ui.ink_bone)))
   tab.add_subview(label.as_nsview())
   { ink, tab, glass, parts, fill, dot, bars, label, state: None, }
 }
@@ -175,22 +192,21 @@ fn UnderlineView::apply_state(
   let changed = self.label.text() != text || !same_kind
   if !same_kind {
     self.label.as_nscontrol().set_font(Some(tab_label_font(state)))
-    self.label.set_text_color(
-      Some(
-        if state is Ended(_) {
-          dim_ink_color()
-        } else {
-          tally_ink_color(1.0)
-        },
-      ),
-    )
+    self.label.set_text_color(Some(tab_ink(state)))
+    self.glass.set_material(tab_material(state))
+    let bar_cg = tab_ink(state).cg_color()
+    @QuartzCore.CATransaction::without_actions(fn() {
+      for bar in self.bars {
+        bar.set_background_color(Some(bar_cg))
+      }
+    })
   }
   if changed {
     self.label.set_text(text)
     self.label.as_nscontrol().size_to_fit()
   }
   @QuartzCore.CATransaction::without_actions(fn() {
-    self.dot.set_hidden(!state.shows_dot())
+    self.dot.as_calayer().set_hidden(!state.shows_dot())
     self.fill.set_hidden(!(state is Progress(_)))
     let heights = match state {
       Wave(levels, ..) => @core.voice_tab_bar_heights(levels)
@@ -233,7 +249,6 @@ fn UnderlineView::layout_in(
   )
   let radius = h * 0.5
   self.glass.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, f.w, h), radius)
-  self.glass.fit_shadow(f.w, h, radius)
   self.parts.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, f.w, h))
   let mid = h * 0.5
   let mut x = @core.voice_tab_pad_x
@@ -244,7 +259,9 @@ fn UnderlineView::layout_in(
     self.fill.set_corner_radius(radius)
     if state.shows_dot() {
       let d = @core.voice_tab_dot
-      self.dot.set_frame(@CoreFoundation.CGRect::new(x, mid - d * 0.5, d, d))
+      self.dot
+      .as_calayer()
+      .set_frame(@CoreFoundation.CGRect::new(x, mid - d * 0.5, d, d))
       x += d + @core.voice_tab_gap
     }
     if state.shows_bars() {

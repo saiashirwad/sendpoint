@@ -17,7 +17,19 @@ pub let capsule_width : Double
 
 pub fn card_app(emit~ : (Out) -> Unit) -> @Ui.UiComp[Unit, CardModel, CardMsg, @Ui.NoEnv]
 
+pub fn card_material(@core.World) -> Material
+
 pub fn card_view(CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv]
+
+pub let ink_bone : String
+
+pub let ink_primary : String
+
+pub let ink_secondary : String
+
+pub let ink_shade : String
+
+pub let ink_tertiary : String
 
 pub fn is_note(@core.Mode) -> Bool
 
@@ -79,6 +91,18 @@ pub(all) enum CardMsg {
   SetEditingSlip(Int32?)
   SetSlipsLayout(Double, Bool)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Material {
+  Ceramic
+  Smoke
+  Clear
+  Key
+  Well
+  Sphere
+}
+pub fn Material::from_name(String) -> Self
+pub fn Material::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Out {
