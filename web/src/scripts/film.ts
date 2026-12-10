@@ -103,11 +103,12 @@ const loadSfx = () => {
       .catch(() => {});
 };
 const GAIN: Record<Sfx, number> = { key: 0.32, heavy: 0.36, down: 0.5, up: 0.42 };
-const click = (kind: Sfx) => {
-  if (!sound || !running || !ctx) return;
+/** Plays a click; returns how far behind the screen it will be heard, in ms. */
+const click = (kind: Sfx): number => {
+  if (!sound || !running || !ctx) return 0;
   const options = SFX[kind];
   const buf = buffers.get(options[Math.floor(Math.random() * options.length)]!);
-  if (!buf) return;
+  if (!buf) return 0;
   const source = ctx.createBufferSource();
   const gain = ctx.createGain();
   source.buffer = buf;
@@ -115,7 +116,11 @@ const click = (kind: Sfx) => {
   gain.gain.value = GAIN[kind] * (0.85 + Math.random() * 0.3);
   source.connect(gain).connect(ctx.destination);
   source.start();
+  // Bluetooth output can trail the screen by 200 ms; the visual waits for it.
+  return ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000;
 };
+/** A click whose visual lands when it is heard. */
+const audible = (kind: Sfx) => sleep(click(kind));
 
 const syncAudio = () => {
   if (!speaking) return;
@@ -179,16 +184,18 @@ const showKeys = (ks: ReadonlyArray<string>, label: string) => {
   keys.classList.add("on");
 };
 /** Each key of a shortcut goes down a beat after the last, as fingers do. */
-const strike = async (ks: ReadonlyArray<string>) => {
-  for (const k of ks) {
-    click(k === "↩" || k === "⌘" ? "heavy" : "key");
+const strike = async (ks: ReadonlyArray<string>, onFirst: () => void) => {
+  for (const [i, k] of ks.entries()) {
+    await audible(k === "↩" || k === "⌘" ? "heavy" : "key");
+    if (i === 0) onFirst();
     await sleep(45);
   }
 };
 const press = async (ks: ReadonlyArray<string>, label: string, hold = 220) => {
-  showKeys(ks, label);
-  keys.classList.add("down");
-  await strike(ks);
+  await strike(ks, () => {
+    showKeys(ks, label);
+    keys.classList.add("down");
+  });
   await sleep(hold);
   keys.classList.remove("down");
 };
@@ -212,8 +219,8 @@ const select = async (line: Line) => {
     const r = rectsOf(target)[0]!;
     return [r.left - 2, r.top + r.height * 0.35];
   }, 650);
-  await sleep(120);
-  click("down");
+  await sleep(40);
+  await audible("down");
   const hls: HTMLElement[] = [];
   for (const r of rectsOf(target).map(local)) {
     const hl = el("div", "hl");
@@ -258,9 +265,10 @@ const BARS = 12;
 const speak = async (n: SpokenNote) => {
   const clip = clips[n.id]!;
   const u = under(n.line);
-  showKeys(["⌘", "E"], "hold to talk");
-  keys.classList.add("down");
-  await strike(["⌘", "E"]);
+  await strike(["⌘", "E"], () => {
+    showKeys(["⌘", "E"], "hold to talk");
+    keys.classList.add("down");
+  });
   const tab = el("div", "glass vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
   Object.assign(tab.style, { left: `${u.lastLeft}px`, top: `${u.bottom + 4}px` });
   marks.append(tab);
@@ -316,8 +324,8 @@ const type = async (n: Note) => {
   await sleep(350);
   hideKeys();
   for (const ch of n.text) {
-    text.textContent += ch;
-    click(ch === " " ? "heavy" : "key");
+    // each letter appears when its keystroke is heard (setTimeout keeps the order)
+    setTimeout(() => (text.textContent += ch), click(ch === " " ? "heavy" : "key"));
     await sleep(ch === " " ? 70 + Math.random() * 70 : /[.,]/.test(ch) ? 160 : 34 + Math.random() * 46);
   }
   await sleep(500);
