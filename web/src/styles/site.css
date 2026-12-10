@@ -69,7 +69,8 @@ a { color: inherit; }
 .page { max-width: 62rem; margin: 0 auto; padding: 28px 56px 28px; }
 .top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .actions.small { gap: 8px; flex-wrap: nowrap; }
-.actions.small .btn { height: 32px; padding: 0 13px; gap: 7px; font-size: 0.8rem; }
+.actions.small .btn { height: 32px; padding: 0 12px; gap: 7px; font-size: 0.8rem; box-shadow: none; transition: background 0.15s; }
+.actions.small .btn:hover { box-shadow: none; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .brand {
   display: inline-flex; align-items: center; gap: 0.16em;
   font-weight: 600; font-size: 1.2rem; letter-spacing: -0.038em; line-height: 1; text-decoration: none;
