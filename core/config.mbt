@@ -96,6 +96,36 @@ pub(all) struct Config {
   font_size : Double
   opacity : Double
   width : Double
+  /// `[ui] appearance`: follow the system's light or dark mode, or keep one.
+  appearance : Appearance
+}
+
+///|
+/// Light or dark: follow the system, or keep one regardless of it.
+#derive(Eq, Debug)
+pub(all) enum Appearance {
+  System
+  Light
+  Dark
+}
+
+///|
+pub fn Appearance::name(self : Appearance) -> String {
+  match self {
+    System => "system"
+    Light => "light"
+    Dark => "dark"
+  }
+}
+
+///|
+pub fn Appearance::parse(s : String) -> Appearance? {
+  match s {
+    "system" => Some(System)
+    "light" => Some(Light)
+    "dark" => Some(Dark)
+    _ => None
+  }
 }
 
 ///|
@@ -117,6 +147,7 @@ pub fn Config::default() -> Config {
     font_size: 13.5,
     opacity: 1.0,
     width: 480.0,
+    appearance: System,
   }
 }
 
@@ -288,6 +319,8 @@ pub fn format_config(cfg : Config) -> String {
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
   buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
   buf.write_string("remove_fillers = \{cfg.remove_fillers}\n")
+  buf.write_string("\n[ui]\n")
+  buf.write_string("appearance = \"\{cfg.appearance.name()}\"\n")
   buf.write_string("\n[browser]\n")
   buf.write_string(
     "enhanced_accessibility = \{cfg.browser_enhanced_accessibility}\n",
@@ -377,6 +410,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let def = Config::default()
   let keys = def.keys.copy()
   let mut dictate = def.dictate
+  let mut appearance = def.appearance
   let mut voice_model = def.voice_model
   let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
   let mut keep_mic_warm = def.keep_mic_warm
@@ -464,6 +498,15 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
               })
           }
         }
+      ("ui", "appearance") =>
+        match Appearance::parse(trimmed(val)) {
+          Some(a) => appearance = a
+          None =>
+            warnings.push({
+              line: line_no,
+              message: "unknown appearance '\{val}' (use \"system\", \"light\" or \"dark\")",
+            })
+        }
       ("voice", "model") => {
         let m = trimmed(val)
         if m.is_empty() {
@@ -508,6 +551,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
       ..def,
       keys,
       dictate,
+      appearance,
       voice_model,
       browser_enhanced_accessibility,
       keep_mic_warm,

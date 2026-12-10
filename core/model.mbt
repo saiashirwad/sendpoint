@@ -253,6 +253,8 @@ pub(all) enum Event {
   Configure(Config)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
+  /// Follow the system's light or dark mode, or keep one (Settings).
+  SetAppearance(Appearance)
   SetVoiceModel(String)
   VoiceChanged(Voice)
   RetryVoice

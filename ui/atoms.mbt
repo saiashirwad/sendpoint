@@ -41,8 +41,8 @@ fn mono_ink(
 }
 
 ///|
-fn hairline() -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  @UiNative.vstack(height=1.0, class=hairline_class, [])
+fn hairline(theme~ : Theme) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  @UiNative.vstack(height=1.0, class=hairline_class(theme.inks()), [])
 }
 
 ///|
@@ -52,23 +52,63 @@ fn hairline() -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 /// takes no size from its layers, so the surface is `width` x `height`.
 fn on_glass(
   content : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  theme~ : Theme,
   width~ : Double,
   height~ : Double,
   radius~ : Double,
   material~ : Material = Ceramic,
   lit~ : Bool = false,
   shadow~ : Bool = false,
+  shown~ : Bool = true,
   key? : String,
   testid? : String,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-  @UiNative.zstack(width~, height~, align=Stretch, key?, testid?, [
+  // `shown` fades the surface out without removing it, so a selection that
+  // moves between surfaces changes props only and never rebuilds nodes.
+  let surface = @UiNative.with_opacity(
     @UiNative.custom_view("glass", grow=true, props=[
       ("material", @Ui.PropValue::Str(material.name())),
+      ("theme", @Ui.PropValue::Str(theme.name())),
       ("radius", @Ui.PropValue::Num(radius)),
       ("lit", @Ui.PropValue::Bool(lit)),
       ("shadow", @Ui.PropValue::Bool(shadow)),
     ]),
-    content,
+    if shown {
+      1.0
+    } else {
+      0.0
+    },
+  )
+  @UiNative.zstack(width~, height~, align=Stretch, key?, testid?, [
+    surface, content,
+  ])
+}
+
+///|
+/// One segment of a recessed track (the voice model, the appearance): its
+/// `label` over a raised key shown while `selected`. The nodes are the same
+/// whether or not it is selected; picking a segment only changes props. A
+/// click that re-renders the card while it is still handling the click
+/// (through core) would otherwise create nodes that are never laid out.
+fn track_segment(
+  label : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  selected~ : Bool,
+  on_press~ : CardMsg,
+  theme~ : Theme,
+  width~ : Double,
+  height~ : Double,
+  testid~ : String,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  @UiNative.pressable(on_press~, testid~, [
+    on_glass(
+      label,
+      theme~,
+      width~,
+      height~,
+      radius=6.0,
+      material=Key,
+      shown=selected,
+    ),
   ])
 }
 
@@ -81,7 +121,8 @@ let key_h : Double = 20.0
 /// `key_h` wide.
 fn keycap(
   text : String,
-  ink~ : String = ink_primary,
+  theme~ : Theme,
+  ink? : String,
   size~ : Double = 11.5,
   material~ : Material = Key,
   lit~ : Bool = false,
@@ -91,8 +132,15 @@ fn keycap(
   let w = (text_px(text, size) + 12.0).max(height)
   on_glass(
     @UiNative.hstack(align=Center, justify=Center, grow=true, [
-      ink_text(text, size, ink, weight=Medium, testid?),
+      ink_text(
+        text,
+        size,
+        ink.unwrap_or(theme.inks().primary),
+        weight=Medium,
+        testid?,
+      ),
     ]),
+    theme~,
     width=w,
     height~,
     radius=if material is Well { 6.0 } else { 5.5 },
@@ -103,9 +151,10 @@ fn keycap(
 
 ///|
 /// The crimson sphere, `d` across.
-fn sphere(d : Double) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+fn sphere(d : Double, theme~ : Theme) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   on_glass(
     @UiNative.spacer(),
+    theme~,
     width=d,
     height=d,
     radius=d * 0.5,
@@ -114,10 +163,11 @@ fn sphere(d : Double) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// A smoked-glass action pill reading `text` in bone.
+/// A smoked-glass action pill reading `text` in the act ink.
 fn smoke_pill(
   text : String,
   on_press : CardMsg,
+  theme~ : Theme,
   testid~ : String,
   height~ : Double = 22.0,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -125,8 +175,9 @@ fn smoke_pill(
   @UiNative.pressable(on_press~, testid~, [
     on_glass(
       @UiNative.hstack(align=Center, justify=Center, grow=true, [
-        ink_text(text, size, ink_bone, weight=Medium),
+        ink_text(text, size, theme.inks().act, weight=Medium),
       ]),
+      theme~,
       width=text_px(text, size) + 22.0,
       height~,
       radius=height * 0.5,
@@ -144,11 +195,13 @@ fn hint(
   word : String,
   on_press : CardMsg?,
   testid : String,
+  theme~ : Theme,
   fade? : @UiNative.AnimValue,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = theme.inks()
   let content = @UiNative.hstack(spacing=6.0, align=Center, [
-    keycap(key, ink=ink_secondary),
-    ink_text(word, 12.0, ink_tertiary, weight=Medium),
+    keycap(key, theme~, ink=k.secondary),
+    ink_text(word, 12.0, k.tertiary, weight=Medium),
   ])
   let node = match on_press {
     Some(msg) => @UiNative.pressable(on_press=msg, testid~, [content])
@@ -223,6 +276,7 @@ fn note_editor(
       ("editable", @Ui.PropValue::Bool(editable)),
       ("font_size", @Ui.PropValue::Num(m.world.config.font_size)),
       ("focus_seq", @Ui.PropValue::Num(m.focus_seq.to_double())),
+      ("theme", @Ui.PropValue::Str(m.theme.name())),
     ],
   )
 }
@@ -232,15 +286,17 @@ fn settings_row(
   title : String,
   subtitle : String,
   control : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  theme~ : Theme,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = theme.inks()
   @UiNative.hstack(
     spacing=16.0,
     align=Center,
     padding=@UiNative.Insets::make(top=10.0, bottom=10.0),
     [
       @UiNative.vstack(grow=true, flex_shrink=1.0, [
-        ink_text(title, 14.0, ink_primary, weight=Medium),
-        ink_text(subtitle, 12.0, ink_tertiary),
+        ink_text(title, 14.0, k.primary, weight=Medium),
+        ink_text(subtitle, 12.0, k.tertiary),
       ]),
       control,
     ],

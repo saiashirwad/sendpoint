@@ -12,6 +12,9 @@ pub struct NoteEditor {
   priv mut typing_attrs : @Foundation.NSDictionary
   /// Line box of the text; the placeholder is centred in the first one.
   priv mut line_h : Double
+  priv mut font_size : Double
+  /// Light or dark: the text, caret and placeholder inks follow it.
+  priv mut theme : @ui.Theme
   priv subs : Array[@Objc2Runtime.Subscription]
   priv mut key_monitor : @Foundation.NSObject?
   /// Told the height of the laid-out text whenever it may have changed.
@@ -19,14 +22,9 @@ pub struct NoteEditor {
 }
 
 ///|
-/// Graphite: the note's text and caret on ceramic.
-fn ink_primary_color() -> @AppKit.NSColor {
-  ink_color(@ui.ink_primary)
-}
-
-///|
 fn make_typing_attrs(
   size : Double,
+  fg : @AppKit.NSColor,
 ) -> (@AppKit.NSFont, @Foundation.NSDictionary) {
   let font = @AppKit.NSFont::system_font_of_size(size)
   let para = @AppKit.NSMutableParagraphStyle::new()
@@ -37,7 +35,6 @@ fn make_typing_attrs(
   // by half of it so a line sits centred in its box.
   let natural = font.ascender() - font.descender() + font.leading()
   let lift = ((line_h - natural) * 0.5).max(0.0)
-  let fg = ink_primary_color()
   let dict = @Foundation.NSMutableDictionary::new()
   let font_k = @AppKit.ns_font_attribute_name().unwrap_or("NSFont")
   let color_k = @AppKit.ns_foreground_color_attribute_name().unwrap_or(
@@ -97,7 +94,6 @@ pub fn NoteEditor::attach(
   text_view.set_rich_text(false)
   text_view.set_allows_undo(true)
   text_view.set_draws_background(false)
-  text_view.set_insertion_point_color(ink_primary_color())
   text_view.set_text_container_inset(@CoreFoundation.CGSize::new(0.0, 0.0))
   if text_view.text_container() is Some(tc) {
     tc.set_line_fragment_padding(0.0)
@@ -110,9 +106,11 @@ pub fn NoteEditor::attach(
     @AppKit.NSAutoresizingMaskOptions::view_width_sizable(),
   )
 
-  let (init_font, init_attrs) = make_typing_attrs(14.0)
+  let (init_font, init_attrs) = make_typing_attrs(
+    14.0,
+    ink_color(@ui.Theme::Light.inks().primary),
+  )
   text_view.as_nstext().set_font(Some(init_font))
-  text_view.as_nstext().set_text_color(Some(ink_primary_color()))
   text_view.set_typing_attributes(init_attrs)
 
   scroll.set_document_view(Some(text_view.as_nsview()))
@@ -120,7 +118,6 @@ pub fn NoteEditor::attach(
 
   let placeholder = @AppKit.NSTextField::label("Add a note…")
   placeholder.as_nscontrol().set_font(Some(init_font))
-  placeholder.set_text_color(Some(ink_color(@ui.ink_tertiary)))
   placeholder
   .as_nsview()
   .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, 22.0))
@@ -216,7 +213,7 @@ pub fn NoteEditor::attach(
     },
   )
 
-  {
+  let editor = {
     container,
     scroll,
     text_view,
@@ -224,10 +221,14 @@ pub fn NoteEditor::attach(
     suppress_change,
     typing_attrs: init_attrs,
     line_h: (14.0 * 22.0 / 15.0).round(),
+    font_size: 14.0,
+    theme: Light,
     subs,
     key_monitor,
     on_height,
   }
+  editor.restyle()
+  editor
 }
 
 ///|
@@ -304,9 +305,30 @@ pub fn NoteEditor::set_placeholder(self : NoteEditor, text : String) -> Unit {
 
 ///|
 pub fn NoteEditor::set_font_size(self : NoteEditor, size : Double) -> Unit {
-  let (font, attrs) = make_typing_attrs(size)
+  self.font_size = size
+  self.restyle()
+}
+
+///|
+/// Recolour the text, caret and placeholder for `theme`.
+pub fn NoteEditor::set_theme(self : NoteEditor, theme : @ui.Theme) -> Unit {
+  self.theme = theme
+  self.restyle()
+}
+
+///|
+/// Apply the font size and the theme's inks to the text, caret and
+/// placeholder.
+fn NoteEditor::restyle(self : NoteEditor) -> Unit {
+  let size = self.font_size
+  let k = self.theme.inks()
+  let fg = ink_color(k.primary)
+  let (font, attrs) = make_typing_attrs(size, fg)
   self.typing_attrs = attrs
   self.line_h = (size * 22.0 / 15.0).round()
+  self.text_view.set_insertion_point_color(fg)
+  self.text_view.as_nstext().set_text_color(Some(fg))
+  self.placeholder.set_text_color(Some(ink_color(k.tertiary)))
   self.text_view.as_nstext().set_font(Some(font))
   self.text_view.set_typing_attributes(attrs)
   let len = self.text_view.as_nstext().string().length().to_uint64()

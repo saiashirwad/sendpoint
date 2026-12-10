@@ -82,6 +82,8 @@ fn attach_stage_overlays(
 ) -> (@host.UnderlineView, @host.TallyView) {
   let underline_view = @host.UnderlineView::new()
   let tally_view = @host.TallyView::new()
+  underline_view.set_theme(stage_theme.val)
+  tally_view.set_theme(stage_theme.val)
   if win.content_view() is Some(cv) {
     let b = cv.bounds()
     underline_view.view().set_frame(b)
@@ -214,6 +216,8 @@ fn register_stage_note_editor(
           FontSize(sz) | CustomProp("font_size", Num(sz)) =>
             ed.set_font_size(sz)
           CustomProp("editable", Bool(b)) => ed.set_editable(b)
+          CustomProp("theme", Str(name)) =>
+            ed.set_theme(@ui.Theme::from_name(name))
           _ => ()
         }
       },
@@ -631,6 +635,7 @@ fn[M] stage_card_layer(
   let tie : @core.PassageTie = if beside_passage { Exact } else { Free }
   let card_m : @ui.CardModel = {
     ..@ui.CardModel::new(world),
+    theme: stage_theme.val,
     hints: @UiNative.AnimValue::new(1.0),
     passage_tie: tie,
   }
@@ -648,6 +653,7 @@ fn[M] stage_card_layer(
     [
       @UiNative.custom_view("glass", grow=true, props=[
         ("material", @Ui.PropValue::Str(@ui.card_material(world).name())),
+        ("theme", @Ui.PropValue::Str(stage_theme.val.name())),
         ("radius", @Ui.PropValue::Num(radius)),
         ("shadow", @Ui.PropValue::Bool(true)),
       ]),

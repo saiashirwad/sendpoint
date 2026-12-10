@@ -624,3 +624,13 @@ test "SetDictateKey turns dictation off and saves" {
   assert_eq(w.config.dictate, None)
   assert_eq(fx, [@core.SaveConfig])
 }
+
+///|
+test "SetAppearance saves the choice, and does nothing when unchanged" {
+  let w = @core.World::default()
+  let (w1, effs) = @core.step(w, SetAppearance(Dark))
+  assert_eq(w1.config.appearance, Dark)
+  assert_eq(effs, [SaveConfig])
+  let (_, again) = @core.step(w1, SetAppearance(Dark))
+  assert_eq(again, [])
+}

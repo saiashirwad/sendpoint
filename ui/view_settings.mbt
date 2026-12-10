@@ -3,6 +3,8 @@
 
 ///|
 fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let t = m.theme
+  let k = t.inks()
   let key_row = fn(
     action : @core.Action,
     title : String,
@@ -16,6 +18,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       (is_rec, m.world.config.keys[action.index()]) {
       (true, _) =>
         keycap(
+          theme=t,
           "Type shortcut…",
           size=12.0,
           material=Well,
@@ -25,8 +28,9 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         )
       (false, None) =>
         keycap(
+          theme=t,
           "off",
-          ink=ink_tertiary,
+          ink=k.tertiary,
           material=Well,
           height=22.0,
           testid="\{testid}-label",
@@ -37,12 +41,19 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           spacing=4.0,
           align=Center,
           keys.mapi(fn(i, k) {
-            keycap(k, size=12.0, height=22.0, testid="\{testid}-key-\{i}")
+            keycap(
+              k,
+              theme=t,
+              size=12.0,
+              height=22.0,
+              testid="\{testid}-key-\{i}",
+            )
           }),
         )
       }
     }
     settings_row(
+      theme=t,
       title,
       if is_rec {
         "Esc cancels · ⌫ clears"
@@ -64,27 +75,77 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     idx : Int32,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     let selected = m.world.config.voice_model == value
+    // The sphere is always there, lit only on the chosen model, so the label
+    // keeps its nodes when the choice moves.
     let label = @UiNative.hstack(
       spacing=6.0,
       align=Center,
       justify=Center,
       grow=true,
-      if selected {
-        [sphere(7.0), ink_text(text, 12.0, ink_primary, weight=Medium)]
-      } else {
-        [ink_text(text, 12.0, ink_tertiary, weight=Medium)]
-      },
-    )
-    @UiNative.pressable(
-      on_press=SetVoiceModel(value),
-      testid="voice-model-seg-\{idx}",
       [
-        if selected {
-          on_glass(label, width=seg_w, height=seg_h, radius=6.0, material=Key)
-        } else {
-          @UiNative.hstack(width=seg_w, height=seg_h, [label])
-        },
+        @UiNative.with_opacity(
+          sphere(7.0, theme=t),
+          if selected {
+            1.0
+          } else {
+            0.0
+          },
+        ),
+        ink_text(
+          text,
+          12.0,
+          if selected {
+            k.primary
+          } else {
+            k.tertiary
+          },
+          weight=Medium,
+        ),
       ],
+    )
+    track_segment(
+      label,
+      selected~,
+      on_press=SetVoiceModel(value),
+      theme=t,
+      width=seg_w,
+      height=seg_h,
+      testid="voice-model-seg-\{idx}",
+    )
+  }
+  // The appearance track: System, Light, Dark; the chosen one is a raised key.
+  let look_seg_w = 72.0
+  let look_segment = fn(
+    a : @core.Appearance,
+    idx : Int32,
+  ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+    let selected = m.world.config.appearance == a
+    let text = match a {
+      System => "System"
+      Light => "Light"
+      Dark => "Dark"
+    }
+    let label = @UiNative.hstack(align=Center, justify=Center, grow=true, [
+      ink_text(
+        text,
+        12.0,
+        if selected {
+          k.primary
+        } else {
+          k.tertiary
+        },
+        weight=Medium,
+        testid="appearance-seg-label-\{idx}",
+      ),
+    ])
+    track_segment(
+      label,
+      selected~,
+      on_press=SetAppearance(a),
+      theme=t,
+      width=look_seg_w,
+      height=seg_h,
+      testid="appearance-seg-\{idx}",
     )
   }
   card_root([
@@ -95,21 +156,23 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         "Opens with the current selection",
         "shortcut-rec-note",
       ),
-      hairline(),
+      hairline(theme=t),
       key_row(
         @core.Speak,
         "Speak note",
         "Tap to latch, hold to talk",
         "shortcut-rec-speak",
       ),
-      hairline(),
+      hairline(theme=t),
       settings_row(
+        theme=t,
         "Dictate",
         "Hold to type speech into any app",
         @UiNative.pressable(on_press=ToggleDictate, testid="dictate-toggle", [
           match m.world.config.dictate {
             Some(key) =>
               keycap(
+                theme=t,
                 key.label(),
                 size=12.0,
                 height=22.0,
@@ -117,8 +180,9 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
               )
             None =>
               keycap(
+                theme=t,
                 "off",
-                ink=ink_tertiary,
+                ink=k.tertiary,
                 material=Well,
                 height=22.0,
                 testid="dictate-toggle-label",
@@ -126,22 +190,23 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           },
         ]),
       ),
-      hairline(),
+      hairline(theme=t),
       key_row(
         @core.Paste,
         "Paste notes",
         "Restores your clipboard after",
         "shortcut-rec-paste",
       ),
-      hairline(),
+      hairline(theme=t),
       key_row(
         @core.Clear,
         "Clear notes",
         "Empties the current queue",
         "shortcut-rec-clear",
       ),
-      hairline(),
+      hairline(theme=t),
       settings_row(
+        theme=t,
         "Voice language",
         match m.world.voice {
           Ready => "Ready · on-device"
@@ -151,6 +216,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           NotLoaded => "Downloads on first Speak"
         },
         on_glass(
+          theme=t,
           @UiNative.hstack(
             padding=@UiNative.Insets::make(
               top=3.0,
@@ -170,9 +236,41 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           testid="voice-model-seg",
         ),
       ),
+      hairline(theme=t),
+      settings_row(
+        theme=t,
+        "Appearance",
+        "Light or dark, or follow the system",
+        on_glass(
+          theme=t,
+          @UiNative.hstack(
+            padding=@UiNative.Insets::make(
+              top=3.0,
+              right=3.0,
+              bottom=3.0,
+              left=3.0,
+            ),
+            [@core.System, @core.Light, @core.Dark].mapi(fn(i, a) {
+              look_segment(a, i)
+            }),
+          ),
+          width=3.0 * look_seg_w + 6.0,
+          height=seg_h + 6.0,
+          radius=8.5,
+          material=Well,
+          testid="appearance-seg",
+        ),
+      ),
     ]),
     card_footer(
-      hint("⌘,", "Done", Some(ToggleSettings), "settings-done", fade=m.hints),
+      hint(
+        "⌘,",
+        "Done",
+        Some(ToggleSettings),
+        "settings-done",
+        theme=t,
+        fade=m.hints,
+      ),
     ),
   ])
 }

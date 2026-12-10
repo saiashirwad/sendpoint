@@ -292,6 +292,10 @@ pub struct Panels {
   priv mut hints_state : Int32
   priv reduce_motion : Ref[Bool]
   priv mut reduce_motion_sent : Bool?
+  /// Light or dark: the system appearance, or `theme_override` when set.
+  priv mut theme : @ui.Theme?
+  /// Offscreen shots only: render in this theme regardless of the system.
+  priv mut theme_override : @ui.Theme?
   priv mut unsubscribe_wakeup : () -> Unit
   /// Termination observer ensuring `Panels::close` (and AX restore) runs on quit.
   priv mut terminate_sub : @Objc2Runtime.Subscription?
@@ -412,7 +416,7 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    return pad + 6.0 * 52.0 + 6.0 + gap + footer
+    return pad + 7.0 * 52.0 + 7.0 + gap + footer
   }
   let line_h = (world.config.font_size * 22.0 / 15.0).round()
   let (quote_row, body) = match world.mode {
@@ -514,6 +518,8 @@ pub fn Panels::new(
           FontSize(sz) | CustomProp("font_size", Num(sz)) =>
             ed.set_font_size(sz)
           CustomProp("editable", Bool(b)) => ed.set_editable(b)
+          CustomProp("theme", Str(name)) =>
+            ed.set_theme(@ui.Theme::from_name(name))
           CustomProp("focus_seq", Num(seq)) =>
             if seq > last_focus_seq.val {
               last_focus_seq.val = seq
@@ -622,6 +628,8 @@ pub fn Panels::new(
     hints_state: -1,
     reduce_motion,
     reduce_motion_sent: None,
+    theme: None,
+    theme_override: None,
     unsubscribe_wakeup: fn() {  },
     terminate_sub: None,
     rail: if offscreen {
@@ -1143,6 +1151,66 @@ fn Panels::sync_reduce_motion(self : Panels) -> Unit {
 }
 
 ///|
+/// The system appearance: dark when macOS is in Dark Mode. Read from the
+/// global `AppleInterfaceStyle` setting, not the app's own appearance, which
+/// its panels and status item can skew.
+pub fn system_theme() -> @ui.Theme {
+  match
+    @Foundation.NSUserDefaults::standard_user_defaults().string_for_key(
+      "AppleInterfaceStyle",
+    ) {
+    Some(style) if style.contains("Dark") => Dark
+    _ => Light
+  }
+}
+
+///|
+/// The theme for `appearance` (the config's choice): the system's own when it
+/// follows the system.
+fn theme_for(appearance : @core.Appearance) -> @ui.Theme {
+  match appearance {
+    System => system_theme()
+    Light => Light
+    Dark => Dark
+  }
+}
+
+///|
+/// Follow the configured appearance (or the offscreen override): recast
+/// every surface when it changes. True when it changed.
+fn Panels::sync_theme(self : Panels) -> Bool {
+  let appearance = match self.last_world {
+    Some(w) => w.config.appearance
+    None => System
+  }
+  let theme = self.theme_override.unwrap_or(theme_for(appearance))
+  guard self.theme != Some(theme) else { return false }
+  self.theme = Some(theme)
+  self.backdrop.set_theme(theme)
+  self.underline.set_theme(theme)
+  self.tally.set_theme(theme)
+  self.card_root.send(@ui.CardMsg::SetTheme(theme))
+  true
+}
+
+///|
+/// Check the system appearance between renders (macOS switching to Dark
+/// Mode at sunset, say) and redraw when it changed.
+pub fn Panels::follow_appearance(self : Panels) -> Unit {
+  if self.sync_theme() && self.last_world is Some(world) {
+    self.render(world)
+  }
+}
+
+///|
+/// Offscreen shots only: render every surface in `theme`.
+pub fn Panels::force_theme(self : Panels, theme : @ui.Theme) -> Unit {
+  guard self.offscreen else { return }
+  self.theme_override = Some(theme)
+  ignore(self.sync_theme())
+}
+
+///|
 /// Close the card: fade and drop (Dismiss) or collapse to a thin edge after
 /// a save (CollapseToDeck), then order out. Offscreen closes instantly.
 fn Panels::hide_card(self : Panels, transition : @core.PanelTransition) -> Unit {
@@ -1590,6 +1658,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.current_mode.val = world.mode
   self.last_world = Some(world)
   self.sync_reduce_motion()
+  ignore(self.sync_theme())
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
   if self.underline.is_shown() &&
     world.mode is Notice(notice, ..) &&

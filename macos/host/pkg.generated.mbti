@@ -64,6 +64,8 @@ pub fn slip_field(@UiAppKit.AppKitSurface, Int32) -> @AppKit.NSTextField?
 
 pub fn stack_path(String, @core.StackId) -> String
 
+pub fn system_theme() -> @ui.Theme
+
 pub fn unbezel_slip_fields(@UiAppKit.AppKitSurface) -> Unit
 
 pub fn watch_dictate_key(key~ : () -> @core.DictateKey?, on_signal~ : (@core.DictateSignal) -> Unit) -> Unit
@@ -108,6 +110,7 @@ pub fn EdgeTally::flush_slips(Self) -> Unit
 pub fn EdgeTally::is_shown(Self) -> Bool
 pub fn EdgeTally::new(Timers, emit~ : (@ui.Out) -> Unit, on_end_edit? : () -> Unit, offscreen? : Bool) -> Self
 pub fn EdgeTally::send_slips(Self, @ui.CardMsg) -> Unit
+pub fn EdgeTally::set_theme(Self, @ui.Theme) -> Unit
 pub fn EdgeTally::slips_frame(Self) -> @core.PanelFrame
 pub fn EdgeTally::slips_shown(Self) -> Bool
 pub fn EdgeTally::slips_surface(Self) -> @UiAppKit.AppKitSurface?
@@ -121,12 +124,13 @@ pub fn EdgeTally::trigger_undo(Self) -> Unit
 pub struct GlassView {
   // private fields
 }
-pub fn GlassView::new(live~ : Bool, material? : @ui.Material) -> Self
+pub fn GlassView::new(live~ : Bool, material? : @ui.Material, theme? : @ui.Theme) -> Self
 pub fn GlassView::set_frame(Self, @CoreFoundation.CGRect, Double) -> Unit
 pub fn GlassView::set_lit(Self, Bool) -> Unit
 pub fn GlassView::set_material(Self, @ui.Material) -> Unit
 pub fn GlassView::set_opacity(Self, Double) -> Unit
 pub fn GlassView::set_shadow(Self, Bool) -> Unit
+pub fn GlassView::set_theme(Self, @ui.Theme) -> Unit
 pub fn GlassView::view(Self) -> @AppKit.NSView
 
 pub struct LiveHost {
@@ -148,6 +152,7 @@ pub fn NoteEditor::layout_fill(Self) -> Unit
 pub fn NoteEditor::set_editable(Self, Bool) -> Unit
 pub fn NoteEditor::set_font_size(Self, Double) -> Unit
 pub fn NoteEditor::set_placeholder(Self, String) -> Unit
+pub fn NoteEditor::set_theme(Self, @ui.Theme) -> Unit
 pub fn NoteEditor::set_value(Self, String) -> Unit
 
 pub struct Panels {
@@ -161,6 +166,8 @@ pub fn Panels::click_tally_undo(Self) -> Unit
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
 pub fn Panels::flush_slips(Self) -> Unit
+pub fn Panels::follow_appearance(Self) -> Unit
+pub fn Panels::force_theme(Self, @ui.Theme) -> Unit
 pub fn Panels::handle_preview_click(Self, inside_preview~ : Bool) -> Bool
 pub fn Panels::measure_motion_cost(Self, frames? : Int32) -> (Double, Double, Double)
 pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
@@ -192,6 +199,7 @@ pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) 
 pub fn PassageUnderline::new(Timers, live~ : Bool) -> Self
 pub fn PassageUnderline::nothing_heard(Self, String, reduce_motion~ : Bool, () -> Unit) -> Unit
 pub fn PassageUnderline::set(Self, @core.Underline, @core.TabAnchor, reduce_motion~ : Bool) -> Unit
+pub fn PassageUnderline::set_theme(Self, @ui.Theme) -> Unit
 pub fn PassageUnderline::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
 pub fn PassageUnderline::state(Self) -> @core.Underline?
 
@@ -220,6 +228,7 @@ pub struct TallyView {
 }
 pub fn TallyView::hide(Self) -> Unit
 pub fn TallyView::new(on_undo? : () -> Unit, live? : Bool) -> Self
+pub fn TallyView::set_theme(Self, @ui.Theme) -> Unit
 pub fn TallyView::update(Self, @core.Tally, screen~ : @core.PanelFrame, pop_t? : Double, alpha? : Double) -> @core.PanelFrame
 pub fn TallyView::view(Self) -> @AppKit.NSView
 
@@ -236,6 +245,7 @@ pub struct UnderlineView {
 }
 pub fn UnderlineView::hide(Self) -> Unit
 pub fn UnderlineView::new(live? : Bool) -> Self
+pub fn UnderlineView::set_theme(Self, @ui.Theme) -> Unit
 pub fn UnderlineView::update(Self, @core.Underline, @core.TabAnchor, phase? : Double, alpha? : Double) -> Unit
 pub fn UnderlineView::view(Self) -> @AppKit.NSView
 

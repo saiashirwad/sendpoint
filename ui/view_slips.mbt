@@ -4,17 +4,24 @@
 /// `CardMsg`, and `update_model`.
 
 ///|
+/// How strongly a slip's `×` shows while the slip is not hovered: there to
+/// find and click, quieter than the note.
+let slip_delete_rest_opacity : Double = 0.6
+
+///|
 /// Corner radius of a slip's ceramic card.
 let slip_radius : Double = 15.0
 
 ///|
 /// One slip card for note `idx`: optional truncated mono excerpt, editable
-/// wrapping body, and hover-only top-right `×`.
+/// wrapping body, and a top-right `×` that is always there: soft at rest,
+/// full while the slip is hovered.
 fn slip_item(
   m : CardModel,
   idx : Int32,
   note : @core.Note,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  let k = m.theme.inks()
   let content : Array[@Ui.ViewNode[CardMsg, @Ui.NoEnv]] = []
   if !note.quote.is_empty() {
     content.push(
@@ -29,7 +36,7 @@ fn slip_item(
             font_size=10.0,
             flex_shrink=1.0,
             max_width=@core.slip_text_width,
-            class="text-[10px] text-[\{ink_tertiary}] font-mono",
+            class="text-[10px] text-[\{k.tertiary}] font-mono",
             testid="slip-quote-\{idx}",
           ),
         ],
@@ -44,13 +51,13 @@ fn slip_item(
       placeholder="(empty note)",
       width=@core.slip_text_width,
       height=body_h,
-      class="text-[12.5px] font-normal text-[\{ink_primary}]",
+      class="text-[12.5px] font-normal text-[\{k.primary}]",
       testid="slip-body-\{idx}",
     ),
   )
   let is_hovered = m.hovered_slip == Some(idx)
   let is_editing = m.editing_slip == Some(idx)
-  let close_slot : @Ui.ViewNode[CardMsg, @Ui.NoEnv] = if is_hovered {
+  let close_slot = @UiNative.with_opacity(
     @UiNative.pressable(
       on_press=DeleteNote(idx),
       width=16.0,
@@ -60,11 +67,14 @@ fn slip_item(
       corner_radius=4.0,
       hover_surface=SubtleCard,
       testid="slip-delete-\{idx}",
-      [ink_text("×", 12.5, ink_tertiary)],
-    )
-  } else {
-    @UiNative.spacer(width=16.0, height=16.0)
-  }
+      [ink_text("×", 12.5, k.tertiary)],
+    ),
+    if is_hovered {
+      1.0
+    } else {
+      slip_delete_rest_opacity
+    },
+  )
   // Outer padding top=8, right=7; content adds top=2 so text starts at
   // `slip_pad_top`, `slip_pad_left` in from the edge, right=26 (3 gap + 16
   // button + 7 right pad) while `×` sits at top=8, right=7, inside the lip.
@@ -93,6 +103,7 @@ fn slip_item(
   @UiNative.on_hover(
     on_glass(
       slip,
+      theme=m.theme,
       radius=slip_radius,
       lit=is_editing,
       shadow=true,
@@ -140,6 +151,7 @@ pub fn slips_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       smoke_pill(
         "Clear",
         RequestClear,
+        theme=m.theme,
         testid="slips-clear-btn",
         height=@core.slip_clear_h,
       ),

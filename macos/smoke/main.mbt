@@ -454,6 +454,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     on_meter_tick=fn(level) { (meter_hook.val)(level) },
     offscreen=true,
   )
+  panels.force_theme(stage_theme.val)
   // Shots and films show the shortcut hints, as with the pointer on the card.
   panels.send_card(@ui.CardMsg::SetHintsVisible(true))
   let timers = @host.Timers::new()
@@ -628,7 +629,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ss.node_by_testid("slip-body-1") is None ||
       ss.node_by_testid("slip-body-2") is None ||
       ss.node_by_testid("slips-clear-btn") is None ||
-      ss.node_by_testid("slip-delete-0") is Some(_) {
+      ss.node_by_testid("slip-delete-0") is None ||
+      ss.node_by_testid("slip-delete-2") is None {
       @sys.sp_eprintln("UI smoke failed: slips list does not match notes")
       @sys.sp_exit(1)
     }
@@ -638,11 +640,12 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: slip body does not fill its node")
       @sys.sp_exit(1)
     }
-    // Hover slip 0 to reveal its top-right `×`, then capture the slips shot.
+    // Hover slip 0 (its `×` goes from soft to full), then capture the slips
+    // shot.
     panels.send_slips(@ui.CardMsg::HoverSlip(0, true))
     panels.flush_slips()
     if ss.node_by_testid("slip-delete-0") is None {
-      @sys.sp_eprintln("UI smoke failed: hovering slip 0 did not reveal ×")
+      @sys.sp_eprintln("UI smoke failed: hovering slip 0 lost its ×")
       @sys.sp_exit(1)
     }
     if !panels.capture_tally_png("\{shot_dir}/card-tally-slips.png") {
@@ -871,6 +874,45 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_exit(1)
     }
 
+    // Picking another appearance moves the raised key across the track; the
+    // track must redraw whole (each label, one key the segment's width).
+    // Click "Dark" as a person would. Like the controller, render the new
+    // settings right inside the click, while the card is still handling it,
+    // and lay nothing out afterwards (the app does not either).
+    let picked : Ref[@core.Appearance?] = { val: None, }
+    emit_hook.val = fn(out) {
+      if out is @ui.Core(@core.SetAppearance(a)) {
+        picked.val = Some(a)
+        panels.render({
+          ..w_settings,
+          config: { ..w_settings.config, appearance: a, },
+        })
+      }
+    }
+    if !cs.click_testid("appearance-seg-2") {
+      @sys.sp_eprintln("UI smoke failed: could not click the Dark segment")
+      @sys.sp_exit(1)
+    }
+    emit_hook.val = fn(_) { () }
+    if picked.val is None {
+      @sys.sp_eprintln("UI smoke failed: Dark segment emitted nothing")
+      @sys.sp_exit(1)
+    }
+    if [0, 1, 2].map(i => cs.text_by_testid("appearance-seg-label-\{i}")) !=
+      [Some("System"), Some("Light"), Some("Dark")] ||
+      [0, 1, 2].any(i => {
+        !(cs.frame_by_testid("appearance-seg-label-\{i}") is Some(r) &&
+        r.w > 0.0)
+      }) {
+      @sys.sp_eprintln("UI smoke failed: appearance track lost its labels")
+      @sys.sp_exit(1)
+    }
+    if !cs.capture_window_png("\{shot_dir}/card-settings-appearance.png") {
+      @sys.sp_eprintln("UI smoke failed: capture card-settings-appearance.png")
+      @sys.sp_exit(1)
+    }
+    panels.render(w_settings)
+    panels.flush()
     panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
     panels.flush()
     if cs.text_by_testid("shortcut-rec-paste-label") != Some("Type shortcut…") {
@@ -1506,9 +1548,27 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
 }
 
 ///|
+/// The theme offscreen shots and films render in (`--theme dark`).
+let stage_theme : Ref[@ui.Theme] = { val: Light, }
+
+///|
 fn main {
   let args = @env.args()
+  if args.search("--theme") is Some(i) && i + 1 < args.length() {
+    stage_theme.val = @ui.Theme::from_name(args[i + 1])
+  }
   for arg in args {
+    if arg == "--appearance-probe" {
+      let app = @AppKit.ns_app()
+      ignore(
+        app.set_activation_policy(
+          @AppKit.NSApplicationActivationPolicy::accessory(),
+        ),
+      )
+      println("effective: \{app.effective_appearance().name()}")
+      println("theme: \{@host.system_theme().name()}")
+      return
+    }
     if arg == "--frame-pacing" {
       run_frame_pacing(@AppKit.ns_app())
       return

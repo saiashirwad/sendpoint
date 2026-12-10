@@ -608,19 +608,19 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
   assert_true(host.node_by_testid("slips-list") is Some(_))
   assert_true(host.node_by_testid("slips-scroll") is None)
 
-  // Delete `×` is hidden until that slip is hovered.
-  assert_true(host.node_by_testid("slip-delete-0") is None)
-  assert_true(host.node_by_testid("slip-delete-1") is None)
+  // Every slip always has its delete `×`, hovered or not.
+  for i in 0..<3 {
+    assert_true(host.node_by_testid("slip-delete-\{i}") is Some(_))
+  }
   root.send(@ui.CardMsg::HoverSlip(0, true))
   root.flush()
-  assert_true(host.node_by_testid("slip-delete-0") is Some(_))
-  assert_true(host.node_by_testid("slip-delete-1") is None)
+  assert_true(host.node_by_testid("slip-delete-1") is Some(_))
 
   // Moving hover to slip 1 and receiving a stale exit on slip 0 keeps slip 1 hovered.
   root.send(@ui.CardMsg::HoverSlip(1, true))
   root.send(@ui.CardMsg::HoverSlip(0, false))
   root.flush()
-  assert_true(host.node_by_testid("slip-delete-0") is None)
+  assert_true(host.node_by_testid("slip-delete-0") is Some(_))
   assert_true(host.node_by_testid("slip-delete-1") is Some(_))
 
   // Interactions emit the existing CardMsg / Out events.
@@ -667,4 +667,27 @@ test "card material: smoked while recording, clear while transcribing, else cera
   for m in [@ui.Ceramic, @ui.Smoke, @ui.Clear, @ui.Key, @ui.Well, @ui.Sphere] {
     assert_eq(@ui.Material::from_name(m.name()), m)
   }
+}
+
+///|
+test "theme: SetTheme recasts the card; names round-trip; dark inks are light on dark" {
+  let m = @ui.CardModel::new(@core.World::default())
+  assert_eq(m.theme, @ui.Light)
+  let (dark, _) = @ui.update_model(m, @ui.SetTheme(@ui.Dark))
+  assert_eq(dark.theme, @ui.Dark)
+  for t in [@ui.Light, @ui.Dark] {
+    assert_eq(@ui.Theme::from_name(t.name()), t)
+  }
+  let light_k = @ui.Light.inks()
+  let dark_k = @ui.Dark.inks()
+  assert_true(light_k.primary != dark_k.primary)
+  // Light mode has no dark surfaces: type on acting glass is graphite too.
+  assert_eq(light_k.act, light_k.primary)
+}
+
+///|
+test "appearance track: picking a segment asks core to keep that appearance" {
+  let m = @ui.CardModel::new(@core.World::default())
+  let (_, outs) = @ui.update_model(m, @ui.SetAppearance(@core.Dark))
+  assert_eq(outs, [@ui.Core(@core.SetAppearance(@core.Dark))])
 }

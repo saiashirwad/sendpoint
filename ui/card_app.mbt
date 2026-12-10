@@ -26,7 +26,7 @@ fn view_family(mode : @core.Mode) -> ViewFamily {
 /// staged demo recordings.
 pub fn card_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let body = match m.world.mode {
-    Notice(text, ..) => notice_view(text)
+    Notice(text, ..) => notice_view(text, m.theme)
     Drafting(_, view=Settings, ..) => settings_view(m)
     _ => capture_view(m)
   }

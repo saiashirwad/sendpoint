@@ -56,6 +56,9 @@ test "format_config and parse_config round-trip" {
       #|keep_mic_warm = false
       #|remove_fillers = false
       #|
+      #|[ui]
+      #|appearance = "system"
+      #|
       #|[browser]
       #|enhanced_accessibility = false
       #|
@@ -295,4 +298,17 @@ test "dictate key: defaults to right option, empty turns it off, unknown warns" 
   )
   let (back, _) = @core.parse_config(@core.format_config(off))
   assert_eq(back.dictate, None)
+}
+
+///|
+test "appearance: defaults to system, light and dark stick, unknown warns" {
+  assert_eq(@core.Config::default().appearance, System)
+  let (light, w1) = @core.parse_config("[ui]\nappearance = \"light\"\n")
+  assert_eq(light.appearance, Light)
+  assert_true(w1.is_empty())
+  let (dark, _) = @core.parse_config("[ui]\nappearance = \"dark\"\n")
+  assert_eq(dark.appearance, Dark)
+  let (odd, w2) = @core.parse_config("[ui]\nappearance = \"sepia\"\n")
+  assert_eq(odd.appearance, System)
+  assert_eq(w2.length(), 1)
 }

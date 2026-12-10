@@ -85,7 +85,13 @@ fn main {
     @sys.sp_speech_load_model(ctrl.world.config.voice_model)
   }
 
-  ignore(timers.every(1.0, fn(_t) { live.render_status_menu(ctrl.world) }))
+  ignore(
+    timers.every(1.0, fn(_t) {
+      live.render_status_menu(ctrl.world)
+      // Dark Mode can switch while nothing else redraws.
+      panels.follow_appearance()
+    }),
+  )
 
   if is_first_run {
     ctrl.send(@core.Capture(selection=""))
