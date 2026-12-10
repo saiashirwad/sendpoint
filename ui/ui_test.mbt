@@ -104,6 +104,7 @@ test "card_app unified panel headless tests" {
   let mut world_rec : @core.World = {
     ..world_empty,
     mode: Recording(
+      closed=[],
       @core.Draft::new(body=""),
       dest=IntoStack,
       latched=false,
@@ -125,7 +126,7 @@ test "card_app unified panel headless tests" {
 
   let world_trans : @core.World = {
     ..world_rec,
-    mode: Transcribing(@core.Draft::new(body=""), dest=IntoStack),
+    mode: Transcribing(closed=[], @core.Draft::new(body=""), dest=IntoStack),
   }
   root.send(@ui.CardMsg::SyncWorld(world_trans))
   root.flush()
@@ -135,9 +136,12 @@ test "card_app unified panel headless tests" {
   )
 
   let world_preview : @core.World = {
-    ..world_empty,
+    ..world_empty.with_active_stack(fn(s) {
+      s.push_note(@core.Note::new(body="Spoken preview text"))
+    }),
     mode: VoicePreview(
-      @core.Note::new(body="Spoken preview text"),
+      stack=sid(0),
+      index=world_empty.stack(sid(0)).notes.length(),
       preview_id=1,
     ),
   }
@@ -294,7 +298,7 @@ test "queue toggle, hint fade, and recording capsule" {
   // Recording fallback: the card is a capsule with the elapsed time.
   let mut rec : @core.World = {
     ..drafting,
-    mode: Recording(draft, dest=IntoStack, latched=false, down_ms=0L),
+    mode: Recording(closed=[], draft, dest=IntoStack, latched=false, down_ms=0L),
     voice: @core.Ready,
   }
   for _ in 0..<3 {
@@ -307,7 +311,10 @@ test "queue toggle, hint fade, and recording capsule" {
 
   // Transcribing: the capsule says so and drops the timer.
   root.send(
-    @ui.CardMsg::SyncWorld({ ..rec, mode: Transcribing(draft, dest=IntoStack), }),
+    @ui.CardMsg::SyncWorld({
+      ..rec,
+      mode: Transcribing(closed=[], draft, dest=IntoStack),
+    }),
   )
   root.flush()
   assert_eq(
@@ -327,6 +334,7 @@ test "queue toggle, hint fade, and recording capsule" {
     @ui.CardMsg::SyncWorld({
       ..rec,
       mode: Recording(
+        closed=[],
         @core.Draft::new(target=Passage("first line\nsecond line"), body=""),
         dest=IntoStack,
         latched=false,
@@ -437,8 +445,12 @@ test "beside a passage, preview and voice setup are the note" {
     body="Ship it on Friday",
   )
   let preview : @core.World = {
-    ..base,
-    mode: VoicePreview(note, preview_id=1),
+    ..base.with_active_stack(fn(s) { s.push_note(note) }),
+    mode: VoicePreview(
+      stack=@core.StackId::from_int(0).unwrap(),
+      index=0,
+      preview_id=1,
+    ),
   }
   let setup : @core.World = {
     ..base,
@@ -669,14 +681,20 @@ test "card material: smoked while recording, clear while transcribing, else cera
   assert_eq(
     @ui.card_material({
       ..world,
-      mode: Recording(draft, dest=@core.IntoStack, latched=false, down_ms=0L),
+      mode: Recording(
+        closed=[],
+        draft,
+        dest=@core.IntoStack,
+        latched=false,
+        down_ms=0L,
+      ),
     }),
     @ui.Smoke,
   )
   assert_eq(
     @ui.card_material({
       ..world,
-      mode: Transcribing(draft, dest=@core.IntoStack),
+      mode: Transcribing(closed=[], draft, dest=@core.IntoStack),
     }),
     @ui.Clear,
   )

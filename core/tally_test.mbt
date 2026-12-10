@@ -107,6 +107,7 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
   let recording : @core.World = {
     ..with_notes,
     mode: Recording(
+      closed=[],
       @core.Draft::new(target=Passage("q")),
       dest=IntoStack,
       latched=true,
@@ -127,7 +128,7 @@ test "tally_for maps empty, kept notes across modes, paste undo, and expiry" {
 
   // ToastElapsed with empty stack hides the tally.
   let toast_id = match pasted.mode {
-    PasteToast(_, toast_id~) => toast_id
+    PasteToast(toast_id~) => toast_id
     _ => -1
   }
   let (expired, _) = @core.step(pasted, @core.ToastElapsed(toast_id))

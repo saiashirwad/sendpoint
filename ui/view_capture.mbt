@@ -276,7 +276,8 @@ fn capture_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     return note_view(m)
   }
   match m.world.mode {
-    VoicePreview(note, ..) => preview_capsule_view(note, m.theme)
+    VoicePreview(..) if m.world.preview_note() is Some(note) =>
+      preview_capsule_view(note, m.theme)
     VoiceSetup(d, ..) => voice_setup_card_view(m, d)
     _ => card_root([])
   }

@@ -43,7 +43,25 @@ pub fn load_world_from_disk(
       stack_files[id.index()] = text
       match @core.parse_stack_json(text) {
         Ok(notes) => world = world.with_stack(id, fn(_) { { notes, } })
-        Err(warning) => @sys.sp_eprintln("\{path}: \{warning}; starting empty")
+        Err(warning) => {
+          // The slot starts empty and the next save would overwrite the file:
+          // move it aside first (over any older `.bad`) so nothing is lost.
+          let bad = "\{path}.bad"
+          try write_text_atomic(bad, text) catch {
+            err =>
+              @sys.sp_eprintln(
+                "\{path}: \{warning}; could not keep it as \{bad} (\{err}); starting empty",
+              )
+          } noraise {
+            _ => {
+              rm_rf(path)
+              stack_files[id.index()] = ""
+              @sys.sp_eprintln(
+                "\{path}: \{warning}; kept as \{bad}, starting empty",
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -68,12 +86,12 @@ pub fn[H : Host] AppController::load_config_once(
   match read_text_file(self.config_path) {
     None => {
       if default_voice_model is Some(model) {
-        let cfg = self.world.config.with_voice_model(model)
-        if cfg != self.world.config {
+        let cfg = self.world.record.config.with_voice_model(model)
+        if cfg != self.world.record.config {
           self.send(@core.Configure(cfg))
         }
       }
-      let text = @core.format_config(self.world.config)
+      let text = @core.format_config(self.world.record.config)
       try write_text_atomic(self.config_path, text) catch {
         err => @sys.sp_eprintln("config write failed: \{err}")
       } noraise {
@@ -87,7 +105,7 @@ pub fn[H : Host] AppController::load_config_once(
       for w in warnings {
         @sys.sp_eprintln("config.toml:\{w.line}: \{w.message}")
       }
-      if cfg != self.world.config {
+      if cfg != self.world.record.config {
         self.send(@core.Configure(cfg))
       }
       false
@@ -106,7 +124,7 @@ pub fn[H : Host] AppController::save_config(self : AppController[H]) -> Unit {
     self.send(@core.ShowNotice(message))
     return
   }
-  let text = @core.format_config(self.world.config)
+  let text = @core.format_config(self.world.record.config)
   try write_text_atomic(self.config_path, text) catch {
     err => @sys.sp_eprintln("config save failed: \{err}")
   } noraise {
@@ -153,7 +171,7 @@ pub fn[H : Host] AppController::perform_effect(
     Save => self.save_stacks()
     SaveConfig => self.save_config()
     BindKeys => {
-      self.host.bind_keys(self.world.config.keys)
+      self.host.bind_keys(self.world.record.config.keys)
       self.render()
     }
     ExpirePreview(n) =>

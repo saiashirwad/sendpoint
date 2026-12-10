@@ -135,9 +135,9 @@ pub fn Stack::push_note(self : Stack, note : Note) -> Stack {
 }
 
 ///|
-pub fn Stack::pop_note(self : Stack) -> (Stack, Note?) {
-  guard !self.notes.is_empty() else { return (self, None) }
+pub fn Stack::remove_note(self : Stack, index : Int32) -> (Stack, Note?) {
+  guard index >= 0 && index < self.notes.length() else { return (self, None) }
   let notes = self.notes.copy()
-  let popped = notes.pop()
-  ({ notes, }, popped)
+  let removed = notes.remove(index)
+  ({ notes, }, Some(removed))
 }

@@ -49,7 +49,7 @@ pub fn is_note(mode : @core.Mode) -> Bool {
 /// instead). A model that cannot load keeps its card with Retry.
 pub fn shows_note(world : @core.World, voice_underline : Bool) -> Bool {
   match world.mode {
-    VoicePreview(_, ..) => voice_underline
+    VoicePreview(..) => voice_underline
     VoiceSetup(_, ..) => voice_underline && !(world.voice is Unavailable(_))
     mode => is_note(mode)
   }
@@ -161,7 +161,7 @@ fn note_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         [],
         note_return_w,
       )
-    VoicePreview(note, ..) =>
+    VoicePreview(..) if m.world.preview_note() is Some(note) =>
       note_row(
         m,
         excerpt_line(note.quote(), note.element()),

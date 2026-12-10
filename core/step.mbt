@@ -88,7 +88,7 @@ fn perform_paste(
       effs,
     )
   }
-  let archive : PasteArchive = {
+  let undo : Undo = {
     stack: w1.active,
     notes: cur.notes.copy(),
     cleared: false,
@@ -97,9 +97,9 @@ fn perform_paste(
   (
     {
       ..next_w,
-      paste_archive: Some(archive),
+      undo: Some(undo),
       toast_seq: next_seq,
-      mode: PasteToast(archive, toast_id=next_seq),
+      mode: PasteToast(toast_id=next_seq),
     },
     [PasteText(md), Save, ExpireToast(next_seq)],
   )
@@ -109,19 +109,15 @@ fn perform_paste(
 fn perform_clear(w : World) -> (World, Array[Effect]) {
   let cur = w.active_stack()
   guard !cur.notes.is_empty() else { return (w, []) }
-  let archive : PasteArchive = {
-    stack: w.active,
-    notes: cur.notes.copy(),
-    cleared: true,
-  }
+  let undo : Undo = { stack: w.active, notes: cur.notes.copy(), cleared: true, }
   let next_seq = w.toast_seq + 1
   let next_w = w.with_active_stack(fn(s) { s.with_notes([]) })
   (
     {
       ..next_w,
-      paste_archive: Some(archive),
+      undo: Some(undo),
       toast_seq: next_seq,
-      mode: PasteToast(archive, toast_id=next_seq),
+      mode: PasteToast(toast_id=next_seq),
     },
     [Save, ExpireToast(next_seq)],
   )
@@ -131,13 +127,15 @@ fn perform_clear(w : World) -> (World, Array[Effect]) {
 fn handle_final(
   w : World,
   draft : Draft,
+  closed : Array[Slice],
   dest : VoiceDest,
   take : Int32,
   heard : Bool,
   parts : Array[String],
 ) -> (World, Array[Effect]) {
   guard take == w.take else { return (w, []) }
-  let cleaned = parts.map(fn(p) { transcript_text(p, heard~, w.config) })
+  let cleaned = parts.map(fn(p) { transcript_text(p, heard~, w.record.config) })
+  let kept = cleaned.filter(fn(p) { !trimmed(p).is_empty() })
   let notice = fn(message : String, effects : Array[Effect]) {
     let next_seq = w.toast_seq + 1
     effects.push(ExpirePreview(next_seq))
@@ -147,17 +145,41 @@ fn handle_final(
         toast_seq: next_seq,
         mode: Notice(message, notice_id=next_seq),
         meter: Meter::empty(),
-        slices: [],
       },
       effects,
     )
   }
-  // A split take saved to the stack: pair each closed slice (and the open
-  // draft) with its part, in order. An empty part leaves no note.
-  if dest is IntoStack &&
-    !w.slices.is_empty() &&
-    parts.length() == w.slices.length() + 1 {
-    let drafts = w.slices.map(fn(s) { s.draft })
+  // A saved note starts a preview of itself: its place is in the active queue.
+  let preview = fn(notes : Array[Note]) {
+    let first = w.active_stack().notes.length()
+    let next_seq = w.toast_seq + 1
+    let next_w = w.with_active_stack(fn(s) { s.with_notes(s.notes + notes) })
+    (
+      {
+        ..next_w,
+        toast_seq: next_seq,
+        mode: VoicePreview(
+          stack=w.active,
+          index=first + notes.length() - 1,
+          preview_id=next_seq,
+        ),
+        meter: Meter::empty(),
+      },
+      [Save, ExpirePreview(next_seq)],
+    )
+  }
+  // A split take: pair each closed part (and the open draft) with its
+  // transcript, in order. An empty transcript leaves no note. Any other
+  // count is a failure: no note, the text goes to the clipboard.
+  if !closed.is_empty() {
+    guard parts.length() == closed.length() + 1 else {
+      return if kept.is_empty() {
+        notice(nothing_recorded, [])
+      } else {
+        notice(split_failed_copied, [CopyText(kept.join(" "))])
+      }
+    }
+    let drafts = closed.map(fn(s) { s.draft })
     drafts.push(draft)
     let notes : Array[Note] = []
     for i in 0..<drafts.length() {
@@ -167,20 +189,8 @@ fn handle_final(
       }
     }
     guard !notes.is_empty() else { return notice(nothing_recorded, []) }
-    let next_seq = w.toast_seq + 1
-    let next_w = w.with_active_stack(fn(s) { s.with_notes(s.notes + notes) })
-    return (
-      {
-        ..next_w,
-        toast_seq: next_seq,
-        mode: VoicePreview(notes.last().unwrap(), preview_id=next_seq),
-        meter: Meter::empty(),
-        slices: [],
-      },
-      [Save, ExpirePreview(next_seq)],
-    )
+    return preview(notes)
   }
-  let kept = cleaned.filter(fn(p) { !trimmed(p).is_empty() })
   let next_draft = { ..draft, body: joined(draft.body, kept.join(" ")), }
   match dest {
     IntoNote =>
@@ -189,33 +199,18 @@ fn handle_final(
           ..w,
           mode: Drafting(next_draft, queue_open=false, view=Capture),
           meter: Meter::empty(),
-          slices: [],
         },
         [],
       )
     _ if trimmed(next_draft.body).is_empty() => notice(nothing_recorded, [])
     IntoApp(editable=true) =>
       (
-        { ..w, mode: Idle, meter: Meter::empty(), slices: [], },
+        { ..w, mode: Idle, meter: Meter::empty(), },
         [PasteText(trimmed(next_draft.body))],
       )
     IntoApp(editable=false) =>
       notice(no_text_field_copied, [CopyText(trimmed(next_draft.body))])
-    IntoStack => {
-      let note = draft_to_note(next_draft)
-      let next_seq = w.toast_seq + 1
-      let next_w = w.with_active_stack(fn(s) { s.push_note(note) })
-      (
-        {
-          ..next_w,
-          toast_seq: next_seq,
-          mode: VoicePreview(note, preview_id=next_seq),
-          meter: Meter::empty(),
-          slices: [],
-        },
-        [Save, ExpirePreview(next_seq)],
-      )
-    }
+    IntoStack => preview([draft_to_note(next_draft)])
   }
 }
 
@@ -242,7 +237,6 @@ fn handle_voice_failure(
         toast_seq: next_seq,
         mode: Notice(failure.message(), notice_id=next_seq),
         meter: Meter::empty(),
-        slices: [],
       },
       [ExpirePreview(next_seq)],
     )
@@ -253,7 +247,6 @@ fn handle_voice_failure(
         voice,
         mode: VoiceSetup(draft, save=false),
         meter: Meter::empty(),
-        slices: [],
       },
       [],
     )
@@ -266,7 +259,7 @@ fn handle_voice_failure(
 fn voice_load(w : World) -> (Voice, Array[Effect]) {
   match w.voice {
     NotLoaded | Unavailable(_) =>
-      (Preparing, [ReloadVoiceModel(w.config.voice_model)])
+      (Preparing, [ReloadVoiceModel(w.record.config.voice_model)])
     v => (v, [])
   }
 }
@@ -284,9 +277,8 @@ fn start_take(
     {
       ..w,
       take: next_take,
-      mode: Recording(draft, dest~, latched=false, down_ms~),
+      mode: Recording(draft, closed=[], dest~, latched=false, down_ms~),
       meter: Meter::empty(),
-      slices: [],
     },
     [MicStart(take=next_take)],
   )
@@ -369,11 +361,11 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
     Clear => Some(perform_clear(w))
     Cancel if w.mode != Idle => Some(({ ..w, mode: Idle, }, []))
     EditVoicePreview =>
-      match w.mode {
-        VoicePreview(note, ..) => {
-          let (updated_stack, popped) = w.active_stack().pop_note()
-          let next_w = w.with_active_stack(fn(_) { updated_stack })
-          let effs = if popped is Some(_) { [Save] } else { [] }
+      match (w.mode, w.preview_note()) {
+        (VoicePreview(stack~, index~, ..), Some(note)) => {
+          let (updated_stack, removed) = w.stack(stack).remove_note(index)
+          let next_w = w.with_stack(stack, fn(_) { updated_stack })
+          let effs = if removed is Some(_) { [Save] } else { [] }
           let target = match note.anchor {
             Passage(q) => Target::Passage(q)
             Element(el) => Target::Element(el)
@@ -384,27 +376,29 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
             (
               {
                 ..next_w,
+                active: stack,
                 mode: Drafting(draft, queue_open=false, view=Capture),
               },
               effs,
             ),
           )
         }
+        (VoicePreview(..), None) => Some(({ ..w, mode: Idle, }, []))
         _ => None
       }
     DiscardVoicePreview =>
       match w.mode {
-        VoicePreview(_, ..) => {
-          let (updated_stack, popped) = w.active_stack().pop_note()
-          let next_w = w.with_active_stack(fn(_) { updated_stack })
-          let effs = if popped is Some(_) { [Save] } else { [] }
+        VoicePreview(stack~, index~, ..) => {
+          let (updated_stack, removed) = w.stack(stack).remove_note(index)
+          let next_w = w.with_stack(stack, fn(_) { updated_stack })
+          let effs = if removed is Some(_) { [Save] } else { [] }
           Some(({ ..next_w, mode: Idle, }, effs))
         }
         _ => None
       }
     PreviewElapsed(id) =>
       match w.mode {
-        VoicePreview(_, preview_id~) if id == preview_id =>
+        VoicePreview(preview_id~, ..) if id == preview_id =>
           Some(({ ..w, mode: Idle, }, []))
         Notice(_, notice_id~) if id == notice_id =>
           Some(({ ..w, mode: Idle, }, []))
@@ -412,7 +406,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
       }
     ToastElapsed(id) =>
       match w.mode {
-        PasteToast(_, toast_id~) if id == toast_id =>
+        PasteToast(toast_id~) if id == toast_id =>
           Some(({ ..w, mode: Idle, }, []))
         _ => Some((w, []))
       }
@@ -579,12 +573,12 @@ fn step_voice_setup(
             take: next_take,
             mode: Recording(
               draft,
+              closed=[],
               dest=if save { IntoStack } else { IntoNote },
               latched=true,
               down_ms=0L,
             ),
             meter: Meter::empty(),
-            slices: [],
           },
           [MicStart(take=next_take)],
         ),
@@ -593,7 +587,10 @@ fn step_voice_setup(
     VoiceChanged(v) => Some(({ ..w, voice: v, }, []))
     RetryVoice =>
       Some(
-        ({ ..w, voice: Preparing, }, [ReloadVoiceModel(w.config.voice_model)]),
+        (
+          { ..w, voice: Preparing, },
+          [ReloadVoiceModel(w.record.config.voice_model)],
+        ),
       )
     EditVoiceSetup | Capture(_) =>
       Some(
@@ -623,6 +620,7 @@ fn step_voice_setup(
 fn step_recording(
   w : World,
   draft : Draft,
+  closed : Array[Slice],
   dest : VoiceDest,
   latched : Bool,
   down_ms : Int64,
@@ -631,10 +629,10 @@ fn step_recording(
   // Each take answers only the key that started it.
   let dictating = dest is IntoApp(..)
   let stop = fn() {
-    let cuts = w.slices.map(fn(s) { s.until_frame })
+    let cuts = closed.map(fn(s) { s.until_frame })
     Some(
       (
-        { ..w, mode: Transcribing(draft, dest~), },
+        { ..w, mode: Transcribing(draft, closed~, dest~), },
         [MicStop(take=w.take, quote=draft.quote(), cuts~)],
       ),
     )
@@ -644,7 +642,13 @@ fn step_recording(
       stop()
     } else {
       Some(
-        ({ ..w, mode: Recording(draft, dest~, latched=true, down_ms~), }, []),
+        (
+          {
+            ..w,
+            mode: Recording(draft, closed~, dest~, latched=true, down_ms~),
+          },
+          [],
+        ),
       )
     }
   }
@@ -654,13 +658,11 @@ fn step_recording(
     SpeakUp(now_ms~) if !latched && !dictating => release(now_ms)
     DictateUp(now_ms~) if !latched && dictating => release(now_ms)
     DictateAbort if !latched && dictating =>
-      Some(
-        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
-      )
+      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     SpeakStopNow => stop()
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
     Reselect(selection~, frame~) => {
-      let last_frame = match w.slices.last() {
+      let last_frame = match closed.last() {
         Some(s) => s.until_frame
         None => 0
       }
@@ -671,15 +673,15 @@ fn step_recording(
         trimmed(selection) != trimmed(draft.quote()) &&
         frame > 0 &&
         frame > last_frame {
-        let slices = w.slices.copy()
-        slices.push({ draft, until_frame: frame, })
+        let closed = closed.copy()
+        closed.push({ draft, until_frame: frame, })
         Some(
           (
             {
               ..w,
-              slices,
               mode: Recording(
                 Draft::new(target=Target::passage(selection)),
+                closed~,
                 dest~,
                 latched~,
                 down_ms~,
@@ -693,7 +695,7 @@ fn step_recording(
       }
     }
     Final(take~, heard~, parts) =>
-      Some(handle_final(w, draft, dest, take, heard, parts))
+      Some(handle_final(w, draft, closed, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
@@ -701,7 +703,10 @@ fn step_recording(
         Some(next_draft) =>
           Some(
             (
-              { ..w, mode: Recording(next_draft, dest~, latched~, down_ms~), },
+              {
+                ..w,
+                mode: Recording(next_draft, closed~, dest~, latched~, down_ms~),
+              },
               [],
             ),
           )
@@ -712,15 +717,18 @@ fn step_recording(
         (
           {
             ..w,
-            mode: Recording(aim_draft(draft, el), dest~, latched~, down_ms~),
+            mode: Recording(
+              aim_draft(draft, el),
+              closed~,
+              dest~,
+              latched~,
+              down_ms~,
+            ),
           },
           [],
         ),
       )
-    Cancel =>
-      Some(
-        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
-      )
+    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     _ => None
   }
 }
@@ -729,35 +737,40 @@ fn step_recording(
 fn step_transcribing(
   w : World,
   draft : Draft,
+  closed : Array[Slice],
   dest : VoiceDest,
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
     Final(take~, heard~, parts) =>
-      Some(handle_final(w, draft, dest, take, heard, parts))
+      Some(handle_final(w, draft, closed, dest, take, heard, parts))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, dest, take, failure))
     Quoted(text) =>
       match fill_quote_if_empty(draft, text) {
         Some(next_draft) =>
-          Some(({ ..w, mode: Transcribing(next_draft, dest~), }, []))
+          Some(({ ..w, mode: Transcribing(next_draft, closed~, dest~), }, []))
         None => Some((w, []))
       }
-    Cancel =>
-      Some(
-        ({ ..w, mode: Idle, meter: Meter::empty(), slices: [], }, [MicCancel]),
-      )
+    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     _ => None
+  }
+}
+
+///|
+/// The mode once the notes of queue `stack` have changed: a voice preview
+/// of that queue ends, since its place in the queue may have moved.
+fn without_preview_of(w : World, stack : StackId) -> Mode {
+  match w.mode {
+    VoicePreview(stack=s, ..) if s == stack => Idle
+    other => other
   }
 }
 
 ///|
 fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
   match event {
-    Select(id) => {
-      let effects = if id == w.active { [] } else { [Save] }
-      ({ ..w, active: id, }, effects)
-    }
+    Select(id) => ({ ..w, active: id, }, [])
     EditNote(index~, body~) => {
       let notes = w.active_stack().notes
       guard index >= 0 && index < notes.length() else { return (w, []) }
@@ -768,7 +781,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         next_notes[index] = { ..cur, body, }
         { notes: next_notes, }
       })
-      (next_w, [Save])
+      ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
     }
     DetachNoteExcerpt(index~) => {
       let notes = w.active_stack().notes
@@ -784,7 +797,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         }
         { notes: next_notes, }
       })
-      (next_w, [Save])
+      ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
     }
     DeleteNote(index~) => {
       let notes = w.active_stack().notes
@@ -794,34 +807,26 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         ignore(next_notes.remove(index))
         { notes: next_notes, }
       })
-      (next_w, [Save])
+      ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
     }
     UndoPaste => {
-      guard w.paste_archive is Some(archive) else { return (w, []) }
-      let next_w = w.with_stack(archive.stack, fn(s) {
-        let restored = archive.notes.copy()
+      guard w.undo is Some(undo) else { return (w, []) }
+      let next_w = w.with_stack(undo.stack, fn(s) {
+        let restored = undo.notes.copy()
         for n in s.notes {
           restored.push(n)
         }
         { notes: restored, }
       })
-      let next_mode = match w.mode {
-        PasteToast(_, ..) => Idle
+      let next_mode = match without_preview_of(w, undo.stack) {
+        PasteToast(..) => Idle
         other => other
       }
-      (
-        {
-          ..next_w,
-          active: archive.stack,
-          paste_archive: None,
-          mode: next_mode,
-        },
-        [Save],
-      )
+      ({ ..next_w, active: undo.stack, undo: None, mode: next_mode, }, [Save])
     }
     Configure(cfg) => {
-      let keys_changed = cfg.keys != w.config.keys
-      let model_changed = cfg.voice_model != w.config.voice_model
+      let keys_changed = cfg.keys != w.record.config.keys
+      let model_changed = cfg.voice_model != w.record.config.voice_model
       let effs : Array[Effect] = []
       if keys_changed {
         effs.push(BindKeys)
@@ -829,25 +834,44 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       if model_changed && w.voice != NotLoaded {
         effs.push(ReloadVoiceModel(cfg.voice_model))
       }
-      ({ ..w, config: cfg, }, effs)
+      ({ ..w, record: { ..w.record, config: cfg, }, }, effs)
     }
     SetShortcut(action, shortcut) => {
-      let config = w.config.set(action, shortcut)
-      guard config.keys != w.config.keys else { return (w, []) }
-      ({ ..w, config, }, [BindKeys, SaveConfig])
+      let config = w.record.config.set(action, shortcut)
+      guard config.keys != w.record.config.keys else { return (w, []) }
+      ({ ..w, record: { ..w.record, config, }, }, [BindKeys, SaveConfig])
     }
     SetDictateKey(key) => {
-      guard key != w.config.dictate else { return (w, []) }
-      ({ ..w, config: { ..w.config, dictate: key, }, }, [SaveConfig])
+      guard key != w.record.config.dictate else { return (w, []) }
+      (
+        {
+          ..w,
+          record: { ..w.record, config: { ..w.record.config, dictate: key, }, },
+        },
+        [SaveConfig],
+      )
     }
     SetAppearance(a) => {
-      guard a != w.config.appearance else { return (w, []) }
-      ({ ..w, config: { ..w.config, appearance: a, }, }, [SaveConfig])
+      guard a != w.record.config.appearance else { return (w, []) }
+      (
+        {
+          ..w,
+          record: { ..w.record, config: { ..w.record.config, appearance: a, }, },
+        },
+        [SaveConfig],
+      )
     }
     SetVoiceModel(model) => {
-      guard model != w.config.voice_model else { return (w, []) }
+      guard model != w.record.config.voice_model else { return (w, []) }
       (
-        { ..w, voice: Preparing, config: { ..w.config, voice_model: model, }, },
+        {
+          ..w,
+          voice: Preparing,
+          record: {
+            ..w.record,
+            config: { ..w.record.config, voice_model: model, },
+          },
+        },
         [ReloadVoiceModel(model), SaveConfig],
       )
     }
@@ -878,7 +902,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
 /// the click.
 pub fn preview_click_event(mode : Mode, inside_preview~ : Bool) -> Event? {
   match mode {
-    VoicePreview(_, preview_id~) =>
+    VoicePreview(preview_id~, ..) =>
       if inside_preview {
         Some(EditVoicePreview)
       } else {
@@ -899,9 +923,10 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
       Drafting(draft, queue_open~, view~) =>
         step_drafting(w, draft, queue_open, view, event)
       VoiceSetup(draft, save~) => step_voice_setup(w, draft, save, event)
-      Recording(draft, dest~, latched~, down_ms~) =>
-        step_recording(w, draft, dest, latched, down_ms, event)
-      Transcribing(draft, dest~) => step_transcribing(w, draft, dest, event)
+      Recording(draft, closed~, dest~, latched~, down_ms~) =>
+        step_recording(w, draft, closed, dest, latched, down_ms, event)
+      Transcribing(draft, closed~, dest~) =>
+        step_transcribing(w, draft, closed, dest, event)
       _ => None
     }
   }

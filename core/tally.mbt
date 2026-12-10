@@ -108,11 +108,11 @@ pub fn tick_widths(notes : Array[Note]) -> Array[Double] {
 /// and no paste/clear undo is pending.
 pub fn tally_for(world : World) -> Tally? {
   match world.mode {
-    PasteToast(archive, ..) =>
-      if archive.notes.is_empty() {
-        None
-      } else {
-        Some(Undo(tick_widths(archive.notes)))
+    PasteToast(..) =>
+      match world.undo {
+        Some({ notes, .. }) if !notes.is_empty() =>
+          Some(Undo(tick_widths(notes)))
+        _ => None
       }
     _ => {
       let notes = world.active_stack().notes

@@ -156,6 +156,8 @@ pub fn speech_amp(Double) -> Double
 
 pub let speech_floor : Double
 
+pub let split_failed_copied : String
+
 pub let stack_count : Int32
 
 pub fn stack_json(Array[Note]) -> String
@@ -520,10 +522,10 @@ pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   VoiceSetup(Draft, save~ : Bool)
-  Recording(Draft, dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
-  Transcribing(Draft, dest~ : VoiceDest)
-  VoicePreview(Note, preview_id~ : Int32)
-  PasteToast(PasteArchive, toast_id~ : Int32)
+  Recording(Draft, closed~ : Array[Slice], dest~ : VoiceDest, latched~ : Bool, down_ms~ : Int64)
+  Transcribing(Draft, closed~ : Array[Slice], dest~ : VoiceDest)
+  VoicePreview(stack~ : StackId, index~ : Int32, preview_id~ : Int32)
+  PasteToast(toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
 pub fn Mode::is_queue_open(Self) -> Bool
@@ -593,13 +595,6 @@ pub fn PassageTie::should_follow(Self, awaiting_exact~ : Bool) -> Bool
 pub fn PassageTie::uses_underline(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
-pub(all) struct PasteArchive {
-  stack : StackId
-  notes : Array[Note]
-  cleared : Bool
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum Pin {
   BottomCentre
   TopLeft
@@ -607,6 +602,12 @@ pub(all) enum Pin {
 }
 pub fn Pin::grow_shift(Self, Double, Double) -> (Double, Double)
 pub fn Pin::rest(Self, canvas_w~ : Double, canvas_h~ : Double, margin~ : Double, w~ : Double, h~ : Double) -> PanelFrame
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Record {
+  stacks : FixedArray[Stack]
+  config : Config
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SelectionWatch {
@@ -654,8 +655,8 @@ pub(all) struct Stack {
 }
 pub fn Stack::default_all() -> FixedArray[Self]
 pub fn Stack::empty() -> Self
-pub fn Stack::pop_note(Self) -> (Self, Note?)
 pub fn Stack::push_note(Self, Note) -> Self
+pub fn Stack::remove_note(Self, Int32) -> (Self, Note?)
 pub fn Stack::with_notes(Self, Array[Note]) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -717,6 +718,13 @@ pub fn Underline::shows_dot(Self) -> Bool
 pub fn Underline::shows_spinner(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Undo {
+  stack : StackId
+  notes : Array[Note]
+  cleared : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Voice {
   NotLoaded
   Preparing
@@ -750,19 +758,18 @@ pub fn VoiceModel::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct World {
-  stacks : FixedArray[Stack]
+  record : Record
   active : StackId
   mode : Mode
   meter : Meter
   take : Int32
-  config : Config
   voice : Voice
-  paste_archive : PasteArchive?
+  undo : Undo?
   toast_seq : Int32
-  slices : Array[Slice]
 }
 pub fn World::active_stack(Self) -> Stack
 pub fn World::default() -> Self
+pub fn World::preview_note(Self) -> Note?
 pub fn World::stack(Self, StackId) -> Stack
 pub fn World::wants_warm_mic(Self) -> Bool
 pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self

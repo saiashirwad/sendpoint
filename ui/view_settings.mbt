@@ -15,7 +15,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     // One raised key per key of the shortcut; an unset one is a recessed
     // well reading "off", and the recorder is a lit well.
     let control : @Ui.ViewNode[CardMsg, @Ui.NoEnv] = match
-      (is_rec, m.world.config.key(action)) {
+      (is_rec, m.world.record.config.key(action)) {
       (true, _) =>
         keycap(
           theme=t,
@@ -74,7 +74,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     text : String,
     idx : Int32,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-    let selected = m.world.config.voice_model == value
+    let selected = m.world.record.config.voice_model == value
     // The sphere is always there, lit only on the chosen model, so the label
     // keeps its nodes when the choice moves.
     let label = @UiNative.hstack(
@@ -119,7 +119,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     a : @core.Appearance,
     idx : Int32,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
-    let selected = m.world.config.appearance == a
+    let selected = m.world.record.config.appearance == a
     let text = match a {
       System => "System"
       Light => "Light"
@@ -169,7 +169,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         "Dictate",
         "Hold to type speech into any app",
         @UiNative.pressable(on_press=ToggleDictate, testid="dictate-toggle", [
-          match m.world.config.dictate {
+          match m.world.record.config.dictate {
             Some(key) =>
               keycap(
                 theme=t,

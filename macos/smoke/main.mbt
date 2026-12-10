@@ -264,20 +264,19 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     mock.pasted == [expected_paste] &&
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.is_empty() &&
-    ctrl.world.paste_archive is Some(_),
+    ctrl.world.undo is Some(_),
     root,
     "paste with archive and persisted clear",
   )
   ctrl.send(@core.UndoPaste)
   smoke_require(
-    ctrl.world.stack(sid(0)).notes.length() == 2 &&
-    ctrl.world.paste_archive is None,
+    ctrl.world.stack(sid(0)).notes.length() == 2 && ctrl.world.undo is None,
     root,
     "undo paste restores queue",
   )
   ctrl.send(@core.Clear)
   smoke_require(
-    ctrl.world.mode is @core.PasteToast(_, ..) &&
+    ctrl.world.mode is @core.PasteToast(..) &&
     ctrl.world.stack(sid(0)).notes.is_empty(),
     root,
     "clear enters undoable PasteToast",
@@ -309,6 +308,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     ctrl.world.mode ==
     @core.Transcribing(
+      closed=[],
       @core.Draft::new(target=Passage("Fallback speech quote")),
       dest=@core.IntoStack,
     ) &&
@@ -357,6 +357,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     ctrl.world.mode ==
     @core.Recording(
+      closed=[],
       @core.Draft::new(target=Passage("Q2")),
       dest=@core.IntoStack,
       latched=true,
@@ -851,15 +852,13 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     emit_hook.val = fn(_) { () }
 
-    let w_preview : @core.World = {
-      ..w_draft,
-      mode: @core.VoicePreview(
-        @core.Note::new(
-          body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
-        ),
-        preview_id=1,
+    let w_preview = with_preview(
+      w_draft,
+      @core.Note::new(
+        body="PasteText restores the prior clipboard and supports Cmd+Z undo.",
       ),
-    }
+      1,
+    )
     panels.render(w_preview)
     panels.flush()
     if cs.node_by_testid("voice-preview-banner") is None {
@@ -961,7 +960,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     // Expiring the toast while the stack is empty hides the tally.
     let paste_toast_id = match w_pasted.mode {
-      PasteToast(_, toast_id~) => toast_id
+      PasteToast(toast_id~) => toast_id
       _ => -1
     }
     let (w_expired, _) = @core.step(
@@ -1025,7 +1024,10 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         picked.val = Some(a)
         panels.render({
           ..w_settings,
-          config: { ..w_settings.config, appearance: a, },
+          record: {
+            ..w_settings.record,
+            config: { ..w_settings.record.config, appearance: a, },
+          },
         })
       }
     }
@@ -1070,6 +1072,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let mut w_rec : @core.World = {
       ..w_draft,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(target=Passage(rec_quote), body=""),
         dest=@core.IntoStack,
         latched=true,
@@ -1095,6 +1098,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_trans : @core.World = {
       ..w_rec,
       mode: @core.Transcribing(
+        closed=[],
         @core.Draft::new(target=Passage(rec_quote), body=""),
         dest=@core.IntoStack,
       ),
@@ -1129,6 +1133,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render({
       ..w_rec,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(body=""),
         dest=@core.IntoStack,
         latched=true,
@@ -1157,6 +1162,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     let w_dictate : @core.World = {
       ..w_rec,
       mode: @core.Recording(
+        closed=[],
         dictate_draft,
         dest=@core.IntoApp(editable=true),
         latched=false,
@@ -1185,7 +1191,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     dictate_shot("paused")
     panels.render({
       ..w_dictate,
-      mode: @core.Transcribing(dictate_draft, dest=@core.IntoApp(editable=true)),
+      mode: @core.Transcribing(
+        closed=[],
+        dictate_draft,
+        dest=@core.IntoApp(editable=true),
+      ),
     })
     if panels.card_shown() ||
       !(panels.underline_state() is Some(Busy(_, seconds=4))) {
@@ -1287,16 +1297,14 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
 
     // The transcript, read-only in the note under the passage.
-    let w_preview_note : @core.World = {
-      ..w_draft,
-      mode: @core.VoicePreview(
-        @core.Note::new(
-          anchor=Passage(rec_quote),
-          body="Paste should restore the clipboard it replaced.",
-        ),
-        preview_id=2,
+    let w_preview_note = with_preview(
+      w_draft,
+      @core.Note::new(
+        anchor=Passage(rec_quote),
+        body="Paste should restore the clipboard it replaced.",
       ),
-    }
+      2,
+    )
     panels.render(w_preview_note)
     panels.flush()
     if panels.underline_state() is Some(_) ||
@@ -1422,6 +1430,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render({
       ..w_rec,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(body="", target=Element(share)),
         dest=@core.IntoStack,
         latched=true,
@@ -1523,6 +1532,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         ..w_rec,
         meter: @core.Meter::empty(),
         mode: @core.Recording(
+          closed=[],
           @core.Draft::new(target=Passage(rec_quote), body=""),
           dest=@core.IntoStack,
           latched=true,
@@ -1680,6 +1690,7 @@ fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
       ..@core.World::default(),
       voice: @core.Ready,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(target=Passage("the selected passage"), body=""),
         dest=@core.IntoStack,
         latched=true,
@@ -2013,6 +2024,7 @@ fn main {
         ..@core.World::default(),
         voice: @core.Ready,
         mode: @core.Recording(
+          closed=[],
           @core.Draft::new(target=Passage("two\nlines"), body=""),
           dest=@core.IntoStack,
           latched=true,
@@ -2196,4 +2208,18 @@ fn main {
     "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --state-shots DIR | --compare-shots BASE CURR OUT | --film OUT_BASE]",
   )
   @sys.sp_exit(2)
+}
+
+///|
+/// `w` showing a voice preview of `note`, saved at the end of its active queue.
+fn with_preview(
+  w : @core.World,
+  note : @core.Note,
+  preview_id : Int32,
+) -> @core.World {
+  let index = w.active_stack().notes.length()
+  {
+    ..w.with_active_stack(fn(s) { s.push_note(note) }),
+    mode: @core.VoicePreview(stack=w.active, index~, preview_id~),
+  }
 }

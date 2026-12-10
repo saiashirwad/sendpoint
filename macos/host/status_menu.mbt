@@ -83,7 +83,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   self.tray.set_title(title)
 
   let ax_trusted = @sys.sp_ax_trusted(false)
-  let has_undo = world.paste_archive is Some(_)
+  let has_undo = world.undo is Some(_)
   let key_buf = StringBuilder()
   let mode_tag = if world.mode == Idle { "idle" } else { "busy" }
   key_buf.write_string(
@@ -93,7 +93,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     let s = world.stack(id)
     key_buf.write_string("\{s.notes.length()},")
   }
-  for sc in world.config.keys {
+  for sc in world.record.config.keys {
     match sc {
       Some(s) => key_buf.write_string("\{s.code}:\{s.mods.bits()},")
       None => key_buf.write_string("none,")
@@ -131,10 +131,10 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     },
     enabled=active_count > 0 && world.mode == Idle,
   )
-  apply_shortcut(paste_item, world.config.key(Paste))
+  apply_shortcut(paste_item, world.record.config.key(Paste))
 
-  if world.paste_archive is Some(archive) {
-    let undo_label = if archive.cleared {
+  if world.undo is Some(undo) {
+    let undo_label = if undo.cleared {
       "Undo Last Clear"
     } else {
       "Undo Last Paste"

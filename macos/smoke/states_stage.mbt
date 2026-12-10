@@ -451,6 +451,7 @@ fn run_states_stage(
     let mut w_rec : @core.World = {
       ..base,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(target=Passage(passage_line), body=""),
         dest=@core.IntoStack,
         latched=true,
@@ -507,16 +508,14 @@ fn run_states_stage(
 
     // 4. Transcript beside passage (read-only slim note with `␣ edit`)
     underline_view.hide()
-    let w_preview : @core.World = {
-      ..base,
-      mode: @core.VoicePreview(
-        @core.Note::new(
-          anchor=Passage(passage_line),
-          body="Restore the prior clipboard after Cmd+V completes.",
-        ),
-        preview_id=1,
+    let w_preview = with_preview(
+      base,
+      @core.Note::new(
+        anchor=Passage(passage_line),
+        body="Restore the prior clipboard after Cmd+V completes.",
       ),
-    }
+      1,
+    )
     ignore(
       render_card_state(
         {
@@ -614,6 +613,7 @@ fn run_states_stage(
     let mut w_pill : @core.World = {
       ..base,
       mode: @core.Recording(
+        closed=[],
         @core.Draft::new(target=Passage(passage_line), body=""),
         dest=@core.IntoStack,
         latched=true,

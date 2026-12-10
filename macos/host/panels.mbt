@@ -386,7 +386,8 @@ pub fn card_width_for_world(
     Notice(text, ..) =>
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
     Recording(_, ..) | Transcribing(_, ..) => @ui.capsule_width
-    VoicePreview(note, ..) => @ui.preview_capsule_size(note).0
+    VoicePreview(..) if world.preview_note() is Some(note) =>
+      @ui.preview_capsule_size(note).0
     _ => @ui.note_max_width
   }
 }
@@ -400,8 +401,8 @@ fn mode_needs_key(mode : @core.Mode) -> Bool {
     Idle
     | Recording(_, ..)
     | Transcribing(_, ..)
-    | VoicePreview(_, ..)
-    | PasteToast(_, ..)
+    | VoicePreview(..)
+    | PasteToast(..)
     | Notice(_, ..) => false
   }
 }
@@ -417,7 +418,8 @@ pub fn card_height_for_world(
   if @ui.shows_note(world, tie.uses_underline()) {
     let quote = match world.mode {
       Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
-      VoicePreview(note, ..) => note.quote()
+      VoicePreview(..) =>
+        world.preview_note().map(fn(note) { note.quote() }).unwrap_or("")
       _ => ""
     }
     return @ui.note_height(
@@ -428,7 +430,8 @@ pub fn card_height_for_world(
   match world.mode {
     Notice(_, ..) => return 36.0
     Recording(_, ..) | Transcribing(_, ..) => return @ui.capsule_height
-    VoicePreview(note, ..) => return @ui.preview_capsule_size(note).1
+    VoicePreview(..) if world.preview_note() is Some(note) =>
+      return @ui.preview_capsule_size(note).1
     _ => ()
   }
   let pad = 16.0 + 13.0
@@ -1209,7 +1212,7 @@ fn theme_for(appearance : @core.Appearance) -> @ui.Theme {
 /// every surface when it changes. True when it changed.
 fn Panels::sync_theme(self : Panels) -> Bool {
   let appearance = match self.last_world {
-    Some(w) => w.config.appearance
+    Some(w) => w.record.config.appearance
     None => System
   }
   let theme = self.theme_override.unwrap_or(theme_for(appearance))
@@ -1288,13 +1291,13 @@ fn Panels::summon_origin(self : Panels) -> @CoreFoundation.CGPoint {
 /// reports a selection but no bounds, nothing (bottom centre) when the note
 /// has no quote. Only exact geometry sets `beside_passage`; exact and usable
 /// approximate geometry set `uses_underline`.
-fn Panels::tie_card(self : Panels, mode : @core.Mode) -> Unit {
-  if mode_element(mode) is Some(anchor) {
+fn Panels::tie_card(self : Panels, world : @core.World) -> Unit {
+  if mode_element(world.mode) is Some(anchor) {
     self.tie_element(anchor)
     return
   }
   self.passage_is_element = false
-  let has_quote = self.rail is Some(_) && rail_wanted(mode)
+  let has_quote = self.rail is Some(_) && rail_wanted(world)
   let snap = match self.rail {
     Some(rail) if has_quote => rail.snapshot()
     _ => None
@@ -1517,7 +1520,7 @@ fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
     Some(Floor)
   } else {
     match self.passage_last_line() {
-      Some(line) if rail_wanted(world.mode) => Some(Under(line))
+      Some(line) if rail_wanted(world) => Some(Under(line))
       _ => None
     }
   }
@@ -1845,7 +1848,7 @@ fn Panels::aim(self : Panels) -> Unit {
     }
   }
   let allow = match self.last_world {
-    Some(w) => w.config.browser_enhanced_accessibility
+    Some(w) => w.record.config.browser_enhanced_accessibility
     None => true
   }
   guard element_at(pt.0, pt.1, allow_enhanced_ui=allow) is Some(next) else {
@@ -1938,13 +1941,17 @@ pub fn Panels::ring_shown(self : Panels) -> Bool {
 
 ///|
 /// Modes whose card is about the captured selection.
-pub fn rail_wanted(mode : @core.Mode) -> Bool {
-  match mode {
+pub fn rail_wanted(world : @core.World) -> Bool {
+  match world.mode {
     Recording(d, ..)
     | Transcribing(d, ..)
     | Drafting(d, ..)
     | VoiceSetup(d, ..) => !d.quote().is_empty()
-    VoicePreview(note, ..) => !note.quote().is_empty()
+    VoicePreview(..) =>
+      world
+      .preview_note()
+      .map(fn(note) { !note.quote().is_empty() })
+      .unwrap_or(false)
     _ => false
   }
 }
@@ -1979,6 +1986,7 @@ fn Panels::sync_rail(
 ///|
 pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   let true_prev_mode = self.current_mode.val
+  let prev_world = self.last_world
   let was_visible = self.card_visible
   // Visibility-based previous mode is only for the card's motion (summon vs
   // morph); starting a note and capturing the selection always use
@@ -2009,7 +2017,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.sync_rail(
     true_prev_mode,
     world.mode,
-    allow_enhanced_ui=world.config.browser_enhanced_accessibility,
+    allow_enhanced_ui=world.record.config.browser_enhanced_accessibility,
   )
   let transition = @core.classify_transition(
     prev=motion_prev_mode,
@@ -2022,7 +2030,8 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   // not morph across the screen: the old card is cut and the new one summoned.
   let mut fresh = !was_visible && !self.on_screen
   let starts_note = @core.note_starts(prev=true_prev_mode, next=world.mode)
-  let gained_quote = !rail_wanted(true_prev_mode) && rail_wanted(world.mode)
+  let gained_quote = !prev_world.map(rail_wanted).unwrap_or(false) &&
+    rail_wanted(world)
   if !self.offscreen &&
     !@core.mode_hides_card(world.mode) &&
     (
@@ -2032,7 +2041,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       (@core.mode_ends_note(world.mode) && !was_shown && !self.on_screen)
     ) {
     let old_pin = self.pin
-    self.tie_card(world.mode)
+    self.tie_card(world)
     // A take that split onto a new passage hops without flashing the card:
     // `sync_underline` below re-anchors the same tab, meter and timer.
     if !fresh &&

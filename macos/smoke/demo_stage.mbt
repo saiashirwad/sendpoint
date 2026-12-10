@@ -308,7 +308,7 @@ fn stage_card_target(
   if @core.mode_hides_card(world.mode) {
     return None
   }
-  let beside = passage is Some(_) && @host.rail_wanted(world.mode)
+  let beside = passage is Some(_) && @host.rail_wanted(world)
   if beside {
     match @core.underline_for(world.mode, world.voice, world.meter) {
       Some(u) if u.hides_card() => return None
@@ -969,7 +969,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         active_passage.val = None
       } else if @core.note_starts(prev=prev_w.mode, next=w.mode) ||
         active_passage.val is None {
-        if @host.rail_wanted(w.mode) && st.val.sel_len > 0 {
+        if @host.rail_wanted(w) && st.val.sel_len > 0 {
           active_passage.val = query_selection_rects(
             st.val.sel_start,
             st.val.sel_len,
@@ -1107,7 +1107,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
       let w = st.val.world
       // 1. Voice underline beside the passage's last line.
-      let under_now = match (active_passage.val, @host.rail_wanted(w.mode)) {
+      let under_now = match (active_passage.val, @host.rail_wanted(w)) {
         (Some((_, last_line)), true) =>
           @core.underline_for(w.mode, w.voice, w.meter).map(fn(u) {
             (u, last_line)

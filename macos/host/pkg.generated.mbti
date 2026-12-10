@@ -66,7 +66,7 @@ pub fn pointer_ax_point() -> (Double, Double)
 
 pub fn rail_query_counts() -> (Int32, Int32)
 
-pub fn rail_wanted(@core.Mode) -> Bool
+pub fn rail_wanted(@core.World) -> Bool
 
 pub fn read_text_file(String) -> String?
 

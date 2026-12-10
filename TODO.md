@@ -6,7 +6,7 @@ Consolidating 5 split surfaces (CardApp, Readout HUD, External `.md` Editor, Raw
 - [x] Add panel surface state (`PanelView`: `Capture` | `StackDrawer` | `Settings`) and `VoicePreview` / `PasteToast` state to `World`
 - [x] Add detachable excerpt support on `Draft` (`Target::Free` + `shadow_quote`, `DetachExcerpt` / `ReattachExcerpt`)
 - [x] Add inline stack mutation events (`EditNote`, `DeleteNote`); `RenameStack` / `SetStackPrompt` and per-stack prompts were never built
-- [x] Add 1-slot `paste_archive` + `UndoPaste` event and remove `readout` / `readouts` / `ExpireReadout` / `ReadoutElapsed`
+- [x] Add 1-slot `undo` + `UndoPaste` event and remove `readout` / `readouts` / `ExpireReadout` / `ReadoutElapsed`
 - [x] Update default global shortcuts from 9 chords to 3 (`⌃⌘N` Capture, `⌘E` Speak, `⌃⌘V` Paste) and add `SetShortcut` / `SetVoiceModel` events
 - [x] Update and expand `core/step_test.mbt` to cover all new transitions
 
