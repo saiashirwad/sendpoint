@@ -1279,6 +1279,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
         st.val.world,
         @core.Final(
           take=st.val.world.take,
+          heard=true,
           "Don't put tokens in localStorage — use an HttpOnly cookie instead.",
         ),
       ).0,

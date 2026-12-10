@@ -95,7 +95,7 @@ fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
     2 => @core.Quoted(text)
     3 => @core.SpeakUp(now_ms=n.to_int64())
     4 => @core.SpeakStopNow
-    5 => @core.Final(take=pos_mod(n, 5), text)
+    5 => @core.Final(take=pos_mod(n, 5), heard=n % 2 == 0, text)
     6 => @core.Edit(text)
     7 => @core.DetachExcerpt
     8 => @core.ReattachExcerpt

@@ -88,7 +88,7 @@ pub fn sp_speech_start(Int32) -> Unit
 
 pub fn sp_speech_stop(Int32, String, Int32) -> Unit
 
-pub fn sp_transcribe_file(String, String) -> Result[String, String]
+pub fn sp_transcribe_file(String, String) -> Result[(Bool, String), String]
 
 // Errors
 
@@ -97,7 +97,7 @@ pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
-  SpeechFinal(take~ : Int32, text~ : String)
+  SpeechFinal(take~ : Int32, heard~ : Bool, text~ : String)
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 

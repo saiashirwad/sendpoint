@@ -51,6 +51,18 @@ static const SherpaOnnxOfflineRecognizerResult *(*fn_get_result)(
     const SherpaOnnxOfflineStream *) = NULL;
 static void (*fn_destroy_result)(
     const SherpaOnnxOfflineRecognizerResult *) = NULL;
+static const SherpaOnnxVoiceActivityDetector *(*fn_create_vad)(
+    const SherpaOnnxVadModelConfig *, float) = NULL;
+static void (*fn_destroy_vad)(const SherpaOnnxVoiceActivityDetector *) = NULL;
+static void (*fn_vad_accept)(const SherpaOnnxVoiceActivityDetector *,
+                             const float *, int32_t) = NULL;
+static int32_t (*fn_vad_empty)(const SherpaOnnxVoiceActivityDetector *) = NULL;
+static const SherpaOnnxSpeechSegment *(*fn_vad_front)(
+    const SherpaOnnxVoiceActivityDetector *) = NULL;
+static void (*fn_vad_pop)(const SherpaOnnxVoiceActivityDetector *) = NULL;
+static void (*fn_vad_flush)(const SherpaOnnxVoiceActivityDetector *) = NULL;
+static void (*fn_vad_reset)(const SherpaOnnxVoiceActivityDetector *) = NULL;
+static void (*fn_destroy_segment)(const SherpaOnnxSpeechSegment *) = NULL;
 
 static int sp_file_exists(const char *path) {
   if (path == NULL || path[0] == '\0') return 0;
@@ -132,6 +144,25 @@ static int sp_ensure_asr_loaded(void) {
       dlsym(s_sherpa_handle, "SherpaOnnxGetOfflineStreamResult");
   fn_destroy_result = (void (*)(const SherpaOnnxOfflineRecognizerResult *))
       dlsym(s_sherpa_handle, "SherpaOnnxDestroyOfflineRecognizerResult");
+  fn_create_vad = (const SherpaOnnxVoiceActivityDetector *(*)(
+      const SherpaOnnxVadModelConfig *, float))
+      dlsym(s_sherpa_handle, "SherpaOnnxCreateVoiceActivityDetector");
+  fn_destroy_vad = (void (*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxDestroyVoiceActivityDetector");
+  fn_vad_accept = (void (*)(const SherpaOnnxVoiceActivityDetector *, const float *, int32_t))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorAcceptWaveform");
+  fn_vad_empty = (int32_t (*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorEmpty");
+  fn_vad_front = (const SherpaOnnxSpeechSegment *(*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorFront");
+  fn_vad_pop = (void (*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorPop");
+  fn_vad_flush = (void (*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorFlush");
+  fn_vad_reset = (void (*)(const SherpaOnnxVoiceActivityDetector *))
+      dlsym(s_sherpa_handle, "SherpaOnnxVoiceActivityDetectorReset");
+  fn_destroy_segment = (void (*)(const SherpaOnnxSpeechSegment *))
+      dlsym(s_sherpa_handle, "SherpaOnnxDestroySpeechSegment");
 
   return (fn_create_recognizer && fn_destroy_recognizer && fn_create_stream &&
           fn_destroy_stream && fn_accept_waveform && fn_decode_stream &&
@@ -195,6 +226,9 @@ static int s_take_cold = 0;
 static pthread_mutex_t s_engine_mu = PTHREAD_MUTEX_INITIALIZER;
 static const SherpaOnnxOfflineRecognizer *s_asr_engine = NULL;
 static int s_asr_is_qwen3 = 0;
+/* Silero VAD next to the recognizer, under s_engine_mu; NULL when its model
+   could not be fetched (takes then pass on the level gate alone). */
+static const SherpaOnnxVoiceActivityDetector *s_vad = NULL;
 static _Atomic int32_t s_load_gen = 0;
 
 static void sp_take_append_locked(const float *data, size_t count) {
@@ -531,6 +565,9 @@ typedef struct {
   int is_qwen3;
 } sp_model_spec_t;
 
+#define SP_VAD_FILE "silero_vad.onnx"
+#define SP_VAD_URL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+
 static sp_model_spec_t sp_resolve_model_spec(const char *model_id) {
   if (model_id != NULL && strstr(model_id, "qwen3") != NULL) {
     sp_model_spec_t s = {
@@ -639,6 +676,59 @@ didCompleteWithError:(NSError *)error {
 
 @end
 
+/* Downloads `url` to `dest_path`, reporting progress. Returns 0 with
+   `err_buf` set on failure, or with it empty when a newer load superseded
+   this one. */
+static int sp_download_url(const char *url_str,
+                           NSString *dest_path,
+                           int32_t gen,
+                           char *err_buf,
+                           size_t err_cap) {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  [fm removeItemAtPath:dest_path error:nil];
+  sp_evt_push(SP_EVT_VOICE_STATE, 1, 0, "");
+
+  SpModelDownloader *dl = [[SpModelDownloader alloc] init];
+  dl->_gen = gen;
+  dl->_lastPct = 0;
+  dl->_sem = dispatch_semaphore_create(0);
+  dl->_destArchivePath = [dest_path retain];
+  dl->_errorMsg = nil;
+  dl->_ok = NO;
+
+  NSOperationQueue *q = [[NSOperationQueue alloc] init];
+  q.maxConcurrentOperationCount = 1;
+  NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+  cfg.timeoutIntervalForRequest = 30.0;
+  cfg.timeoutIntervalForResource = 1800.0;
+  NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg delegate:dl delegateQueue:q];
+  NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:url_str]];
+  NSURLSessionDownloadTask *task = [sess downloadTaskWithURL:url];
+  [task resume];
+
+  dispatch_semaphore_wait(dl->_sem, DISPATCH_TIME_FOREVER);
+  [sess finishTasksAndInvalidate];
+  [q release];
+
+  BOOL ok = dl->_ok;
+  NSString *errMsg = dl->_errorMsg ? [dl->_errorMsg autorelease] : nil;
+  [dl->_destArchivePath release];
+  dispatch_release(dl->_sem);
+  [dl release];
+
+  if (atomic_load(&s_load_gen) != gen) {
+    [fm removeItemAtPath:dest_path error:nil];
+    return 0;
+  }
+  if (!ok) {
+    [fm removeItemAtPath:dest_path error:nil];
+    snprintf(err_buf, err_cap, "%s",
+             errMsg ? [errMsg UTF8String] : "Voice model download failed");
+    return 0;
+  }
+  return 1;
+}
+
 static int sp_download_and_extract(const sp_model_spec_t *spec,
                                    const char *models_root,
                                    const char *final_dir,
@@ -661,49 +751,8 @@ static int sp_download_and_extract(const sp_model_spec_t *spec,
         [NSString stringWithFormat:@".download-%d.tar.bz2", gen]];
     NSString *stagePath = [rootPath stringByAppendingPathComponent:
         [NSString stringWithFormat:@".stage-%d", gen]];
-    [fm removeItemAtPath:archivePath error:nil];
     [fm removeItemAtPath:stagePath error:nil];
-
-    sp_evt_push(SP_EVT_VOICE_STATE, 1, 0, "");
-
-    SpModelDownloader *dl = [[SpModelDownloader alloc] init];
-    dl->_gen = gen;
-    dl->_lastPct = 0;
-    dl->_sem = dispatch_semaphore_create(0);
-    dl->_destArchivePath = [archivePath retain];
-    dl->_errorMsg = nil;
-    dl->_ok = NO;
-
-    NSOperationQueue *q = [[NSOperationQueue alloc] init];
-    q.maxConcurrentOperationCount = 1;
-    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    cfg.timeoutIntervalForRequest = 30.0;
-    cfg.timeoutIntervalForResource = 1800.0;
-    NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg delegate:dl delegateQueue:q];
-    NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:spec->url]];
-    NSURLSessionDownloadTask *task = [sess downloadTaskWithURL:url];
-    [task resume];
-
-    dispatch_semaphore_wait(dl->_sem, DISPATCH_TIME_FOREVER);
-    [sess finishTasksAndInvalidate];
-    [q release];
-
-    BOOL ok = dl->_ok;
-    NSString *errMsg = dl->_errorMsg ? [dl->_errorMsg autorelease] : nil;
-    [dl->_destArchivePath release];
-    dispatch_release(dl->_sem);
-    [dl release];
-
-    if (atomic_load(&s_load_gen) != gen) {
-      [fm removeItemAtPath:archivePath error:nil];
-      return 0;
-    }
-    if (!ok) {
-      [fm removeItemAtPath:archivePath error:nil];
-      snprintf(err_buf, err_cap, "%s",
-               errMsg ? [errMsg UTF8String] : "Voice model download failed");
-      return 0;
-    }
+    if (!sp_download_url(spec->url, archivePath, gen, err_buf, err_cap)) return 0;
 
     sp_evt_push(SP_EVT_VOICE_STATE, 0, 0, "");
     [fm createDirectoryAtPath:stagePath withIntermediateDirectories:YES attributes:nil error:nil];
@@ -792,6 +841,48 @@ static void sp_models_root(char *out, size_t cap) {
   snprintf(out, cap, "%s/Library/Caches/app.sendpoint/models", home);
 }
 
+/* Silero VAD as Hex tunes it for dictation: speech above 0.4, at least
+   160 ms of it. Segments close after 100 ms of silence so the pause chunker
+   sees every pause; long runs are pushed to split near 20 s. */
+static const SherpaOnnxVoiceActivityDetector *sp_load_vad(const char *models_root, int32_t gen) {
+  if (fn_create_vad == NULL || fn_destroy_vad == NULL || fn_vad_accept == NULL ||
+      fn_vad_empty == NULL || fn_vad_front == NULL || fn_vad_pop == NULL ||
+      fn_vad_flush == NULL || fn_vad_reset == NULL || fn_destroy_segment == NULL) {
+    return NULL;
+  }
+  char path[2048];
+  snprintf(path, sizeof(path), "%s/%s", models_root, SP_VAD_FILE);
+  if (!sp_file_exists(path)) {
+    char err[512];
+    err[0] = '\0';
+    @autoreleasepool {
+      NSString *part = [NSString stringWithFormat:@"%s/.%s-%d.part", models_root, SP_VAD_FILE, gen];
+      if (sp_download_url(SP_VAD_URL, part, gen, err, sizeof(err))) {
+        [[NSFileManager defaultManager] moveItemAtPath:part
+                                                toPath:[NSString stringWithUTF8String:path]
+                                                 error:nil];
+      }
+      [[NSFileManager defaultManager] removeItemAtPath:part error:nil];
+    }
+    if (!sp_file_exists(path)) {
+      fprintf(stderr, "Voice activity model unavailable: %s\n", err[0] ? err : "download failed");
+      return NULL;
+    }
+  }
+  SherpaOnnxVadModelConfig cfg;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.silero_vad.model = path;
+  cfg.silero_vad.threshold = 0.4f;
+  cfg.silero_vad.min_silence_duration = 0.1f;
+  cfg.silero_vad.min_speech_duration = 0.16f;
+  cfg.silero_vad.window_size = 512;
+  cfg.silero_vad.max_speech_duration = 20.0f;
+  cfg.sample_rate = SP_RATE;
+  cfg.num_threads = 1;
+  cfg.provider = "cpu";
+  return fn_create_vad(&cfg, 120.0f);
+}
+
 /* Loads `repo` (downloading it first when missing) as the active recognizer.
    Returns 0 with `err` set on failure, or with `err` empty when a newer load
    superseded this one. */
@@ -821,14 +912,18 @@ static int sp_load_model_sync(const char *repo, int32_t gen, char *err, size_t e
     snprintf(err, err_cap, "Voice model unavailable: load failed");
     return 0;
   }
+  const SherpaOnnxVoiceActivityDetector *vad = sp_load_vad(models_root, gen);
   if (atomic_load(&s_load_gen) != gen) {
     fn_destroy_recognizer(engine);
+    if (vad != NULL) fn_destroy_vad(vad);
     return 0;
   }
   pthread_mutex_lock(&s_engine_mu);
   if (s_asr_engine != NULL) fn_destroy_recognizer(s_asr_engine);
+  if (s_vad != NULL) fn_destroy_vad(s_vad);
   s_asr_engine = engine;
   s_asr_is_qwen3 = spec.is_qwen3;
+  s_vad = vad;
   pthread_mutex_unlock(&s_engine_mu);
   return 1;
 }
@@ -852,7 +947,9 @@ int32_t mbt_sp_speech_model_cached(const char *repo) {
   char model_dir[2048];
   sp_models_root(models_root, sizeof(models_root));
   snprintf(model_dir, sizeof(model_dir), "%s/%s", models_root, spec.id);
-  return sp_model_dir_ready(model_dir, spec.is_qwen3) ? 1 : 0;
+  char vad_path[2048];
+  snprintf(vad_path, sizeof(vad_path), "%s/%s", models_root, SP_VAD_FILE);
+  return sp_model_dir_ready(model_dir, spec.is_qwen3) && sp_file_exists(vad_path) ? 1 : 0;
 }
 
 void *mbt_sp_default_voice_model(void) {
@@ -1030,17 +1127,221 @@ static char *sp_decode_clip_locked(const float *samples, size_t len) {
   return trimmed;
 }
 
-/* The whole post-capture path for one take's 16 kHz samples. Returns 0 when
-   no voice model is loaded; otherwise `*text_out` is the transcript
-   (malloc'd, possibly NULL for nothing). */
-static int sp_transcribe(const float *samples, size_t len, char **text_out) {
+/* Hex's level gate over 30 ms windows: a take is worth transcribing when its
+   loudest window reaches -50 dBFS, or when it holds 180 ms of energy 12 dB
+   over its own noise floor (then only if the VAD also hears speech). */
+#define SP_GATE_WINDOW 480
+#define SP_GATE_FIXED_DBFS (-50.0)
+#define SP_GATE_RELATIVE_MARGIN_DB 12.0
+#define SP_GATE_RELATIVE_FLOOR_DBFS (-66.0)
+#define SP_GATE_SUSTAINED_WINDOWS 6
+#define SP_GATE_LEVEL_FLOOR_DBFS (-120.0)
+
+typedef enum { SP_GATE_SILENT, SP_GATE_RELATIVE, SP_GATE_LOUD } sp_gate_t;
+
+static int sp_cmp_double(const void *a, const void *b) {
+  double x = *(const double *)a, y = *(const double *)b;
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+static sp_gate_t sp_level_gate(const float *samples, size_t len) {
+  size_t n = (len + SP_GATE_WINDOW - 1) / SP_GATE_WINDOW;
+  if (n == 0) return SP_GATE_SILENT;
+  double *levels = (double *)malloc(n * sizeof(double));
+  double *audible = (double *)malloc(n * sizeof(double));
+  if (levels == NULL || audible == NULL) {
+    free(levels);
+    free(audible);
+    return SP_GATE_LOUD;
+  }
+  double loudest = SP_GATE_LEVEL_FLOOR_DBFS;
+  size_t n_audible = 0;
+  for (size_t w = 0; w < n; w++) {
+    size_t start = w * SP_GATE_WINDOW;
+    size_t count = len - start < SP_GATE_WINDOW ? len - start : SP_GATE_WINDOW;
+    double mean = 0.0;
+    for (size_t i = 0; i < count; i++) mean += samples[start + i];
+    mean /= (double)count;
+    double var = 0.0;
+    for (size_t i = 0; i < count; i++) {
+      double d = samples[start + i] - mean;
+      var += d * d;
+    }
+    double rms = sqrt(var / (double)count);
+    double db = 20.0 * log10(rms > 1e-6 ? rms : 1e-6);
+    if (!isfinite(db) || db < SP_GATE_LEVEL_FLOOR_DBFS) db = SP_GATE_LEVEL_FLOOR_DBFS;
+    levels[w] = db;
+    if (db > loudest) loudest = db;
+    if (db > SP_GATE_LEVEL_FLOOR_DBFS) audible[n_audible++] = db;
+  }
+  sp_gate_t gate = SP_GATE_SILENT;
+  if (loudest >= SP_GATE_FIXED_DBFS) {
+    gate = SP_GATE_LOUD;
+  } else if (n_audible > 0) {
+    qsort(audible, n_audible, sizeof(double), sp_cmp_double);
+    double floor_db = audible[(n_audible - 1) / 10];
+    double threshold = floor_db + SP_GATE_RELATIVE_MARGIN_DB;
+    if (threshold < SP_GATE_RELATIVE_FLOOR_DBFS) threshold = SP_GATE_RELATIVE_FLOOR_DBFS;
+    /* One quiet window inside a run is bridged but not counted; two end it. */
+    size_t run = 0, longest = 0;
+    int bridged = 0;
+    for (size_t w = 0; w < n; w++) {
+      if (levels[w] >= threshold) {
+        run++;
+        if (run > longest) longest = run;
+        bridged = 0;
+      } else if (run == 0) {
+        bridged = 0;
+      } else if (bridged) {
+        run = 0;
+        bridged = 0;
+      } else {
+        bridged = 1;
+      }
+    }
+    if (longest >= SP_GATE_SUSTAINED_WINDOWS) gate = SP_GATE_RELATIVE;
+  }
+  free(levels);
+  free(audible);
+  return gate;
+}
+
+typedef struct {
+  size_t start;
+  size_t end;
+} sp_span_t;
+
+/* Speech segments the VAD hears in the clip; caller holds s_engine_mu and
+   frees the array. Returns -1 when no VAD is loaded. */
+static int sp_vad_segments_locked(const float *samples, size_t len, sp_span_t **out) {
+  *out = NULL;
+  if (s_vad == NULL) return -1;
+  fn_vad_reset(s_vad);
+  for (size_t i = 0; i < len; i += 512) {
+    size_t n = len - i < 512 ? len - i : 512;
+    fn_vad_accept(s_vad, samples + i, (int32_t)n);
+  }
+  fn_vad_flush(s_vad);
+  int count = 0, cap = 0;
+  sp_span_t *spans = NULL;
+  while (!fn_vad_empty(s_vad)) {
+    const SherpaOnnxSpeechSegment *seg = fn_vad_front(s_vad);
+    if (seg != NULL && seg->start >= 0 && seg->n > 0) {
+      if (count == cap) {
+        cap = cap ? cap * 2 : 16;
+        sp_span_t *next = (sp_span_t *)realloc(spans, (size_t)cap * sizeof(sp_span_t));
+        if (next == NULL) break;
+        spans = next;
+      }
+      size_t start = (size_t)seg->start;
+      size_t end = start + (size_t)seg->n;
+      spans[count].start = start < len ? start : len;
+      spans[count].end = end < len ? end : len;
+      count++;
+    }
+    if (seg != NULL) fn_destroy_segment(seg);
+    fn_vad_pop(s_vad);
+  }
+  fn_vad_reset(s_vad);
+  *out = spans;
+  return count;
+}
+
+/* Pause chunks: a long take is cut mid-pause into pieces decoded one by one.
+   Qwen3-ASR answers in at most 128 tokens, so it follows Hex's dictation
+   chunks: takes under 5 s decode whole; longer ones cut at pauses of 650 ms
+   (480 ms once a piece reaches 18 s), and at any pause before a piece would
+   pass 20 s. Parakeet has no answer cap and punctuates better seeing the
+   whole take, but its memory grows with the clip (about 4 GB for 3 min), so
+   it decodes takes up to 60 s whole and cuts longer ones the same way at
+   30 s / 45 s / 60 s. Cuts land mid-pause; no audio is trimmed, since the
+   VAD can miss a quiet word. */
+typedef struct {
+  size_t whole_below;
+  size_t min_piece;
+  size_t pause;
+  size_t long_piece;
+  size_t long_pause;
+  size_t max_piece;
+} sp_chunk_rules_t;
+
+static const sp_chunk_rules_t SP_QWEN_CHUNKS = {
+  SP_RATE * 5, SP_RATE * 5, SP_RATE * 650 / 1000, SP_RATE * 18, SP_RATE * 480 / 1000, SP_RATE * 20,
+};
+static const sp_chunk_rules_t SP_PARAKEET_CHUNKS = {
+  SP_RATE * 60, SP_RATE * 30, SP_RATE * 650 / 1000, SP_RATE * 45, SP_RATE * 480 / 1000, SP_RATE * 60,
+};
+
+/* Splits the clip into chunks over `segs`; returns how many were written to
+   `chunks` (room for n_segs + 1). */
+static int sp_plan_chunks(size_t len, const sp_span_t *segs, int n_segs,
+                          const sp_chunk_rules_t *rules, sp_span_t *chunks) {
+  int count = 0;
+  size_t piece_start = 0;
+  if (len >= rules->whole_below) {
+    for (int i = 0; i + 1 < n_segs; i++) {
+      size_t gap_start = segs[i].end;
+      size_t gap_end = segs[i + 1].start > gap_start ? segs[i + 1].start : gap_start;
+      size_t gap = gap_end - gap_start;
+      size_t mid = gap_start + gap / 2;
+      size_t piece = mid > piece_start ? mid - piece_start : 0;
+      if ((piece >= rules->min_piece && gap >= rules->pause) ||
+          (piece >= rules->long_piece && gap >= rules->long_pause) ||
+          segs[i + 1].end - piece_start > rules->max_piece) {
+        chunks[count].start = piece_start;
+        chunks[count].end = mid;
+        count++;
+        piece_start = mid;
+      }
+    }
+  }
+  chunks[count].start = piece_start;
+  chunks[count].end = len;
+  return count + 1;
+}
+
+/* Appends `piece` to the growing transcript, space separated. */
+static char *sp_join_text(char *text, const char *piece) {
+  if (piece == NULL || piece[0] == '\0') return text;
+  size_t a = text ? strlen(text) : 0;
+  size_t b = strlen(piece);
+  char *next = (char *)realloc(text, a + b + 2);
+  if (next == NULL) return text;
+  if (a > 0) next[a++] = ' ';
+  memcpy(next + a, piece, b + 1);
+  return next;
+}
+
+/* The whole post-capture path for one take's 16 kHz samples: level gate,
+   VAD, pause chunks, decode. Returns 0 when no voice model is loaded;
+   otherwise `*text_out` is the transcript (malloc'd, NULL for nothing) and
+   `*heard_out` whether the VAD heard speech (1 when no VAD is loaded). */
+static int sp_transcribe(const float *samples, size_t len, char **text_out, int *heard_out) {
   *text_out = NULL;
+  *heard_out = 0;
   pthread_mutex_lock(&s_engine_mu);
   if (s_asr_engine == NULL || !sp_ensure_asr_loaded()) {
     pthread_mutex_unlock(&s_engine_mu);
     return 0;
   }
-  if (len >= 800) *text_out = sp_decode_clip_locked(samples, len);
+  sp_gate_t gate = sp_level_gate(samples, len);
+  sp_span_t *segs = NULL;
+  int n_segs = gate == SP_GATE_SILENT ? 0 : sp_vad_segments_locked(samples, len, &segs);
+  *heard_out = n_segs != 0;
+  if (gate == SP_GATE_LOUD || (gate == SP_GATE_RELATIVE && n_segs > 0)) {
+    sp_span_t *chunks = (sp_span_t *)malloc((size_t)(n_segs > 0 ? n_segs + 1 : 1) * sizeof(sp_span_t));
+    if (chunks != NULL) {
+      const sp_chunk_rules_t *rules = s_asr_is_qwen3 ? &SP_QWEN_CHUNKS : &SP_PARAKEET_CHUNKS;
+      int n_chunks = sp_plan_chunks(len, segs, n_segs > 0 ? n_segs : 0, rules, chunks);
+      for (int i = 0; i < n_chunks; i++) {
+        char *piece = sp_decode_clip_locked(samples + chunks[i].start, chunks[i].end - chunks[i].start);
+        *text_out = sp_join_text(*text_out, piece);
+        free(piece);
+      }
+      free(chunks);
+    }
+  }
+  free(segs);
   pthread_mutex_unlock(&s_engine_mu);
   return 1;
 }
@@ -1054,8 +1355,9 @@ typedef struct {
 static void *sp_transcribe_worker(void *arg) {
   sp_transcribe_ctx_t *ctx = (sp_transcribe_ctx_t *)arg;
   char *text = NULL;
-  if (sp_transcribe(ctx->samples, ctx->len, &text)) {
-    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, 0, text ? text : "");
+  int heard = 0;
+  if (sp_transcribe(ctx->samples, ctx->len, &text, &heard)) {
+    sp_evt_push(SP_EVT_SPEECH_FINAL, ctx->take, heard, text ? text : "");
   } else {
     sp_evt_push(SP_EVT_SPEECH_FAILED, ctx->take, SP_FAIL_MODEL, "");
   }
@@ -1166,7 +1468,7 @@ static float *sp_read_audio_file(const char *path, size_t *len_out, char *err, s
 }
 
 /* Loads `repo` and runs the post-capture path over the audio file at `path`.
-   Returns "T<text>" or "E<error>". */
+   Returns "<heard>T<text>" (heard is 0 or 1) or "E<error>". */
 void *mbt_sp_transcribe_file(const char *path, const char *repo) {
   int32_t tok = objc2_gil_release();
   char err[512];
@@ -1176,16 +1478,18 @@ void *mbt_sp_transcribe_file(const char *path, const char *repo) {
     size_t len = 0;
     float *samples = NULL;
     char *text = NULL;
+    int heard = 0;
     if (!sp_load_model_sync(repo, gen, err, sizeof(err))) {
       if (err[0] == '\0') snprintf(err, sizeof(err), "voice model load superseded");
     } else if ((samples = sp_read_audio_file(path, &len, err, sizeof(err))) == NULL) {
-    } else if (!sp_transcribe(samples, len, &text)) {
+    } else if (!sp_transcribe(samples, len, &text, &heard)) {
       snprintf(err, sizeof(err), "voice model not loaded");
     } else {
       size_t n = text ? strlen(text) : 0;
-      result = (char *)malloc(n + 2);
-      result[0] = 'T';
-      memcpy(result + 1, text ? text : "", n + 1);
+      result = (char *)malloc(n + 3);
+      result[0] = heard ? '1' : '0';
+      result[1] = 'T';
+      memcpy(result + 2, text ? text : "", n + 1);
     }
     free(text);
     free(samples);

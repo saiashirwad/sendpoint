@@ -6,7 +6,7 @@ pub(all) enum NativeEvent {
   Hotkey(action~ : Int32, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
-  SpeechFinal(take~ : Int32, text~ : String)
+  SpeechFinal(take~ : Int32, heard~ : Bool, text~ : String)
   /// A take failed: `reason` 1 = microphone did not start, 2 = no voice model.
   SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
@@ -128,7 +128,7 @@ fn decode_native_event(
     1 => Some(Hotkey(action=arg1, down=arg2 != 0))
     2 => Some(KeyProblem(text))
     3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
-    4 => Some(SpeechFinal(take=arg1, text~))
+    4 => Some(SpeechFinal(take=arg1, heard=arg2 != 0, text~))
     5 => Some(SpeechFailed(take=arg1, reason=arg2, msg=text))
     _ => None
   }
@@ -323,17 +323,18 @@ pub fn sp_mic_set_warm(want : Bool) -> Unit {
 }
 
 ///|
-/// Load `model` and run the post-capture path (pad, decode) over the audio
-/// file at `path`; the raw transcript or an error message.
+/// Load `model` and run the post-capture path (level gate, VAD, pause chunks,
+/// padding, decode) over the audio file at `path`: whether the VAD heard
+/// speech and the raw transcript, or an error message.
 pub fn sp_transcribe_file(
   path : String,
   model : String,
-) -> Result[String, String] {
+) -> Result[(Bool, String), String] {
   let out = @utf8.decode_lossy(
     cc_sp_transcribe_file(cstr_bytes(path), cstr_bytes(model))[:],
   )
   match out[:] {
-    ['T', .. text] => Ok(text.to_owned())
+    [heard, 'T', .. text] => Ok((heard == '1', text.to_owned()))
     ['E', .. err] => Err(err.to_owned())
     _ => Err("no result")
   }

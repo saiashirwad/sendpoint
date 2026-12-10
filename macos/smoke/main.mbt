@@ -250,7 +250,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "mic stop receives late quote context",
   )
-  ctrl.send(@core.Final(take=take1, "Spoken note"))
+  ctrl.send(@core.Final(take=take1, heard=true, "Spoken note"))
   smoke_require(
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
     [@core.Note::new(quote="Fallback speech quote", body="Spoken note")],
@@ -285,7 +285,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
   ctrl.send(@core.Cancel)
-  ctrl.send(@core.Final(take=take2, "Cancelled result"))
+  ctrl.send(@core.Final(take=take2, heard=true, "Cancelled result"))
   smoke_require(
     mock.cancelled &&
     ctrl.world.stack(sid(0)).notes.length() == 1 &&
@@ -1054,7 +1054,10 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         @core.SpeakDown(selection=rec_quote, now_ms=1000L),
       )
       let (w2, _) = @core.step(w1, @core.SpeakUp(now_ms=1400L))
-      let (w3, _) = @core.step(w2, @core.Final(take=w2.take, spoken))
+      let (w3, _) = @core.step(
+        w2,
+        @core.Final(take=w2.take, heard=true, spoken),
+      )
       click_world.val = w3
       panels.stage_passage(Some(last_line.w), last_line~)
       panels.render(click_world.val)
@@ -1512,8 +1515,9 @@ fn main {
       return
     }
     if arg == "--transcribe-wav" {
-      // Offscreen post-capture path over an audio file: pad, decode. Prints
-      // the raw transcript. Optional second argument: voice model id.
+      // Offscreen post-capture path over an audio file: level gate, VAD,
+      // pause chunks, padding, decode, then the transcript cleanup. Optional
+      // second argument: voice model id.
       let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln("--transcribe-wav needs PATH [MODEL]")
@@ -1526,8 +1530,10 @@ fn main {
         @core.Config::default().voice_model
       }
       match @sys.sp_transcribe_file(args[i + 1], model) {
-        Ok(text) => {
+        Ok((heard, text)) => {
+          println("heard speech: \{heard}")
           println("raw: \{text}")
+          println("final: \{@core.transcript_text(text, heard~)}")
           @sys.sp_exit(0)
         }
         Err(err) => {

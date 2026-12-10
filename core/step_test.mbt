@@ -95,7 +95,7 @@ test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, "hello there"),
+    @core.Final(take=1, heard=true, "hello there"),
   ])
   let expected_note = @core.Note::new(quote="sel", body="hello there")
   assert_eq(w.mode, @core.VoicePreview(expected_note, preview_id=1))
@@ -113,7 +113,7 @@ test "VoicePreview closes when PreviewElapsed matches" {
   let (w, _) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, "hello there"),
+    @core.Final(take=1, heard=true, "hello there"),
   ])
   let (stale, _) = run([@core.PreviewElapsed(99)], start=w)
   let (done, _) = run([@core.PreviewElapsed(1)], start=stale)
@@ -126,7 +126,7 @@ test "preview_click_event closes VoicePreview on outside click and edits on insi
   let (w, _) = run([
     @core.SpeakDown(selection="sel", now_ms=1000L),
     @core.SpeakUp(now_ms=1300L),
-    @core.Final(take=1, "keep this note"),
+    @core.Final(take=1, heard=true, "keep this note"),
   ])
   let expected_note = @core.Note::new(quote="sel", body="keep this note")
   assert_eq(
@@ -209,7 +209,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
     [
       @core.SpeakDown(selection="", now_ms=2000L),
       @core.SpeakUp(now_ms=2080L),
-      @core.Final(take=1, "said"),
+      @core.Final(take=1, heard=true, "said"),
     ],
     start=w,
   )
@@ -228,7 +228,7 @@ test "EditVoicePreview pops saved note back into Drafting without duplicating" {
   let (w1, _) = run([
     @core.SpeakDown(selection="sel", now_ms=100L),
     @core.SpeakUp(now_ms=500L),
-    @core.Final(take=1, "typo text"),
+    @core.Final(take=1, heard=true, "typo text"),
   ])
   let (w2, fx2) = run(
     [@core.EditVoicePreview, @core.Edit("fixed text"), @core.Commit],
@@ -246,7 +246,7 @@ test "DiscardVoicePreview removes just-saved note and returns to Idle" {
   let (w1, _) = run([
     @core.SpeakDown(selection="sel", now_ms=100L),
     @core.SpeakUp(now_ms=500L),
-    @core.Final(take=1, "accidental"),
+    @core.Final(take=1, heard=true, "accidental"),
   ])
   let (w2, fx2) = run([@core.DiscardVoicePreview], start=w1)
   assert_eq(w2.mode, @core.Idle)
@@ -261,7 +261,7 @@ test "speaking into an open card appends and keeps it open" {
     @core.Edit("typed"),
     @core.SpeakDown(selection="ignored", now_ms=0L),
     @core.SpeakUp(now_ms=400L),
-    @core.Final(take=1, "hello there"),
+    @core.Final(take=1, heard=true, "hello there"),
   ])
   assert_eq(
     w.mode,
@@ -280,7 +280,7 @@ test "hearing nothing shows a brief notice, saves nothing, then closes" {
   let (w, fx) = run([
     @core.SpeakDown(selection="sel", now_ms=0L),
     @core.SpeakUp(now_ms=400L),
-    @core.Final(take=1, " "),
+    @core.Final(take=1, heard=true, " "),
   ])
   let (closed, _) = @core.step(w, @core.PreviewElapsed(1))
   assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
@@ -469,4 +469,14 @@ test "the mic stays warm only while voice is ready and the config allows it" {
   assert_false(
     { ..ready(), config: @core.Config::default().with_keep_mic_warm(false), }.wants_warm_mic(),
   )
+}
+
+///|
+test "a phantom phrase from a take with no speech records nothing" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="sel", now_ms=1000L),
+    @core.SpeakUp(now_ms=2000L),
+    @core.Final(take=1, heard=false, "Thank you."),
+  ])
+  assert_eq(w.mode, @core.Notice("Nothing recorded", notice_id=1))
 }

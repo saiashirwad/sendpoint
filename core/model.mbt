@@ -204,7 +204,9 @@ pub(all) enum Event {
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
   MeterTick(Double)
-  Final(take~ : Int32, String)
+  /// A take's transcript; `heard` is whether the voice activity detector
+  /// heard speech in it.
+  Final(take~ : Int32, heard~ : Bool, String)
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt

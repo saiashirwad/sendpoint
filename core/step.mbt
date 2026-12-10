@@ -573,7 +573,8 @@ fn step_recording(
         ),
       )
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
-    Final(take~, text) => Some(handle_final(w, draft, save, take, text))
+    Final(take~, heard~, text) =>
+      Some(handle_final(w, draft, save, take, transcript_text(text, heard~)))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, save, take, failure))
     Quoted(text) =>
@@ -600,7 +601,8 @@ fn step_transcribing(
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
-    Final(take~, text) => Some(handle_final(w, draft, save, take, text))
+    Final(take~, heard~, text) =>
+      Some(handle_final(w, draft, save, take, transcript_text(text, heard~)))
     VoiceFailed(take~, failure) =>
       Some(handle_voice_failure(w, draft, save, take, failure))
     Quoted(text) =>

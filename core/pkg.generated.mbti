@@ -192,6 +192,8 @@ pub fn tick_width(Note) -> Double
 
 pub fn tick_widths(Array[Note]) -> Array[Double]
 
+pub fn transcript_text(String, heard~ : Bool) -> String
+
 pub fn trimmed(String) -> String
 
 pub fn underline_ended(String) -> Underline
@@ -335,7 +337,7 @@ pub(all) enum Event {
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
   MeterTick(Double)
-  Final(take~ : Int32, String)
+  Final(take~ : Int32, heard~ : Bool, String)
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
   DetachExcerpt
