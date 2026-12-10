@@ -3,7 +3,7 @@ package "texoport/sendpoint/ui"
 
 import {
   "moonbitlang/core/debug",
-  "opraying/ui-native/UiNative",
+  "opraying/ui-host/UiHostCore",
   "opraying/ui/Ui",
   "texoport/sendpoint/core",
 }
@@ -46,8 +46,8 @@ pub(all) struct CardModel {
   world : @core.World
   focus_seq : Int32
   recording_action : @core.Action?
-  hints : @UiNative.AnimValue
-  enter : @UiNative.AnimValue
+  hints : @UiHostCore.AnimValue
+  enter : @UiHostCore.AnimValue
   reduce_motion : Bool
   passage_tie : @core.PassageTie
   hovered_slip : Int32?

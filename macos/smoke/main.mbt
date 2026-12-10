@@ -627,6 +627,12 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @sys.sp_eprintln("UI smoke failed: slips list does not match notes")
       @sys.sp_exit(1)
     }
+    if !(@host.slip_field(ss, 0) is Some(field) &&
+      field.as_nsview().superview() is Some(node) &&
+      field.as_nsview().frame().size.height == node.bounds().size.height) {
+      @sys.sp_eprintln("UI smoke failed: slip body does not fill its node")
+      @sys.sp_exit(1)
+    }
     // Hover slip 0 to reveal its top-right `×`, then capture the slips shot.
     panels.send_slips(@ui.CardMsg::HoverSlip(0, true))
     panels.flush_slips()
@@ -641,6 +647,13 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     // Stage slip 1 in-place editing and capture the editing shot.
     panels.send_slips(@ui.CardMsg::HoverSlip(0, false))
     panels.stage_editing_slip(Some(1))
+    if !(@host.slip_field(ss, 1) is Some(field) &&
+      field.as_nscontrol().current_editor() is Some(_)) {
+      @sys.sp_eprintln(
+        "UI smoke failed: editing a slip did not focus its field",
+      )
+      @sys.sp_exit(1)
+    }
     if !panels.capture_tally_png("\{shot_dir}/card-tally-slips-editing.png") {
       @sys.sp_eprintln("UI smoke failed: capture card-tally-slips-editing.png")
       @sys.sp_exit(1)

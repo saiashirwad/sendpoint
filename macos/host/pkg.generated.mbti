@@ -60,6 +60,8 @@ pub fn rm_rf(String) -> Unit
 
 pub fn setup_edit_menu(@AppKit.NSApplication) -> Unit
 
+pub fn slip_field(@UiAppKit.AppKitSurface, Int32) -> @AppKit.NSTextField?
+
 pub fn stack_path(String, @core.StackId) -> String
 
 pub fn unbezel_slip_fields(@UiAppKit.AppKitSurface) -> Unit

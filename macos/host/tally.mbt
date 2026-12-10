@@ -326,31 +326,63 @@ fn animate_slips_out(layer : @QuartzCore.CALayer) -> Unit {
 }
 
 ///|
+/// The `NSTextField` inside a node's view: ui-native hosts each text field in a
+/// container, so `view_of` is never the field itself.
+fn hosted_text_field(host : @AppKit.NSView) -> @AppKit.NSTextField? {
+  for view in host.subviews() {
+    if @AppKit.NSTextField::cast(view.as_object()) is Some(tf) {
+      return Some(tf)
+    }
+  }
+  None
+}
+
+///|
+/// The wrapping field of slip `i` (public for the offscreen smoke checks).
+pub fn slip_field(
+  cs : @UiAppKit.AppKitSurface,
+  i : Int32,
+) -> @AppKit.NSTextField? {
+  guard cs.node_by_testid("slip-body-\{i}") is Some(id) &&
+    cs.view_of(id) is Some(host) else {
+    return None
+  }
+  hosted_text_field(host)
+}
+
+///|
+/// Give a text field its whole node. Below 54 pt ui-native lays one out as a
+/// single centred line, and slip bodies wrap.
+fn fill_node(tf : @AppKit.NSTextField) -> Unit {
+  if tf.as_nsview().superview() is Some(node) {
+    tf.as_nsview().set_frame(node.bounds())
+  }
+}
+
+///|
 pub fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
   let font = @AppKit.NSFont::system_font_of_size(12.5)
   let mut i : Int32 = 0
-  while cs.node_by_testid("slip-body-\{i}") is Some(id) {
-    if cs.view_of(id) is Some(v) {
-      let tf = @AppKit.NSTextField::from_object(v.as_object())
-      if tf.as_nscontrol().current_editor() is None {
-        tf.set_bezeled(false)
-        tf.set_bordered(false)
-        // The slip's glass shows through.
-        tf.set_draws_background(false)
-        tf.set_maximum_number_of_lines(0L)
-        tf.as_nscontrol().set_font(Some(font))
-        tf.as_nscontrol().set_uses_single_line_mode(false)
-        tf
-        .as_nscontrol()
-        .set_line_break_mode(@AppKit.NSLineBreakMode::by_word_wrapping())
-        if tf.as_nscontrol().cell() is Some(cell) {
-          cell.set_wraps(true)
-          cell.set_scrollable(false)
-        }
-        tf.set_preferred_max_layout_width(@core.slip_text_width)
-        v.set_focus_ring_type(@AppKit.NSFocusRingType::none())
+  while slip_field(cs, i) is Some(tf) {
+    if tf.as_nscontrol().current_editor() is None {
+      tf.set_bezeled(false)
+      tf.set_bordered(false)
+      // The slip's glass shows through.
+      tf.set_draws_background(false)
+      tf.set_maximum_number_of_lines(0L)
+      tf.as_nscontrol().set_font(Some(font))
+      tf.as_nscontrol().set_uses_single_line_mode(false)
+      tf
+      .as_nscontrol()
+      .set_line_break_mode(@AppKit.NSLineBreakMode::by_word_wrapping())
+      if tf.as_nscontrol().cell() is Some(cell) {
+        cell.set_wraps(true)
+        cell.set_scrollable(false)
       }
+      tf.set_preferred_max_layout_width(@core.slip_text_width)
+      tf.as_nsview().set_focus_ring_type(@AppKit.NSFocusRingType::none())
     }
+    fill_node(tf)
     i += 1
   }
 }
@@ -361,8 +393,8 @@ fn find_slip_index_for_object(
   obj : @Objc2Runtime.Object,
 ) -> Int32? {
   let mut i : Int32 = 0
-  while cs.node_by_testid("slip-body-\{i}") is Some(id) {
-    if cs.view_of(id) is Some(v) && v.as_object() == obj {
+  while slip_field(cs, i) is Some(tf) {
+    if tf.as_object() == obj {
       return Some(i)
     }
     i += 1
@@ -830,7 +862,13 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
     },
     titlebar_safe_insets=base.titlebar_safe_insets,
     measure_leaf=base.measure_leaf,
-    set_frame=base.set_frame,
+    set_frame=fn(id, x, y, w, h) {
+      (base.set_frame)(id, x, y, w, h)
+      if surface.view_of(id) is Some(view) &&
+        hosted_text_field(view) is Some(tf) {
+        fill_node(tf)
+      }
+    },
     set_scroll_content_size=base.set_scroll_content_size,
     set_scroll_offset=base.set_scroll_offset,
     bring_to_front=base.bring_to_front,
@@ -1032,9 +1070,8 @@ pub fn EdgeTally::stage_editing_slip(self : EdgeTally, idx : Int32?) -> Unit {
       self.editing_slip = true
       root.send(@ui.CardMsg::SetEditingSlip(Some(i)))
       self.flush_slips()
-      if surface.node_by_testid("slip-body-\{i}") is Some(id) &&
-        surface.view_of(id) is Some(v) {
-        ignore(win.make_first_responder(Some(v.as_nsresponder())))
+      if slip_field(surface, i) is Some(tf) {
+        ignore(win.make_first_responder(Some(tf.as_nsresponder())))
       }
     }
     None => {

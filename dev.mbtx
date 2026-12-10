@@ -87,19 +87,54 @@ async fn git_pin(dir : String, url : String, sha : String) -> Unit {
 }
 
 ///|
+/// opraying/mbt-generated lacks the `generated` commit our mbt-objc2 pin points
+/// at, so build the Apple bindings with the generator in that same checkout.
+/// Needs Xcode with the iOS, tvOS, visionOS and watchOS simulator SDKs; about
+/// 10 minutes cold. Replace with a submodule pin once upstream publishes.
+async fn generate_objc2(dir : String) -> Unit {
+  let sha = out("git", ["-C", dir, "rev-parse", "HEAD"])
+  let stamp = "\{dir}/generated/.generated-from"
+  if @fs.exists(stamp) && @fs.read_text(stamp).trim().to_owned() == sha {
+    return
+  }
+  // Two passes: the first writes the opaque-owner table the second applies.
+  for _ in 0..<2 {
+    // OBJC2_SDKROOT would force one SDK onto every platform slice.
+    let res = @process.run(
+      "env",
+      [
+        "-u", "OBJC2_SDKROOT", "./scripts/objc2-build.sh", "generate", "-j", "8",
+      ],
+      cwd=dir,
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=fn(_) { true },
+    )
+    if res.exit_code != 0 {
+      fail("objc2 binding generation failed")
+    }
+  }
+  @fs.write_text(stamp, sha, create_mode=CreateOrTruncate)
+}
+
+///|
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
   let repos : ReadOnlyArray[(String, String)] = [
-    ("mbt-ui-native", "83fe4c76c1a698b64ee4238fbccfb6ff6c6aa817"),
-    ("mbt-ui", "979493ceef2c901b118319afd85c16faf0befd3b"),
-    ("mbt-reactive", "3ad250c1b55d257f25c9a27b3ce9a4872e52bdb5"),
-    ("mbt-reconciler", "8c075f0d0e9e479814d6b9055d6f7273730e7b3d"),
-    ("mbt-taffy", "d086ef345be9d960618c321b6eda14eb5769e492"),
-    ("mbt-tailwind", "3fad103b11d83d0c1c4c8ba9f3ad3555bdcf2e3f"),
-    ("mbt-fabric", "e3a4fcb853fc5ec4cb8c94fa12b5a298ca68ad88"),
-    ("mbt-objc2", "2d38312216f425712660b1dc1e6e857a38754201"),
-    ("mbt-js", "20bb779d454e574d76085d6204a8a90ba9970d7f"),
-    ("mbt-film", "9cb651a29a698e87e12f1b9c4b8019cba5c3cff3"),
+    ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
+    ("mbt-ui-host", "52667c3eceab0de3597aea363477586f6aee0cda"),
+    ("mbt-ui-kit", "ec8881fac51ab9ff8fb11519c0e5db4e783ade23"),
+    ("mbt-colors", "bea5a5a6bbb2244f7d6b86021de36cd6c7980810"),
+    ("mbt-motion", "79f4a0a7fde1a660d4991663419209b16937f7ac"),
+    ("mbt-ui", "9a7c0cdc19d33ac6474f579b953b970a911cd7e1"),
+    ("mbt-reactive", "326dff52fd03f31a3609ee2fe89c44eaeefa3d6f"),
+    ("mbt-reconciler", "d7b66e6596809c45b88109246af219913d114c5e"),
+    ("mbt-taffy", "f165e1e09a52c1b605190c5d00bf982e76ce3a92"),
+    ("mbt-tailwind", "e96242c58f040fa282193d8da4451f067f0c499e"),
+    ("mbt-fabric", "98c5f53a453bfeeebf750d6ad901bd31d1fada48"),
+    ("mbt-objc2", "4bb77965814b1f378db4d1f7c40d291ebfa8ce63"),
+    ("mbt-js", "a5a8d291115c2f8cae62f8d7caad88e90897c38d"),
+    ("mbt-film", "a3b17e6916e5d299c0a5a39d41f17ffa8ae353e2"),
   ]
   @async.with_task_group(fn(group) {
     for entry in repos {
@@ -108,17 +143,6 @@ async fn cmd_fetch_vendor() -> Unit {
         let owner = if repo == "mbt-film" { "saiashirwad" } else { "opraying" }
         let dir = "vendor/\{repo}"
         git_pin(dir, "https://github.com/\{owner}/\{repo}.git", sha)
-        if repo == "mbt-objc2" {
-          sh("git", ["-C", dir, "submodule", "sync", "-q"])
-          if !@fs.exists("\{dir}/generated/.git") {
-            sh("git", ["-C", dir, "submodule", "update", "--init", "--depth", "1", "generated"])
-          }
-          git_pin(
-            "\{dir}/generated",
-            out("git", ["-C", "\{dir}/generated", "remote", "get-url", "origin"]),
-            "3d87f9cae70a6e270ad80371773f2ca43db6a490",
-          )
-        }
       })
     }
   })
@@ -126,31 +150,52 @@ async fn cmd_fetch_vendor() -> Unit {
   for p in [
     "vendor/mbt-linux", "vendor/mbt-jni", "vendor/mbt-win32",
     "vendor/mbt-ui-native/UiGtk", "vendor/mbt-ui-native/UiAndroid",
-    "vendor/mbt-ui-native/UiWin32",
+    "vendor/mbt-ui-native/UiWin32", "vendor/mbt-ui-native/UiWinUI3",
     "vendor/mbt-ui-native/examples/notebook/linux",
     "vendor/mbt-ui-native/examples/notebook/android",
     "vendor/mbt-ui-native/examples/notebook/windows",
-    "vendor/mbt-ui-native/examples/notebook/win32",
+    "vendor/mbt-ui-native/examples/notebook/winui3",
+    "vendor/mbt-ui-host/HostGtk", "vendor/mbt-ui-host/HostAndroid",
+    "vendor/mbt-ui-host/HostWin32", "vendor/mbt-ui-host/HostWinUI3",
   ] {
     @fs.remove(p, recursive=true, allow_missing=true)
   }
-  let mod_path = "vendor/mbt-ui-native/moon.mod"
-  if @fs.exists(mod_path) {
-    let orig = @fs.read_text(mod_path)
-    let kept = orig
-      .split("\n")
-      .filter(fn(l) {
-        !l.contains("\"opraying/linux@") &&
-        !l.contains("\"opraying/jni@") &&
-        !l.contains("\"opraying/win32@")
-      })
-      .map(fn(l) { l.to_owned() })
-      .collect()
-      .join("\n")
-    if kept != orig {
-      @fs.write_text(mod_path, kept, create_mode=CreateOrTruncate)
+  for repo in ["mbt-ui-native", "mbt-ui-host"] {
+    let mod_path = "vendor/\{repo}/moon.mod"
+    if @fs.exists(mod_path) {
+      let orig = @fs.read_text(mod_path)
+      let kept = orig
+        .split("\n")
+        .filter(fn(l) {
+          !l.contains("\"opraying/linux@") &&
+          !l.contains("\"opraying/jni@") &&
+          !l.contains("\"opraying/win32@")
+        })
+        .map(fn(l) { l.to_owned() })
+        .collect()
+        .join("\n")
+      if kept != orig {
+        @fs.write_text(mod_path, kept, create_mode=CreateOrTruncate)
+      }
     }
   }
+
+  // MotionCore still calls the deprecated `Set::add`, and `check --deny-warn`
+  // treats every workspace member's warnings as errors.
+  let motion_pkg = "vendor/mbt-motion/MotionCore/moon.pkg"
+  if @fs.exists(motion_pkg) {
+    let orig = @fs.read_text(motion_pkg)
+    if !orig.contains("warnings =") {
+      @fs.write_text(
+        motion_pkg,
+        "\{orig}\nwarnings = \"-deprecated\"\n",
+        create_mode=CreateOrTruncate,
+      )
+    }
+  }
+
+  // After every checkout: the generator is built as a workspace member.
+  generate_objc2("vendor/mbt-objc2")
 
   if !@fs.exists("vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib") {
     @fs.remove("vendor/sherpa-onnx", recursive=true, allow_missing=true)

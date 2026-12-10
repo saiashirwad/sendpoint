@@ -61,7 +61,7 @@ The **voice tab under the selected text** (`state-02-voice-recording`, `card-lin
   - `--selection-query-probe <pid>` (read-only): Times one AX selection capture followed by cached-element follow refreshes against `<pid>`.
   - `--selection-rects` (read-only): Prints the frontmost app's selection `bounds` and `last_line` rects.
   - `--recording-query-probe`, `--frame-pacing`, `--margin-demo`, `--capsule-demo` (on-screen/manual only — show windows on screen; do not run unattended).
-- **`moon run dev.mbtx fetch-vendor`**: Fetches pinned vendor SHAs and strips unused OS packages. **Bootstrap on a fresh clone or worktree:** `moon run - fetch-vendor < dev.mbtx` (plain `moon run dev.mbtx ...` fails while `vendor/*` workspace members are missing).
+- **`moon run dev.mbtx fetch-vendor`**: Fetches pinned vendor SHAs, strips unused OS packages, and generates objc2's Apple bindings locally (upstream has not published them for the pinned commit; about 10 minutes on first run, needs Xcode with the iOS, tvOS, visionOS and watchOS simulator SDKs). **Bootstrap on a fresh clone or worktree:** `moon run - fetch-vendor < dev.mbtx` (plain `moon run dev.mbtx ...` fails while `vendor/*` workspace members are missing).
 - **`moon run dev.mbtx film [all|demo|states]`**: Records `docs/demo.webp` and `docs/states.webp` offscreen (windows parked at -30000,-30000; needs `img2webp`; reuses the same states stage as `shots`). Use only when motion matters.
 - **`moon run dev.mbtx install`**: Builds, quits the running copy, installs to `/Applications/Sendpoint.app`, and relaunches it.
 

@@ -4,10 +4,10 @@ preferred_target = "native"
 supported_targets = "native+js"
 
 import {
-  "opraying/ui-native@0.8.2",
-  "opraying/ui@0.5.1",
-  "opraying/reactive@0.1.2",
-  "opraying/taffy@0.3.2",
-  "opraying/objc2@0.2.7",
+  "opraying/ui-native@0.11.0",
+  "opraying/ui@0.5.3",
+  "opraying/reactive@0.1.4",
+  "opraying/taffy@0.3.9",
+  "opraying/objc2@0.9.3",
   "saiashirwad/film@0.1.0",
 }
