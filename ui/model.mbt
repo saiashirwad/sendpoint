@@ -64,7 +64,7 @@ pub(all) enum CardMsg {
   ClearRecordShortcut
   SetVoiceModel(@core.VoiceModel)
   SetAppearance(@core.Appearance)
-  /// Turn hold-to-dictate on (right option) or off.
+  /// Turn the talk key on (right option) or off.
   ToggleDictate
   /// Host reports whether shortcut hints should show (⌘ held or pointer over the card).
   SetHintsVisible(Bool)

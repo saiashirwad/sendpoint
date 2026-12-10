@@ -498,9 +498,19 @@ test "a phantom phrase from a take with no speech records nothing" {
 }
 
 ///|
-test "dictation: hold types the transcript into the focused app" {
+/// The talk key going down over `selection`, with a text field focused or not.
+fn talk_down(
+  selection~ : String = "",
+  at~ : Int64 = 1000L,
+  field~ : Bool = true,
+) -> @core.Event {
+  DictateDown(selection~, now_ms=at, target_editable=field)
+}
+
+///|
+test "talk: held with nothing selected types the transcript at the caret" {
   let (w, fx) = run([
-    @core.DictateDown(now_ms=1000L, target_editable=true),
+    talk_down(),
     @core.DictateUp(now_ms=1600L),
     @core.Final(take=1, heard=true, ["  hello there "]),
   ])
@@ -514,43 +524,92 @@ test "dictation: hold types the transcript into the focused app" {
 }
 
 ///|
-test "dictation: a quick tap latches until the next tap" {
-  let (latched, _) = run([
-    @core.DictateDown(now_ms=1000L, target_editable=true),
-    @core.DictateUp(now_ms=1100L),
+test "talk: held with text selected pastes the note's paste form" {
+  let (w, fx) = run([
+    talk_down(selection="the line"),
+    @core.DictateUp(now_ms=1600L),
+    @core.Final(take=1, heard=true, ["too long"]),
   ])
+  assert_eq(w.mode, @core.Idle)
+  assert_eq(w.stack(stack_id(0)).notes, [])
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, quote="the line", cuts=[]),
+    @core.PasteText("> the line\n\ntoo long"),
+  ])
+}
+
+///|
+test "talk: a tap latches into the stack until the next tap" {
+  let (latched, _) = run([talk_down(), @core.DictateUp(now_ms=1100L)])
   assert_eq(
     latched.mode,
     @core.Recording(
       closed=[],
       @core.Draft::new(),
-      dest=@core.IntoApp(editable=true),
+      dest=@core.IntoStack,
       latched=true,
       down_ms=1000L,
     ),
   )
-  let (stopped, fx) = run(
+  let (done, fx) = run(
     [
-      @core.DictateDown(now_ms=3000L, target_editable=false),
+      talk_down(selection="ignored", at=3000L),
       @core.DictateUp(now_ms=3050L),
+      @core.Final(take=1, heard=true, ["a thought"]),
     ],
     start=latched,
   )
-  assert_eq(
-    stopped.mode,
-    @core.Transcribing(
-      closed=[],
-      @core.Draft::new(),
-      dest=@core.IntoApp(editable=true),
-    ),
-  )
-  assert_eq(fx, [@core.MicStop(take=1, quote="", cuts=[])])
+  assert_eq(done.stack(stack_id(0)).notes, [@core.Note::new(body="a thought")])
+  assert_eq(fx, [
+    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.Save,
+    @core.ExpirePreview(1),
+  ])
 }
 
 ///|
-test "dictation: another key while held cancels the take" {
+test "talk: a tap with text selected collects a note about the passage" {
   let (w, fx) = run([
-    @core.DictateDown(now_ms=1000L, target_editable=true),
+    talk_down(selection="the line"),
+    @core.DictateUp(now_ms=1100L),
+    talk_down(at=3000L),
+    @core.Final(take=1, heard=true, ["too long"]),
+  ])
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("the line"), body="too long"),
+  ])
+  assert_true(!fx.iter().any(fn(f) { f is PasteText(_) }))
+}
+
+///|
+test "talk: held with no text field collects a note instead" {
+  for selection in ["", "the line"] {
+    let (w, fx) = run([
+      talk_down(selection~, field=false),
+      @core.DictateUp(now_ms=1600L),
+      @core.Final(take=1, heard=true, ["hello"]),
+    ])
+    assert_eq(w.stack(stack_id(0)).notes, [
+      @core.Note::new(
+        anchor=if selection.is_empty() { Free } else { Passage(selection) },
+        body="hello",
+      ),
+    ])
+    assert_true(w.mode is @core.VoicePreview(..))
+    assert_eq(fx, [
+      @core.MicStart(take=1),
+      @core.MicStop(take=1, quote=selection, cuts=[]),
+      @core.Save,
+      @core.ExpirePreview(1),
+    ])
+  }
+}
+
+///|
+test "talk: another key while held cancels the take" {
+  let (w, fx) = run([
+    talk_down(selection="the line"),
     @core.DictateAbort,
     @core.DictateUp(now_ms=1300L),
   ])
@@ -559,42 +618,31 @@ test "dictation: another key while held cancels the take" {
 }
 
 ///|
-test "dictation: no text field copies the transcript and says so" {
-  let (w, fx) = run([
-    @core.DictateDown(now_ms=0L, target_editable=false),
-    @core.DictateUp(now_ms=500L),
-    @core.Final(take=1, heard=true, ["hello"]),
-  ])
-  assert_eq(w.mode, @core.Notice(@core.no_text_field_copied, notice_id=1))
-  assert_eq(fx, [
-    @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="", cuts=[]),
-    @core.CopyText("hello"),
-    @core.ExpirePreview(1),
-  ])
+test "talk: a latched take is not cancelled by another key" {
+  let (latched, _) = run([talk_down(), @core.DictateUp(now_ms=1100L)])
+  let (same, fx) = run([@core.DictateAbort], start=latched)
+  assert_eq(same.mode, latched.mode)
+  assert_eq(fx, [])
 }
 
 ///|
-test "dictation: hearing nothing types nothing" {
+test "talk: hearing nothing types nothing" {
   let (w, fx) = run([
-    @core.DictateDown(now_ms=0L, target_editable=true),
-    @core.DictateUp(now_ms=500L),
+    talk_down(selection="the line"),
+    @core.DictateUp(now_ms=1600L),
     @core.Final(take=1, heard=false, ["uh"]),
   ])
   assert_eq(w.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.MicStop(take=1, quote="the line", cuts=[]),
     @core.ExpirePreview(1),
   ])
 }
 
 ///|
-test "dictation: before voice is ready it loads and only shows a notice" {
-  let (w, fx) = run(
-    [@core.DictateDown(now_ms=0L, target_editable=true)],
-    start=@core.World::default(),
-  )
+test "talk: before voice is ready it loads and only shows a notice" {
+  let (w, fx) = run([talk_down()], start=@core.World::default())
   assert_eq(w.voice, @core.Preparing)
   assert_eq(w.mode, @core.Notice("Preparing voice…", notice_id=1))
   assert_eq(fx, [
@@ -604,24 +652,20 @@ test "dictation: before voice is ready it loads and only shows a notice" {
 }
 
 ///|
-test "dictation and Speak takes ignore each other's key" {
-  let (dictating, _) = run([@core.DictateDown(now_ms=0L, target_editable=true)])
+test "held talk and Speak takes ignore each other's key" {
+  let (talking, _) = run([talk_down()])
   let (still, fx) = run(
     [
-      @core.SpeakDown(selection="", now_ms=10L, aim=Off),
-      @core.SpeakUp(now_ms=900L),
+      @core.SpeakDown(selection="", now_ms=1010L, aim=Off),
+      @core.SpeakUp(now_ms=1900L),
     ],
-    start=dictating,
+    start=talking,
   )
-  assert_eq(still.mode, dictating.mode)
+  assert_eq(still.mode, talking.mode)
   assert_eq(fx, [])
   let (speaking, _) = run([@core.SpeakDown(selection="q", now_ms=0L, aim=Off)])
   let (same, more) = run(
-    [
-      @core.DictateDown(now_ms=10L, target_editable=true),
-      @core.DictateAbort,
-      @core.DictateUp(now_ms=900L),
-    ],
+    [talk_down(at=10L), @core.DictateAbort, @core.DictateUp(now_ms=900L)],
     start=speaking,
   )
   assert_eq(same.mode, speaking.mode)
@@ -629,14 +673,190 @@ test "dictation and Speak takes ignore each other's key" {
 }
 
 ///|
-test "dictation does nothing while a note is being drafted" {
+test "a talk press stops a latched Speak or point take" {
+  for aim in [@core.Off, On(button_anchor("Share"))] {
+    let (w, fx) = run([
+      @core.SpeakDown(selection="q", now_ms=0L, aim~),
+      @core.SpeakUp(now_ms=100L),
+      talk_down(at=900L),
+      @core.DictateUp(now_ms=950L),
+    ])
+    assert_true(w.mode is @core.Transcribing(_, dest=IntoStack, ..))
+    assert_true(fx.iter().any(fn(f) { f is MicStop(..) }))
+  }
+}
+
+///|
+test "talk does nothing while a note is being drafted" {
   let (drafting, _) = run([@core.Capture(selection="", aim=Off)])
-  let (w, fx) = run(
-    [@core.DictateDown(now_ms=0L, target_editable=true)],
-    start=drafting,
-  )
+  let (w, fx) = run([talk_down()], start=drafting)
   assert_eq(w.mode, drafting.mode)
   assert_eq(fx, [])
+}
+
+///|
+test "a latched talk take splits at each selection, from nothing selected too" {
+  let (w, fx) = run([
+    talk_down(),
+    @core.DictateUp(now_ms=1100L),
+    @core.Reselect(selection="second", frame=100),
+    talk_down(at=3000L),
+    @core.Final(take=1, heard=true, ["one", "two"]),
+  ])
+  assert_eq(w.stack(stack_id(0)).notes, [
+    @core.Note::new(body="one"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ])
+  assert_true(fx.contains(@core.MicStop(take=1, quote="second", cuts=[100])))
+}
+
+///|
+/// A latched Speak take about "first", then a point mark on `aim` at `frame`.
+fn marked(aim : @core.Aim, frame~ : Int32 = 100) -> @core.World {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.PointMark(aim~, frame~),
+  ])
+  w
+}
+
+///|
+test "a point mark closes the open part and opens an element part" {
+  let el = button_anchor("Share")
+  let w = marked(On(el))
+  assert_eq(
+    w.mode,
+    @core.Recording(
+      closed=[
+        { draft: @core.Draft::new(target=Passage("first")), until_frame: 100, },
+      ],
+      @core.Draft::new(target=Element(el)),
+      dest=@core.IntoStack,
+      latched=true,
+      down_ms=1000L,
+    ),
+  )
+  let (done, fx) = run(
+    [talk_down(), @core.Final(take=1, heard=true, ["one", "two"])],
+    start=w,
+  )
+  assert_eq(done.stack(stack_id(0)).notes, [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(anchor=Element(el), body="two"),
+  ])
+  assert_true(fx.contains(@core.MicStop(take=1, quote="", cuts=[100])))
+}
+
+///|
+test "a seeking point mark takes the element that answers" {
+  let el = button_anchor("Share")
+  let (w, _) = run([@core.AimElement(el)], start=marked(Seeking))
+  match w.mode {
+    Recording(d, ..) => assert_eq(d.target, Element(el))
+    _ => fail("expected Recording")
+  }
+  assert_eq(closed_of(w.mode).length(), 1)
+}
+
+///|
+test "a point mark with no audio since the last split replaces the open part" {
+  let first = button_anchor("Share")
+  let second = button_anchor("Done")
+  let (w, _) = run(
+    [@core.PointMark(aim=On(second), frame=100)],
+    start=marked(On(first)),
+  )
+  assert_eq(closed_of(w.mode).length(), 1)
+  match w.mode {
+    Recording(d, ..) => assert_eq(d.element(), Some(second))
+    _ => fail("expected Recording")
+  }
+}
+
+///|
+test "a point mark is ignored outside a latched stack take" {
+  let mark = @core.PointMark(aim=On(button_anchor("Share")), frame=100)
+  let held : Array[Array[@core.Event]] = [
+    [@core.SpeakDown(selection="q", now_ms=0L, aim=Off)],
+    [talk_down()],
+    [@core.Capture(selection="q", aim=Off)],
+    [],
+  ]
+  for events in held {
+    let (before, _) = run(events)
+    let (after, fx) = run([mark], start=before)
+    assert_eq(after, before)
+    assert_eq(fx, [])
+  }
+}
+
+///|
+test "with neither voice key bound the point key still stops a latched take" {
+  let (start, _) = run([@core.SetDictateKey(None)])
+  let (w, fx) = run(
+    [
+      @core.SpeakDown(selection="", now_ms=0L, aim=Seeking),
+      @core.SpeakUp(now_ms=100L),
+      @core.PointMark(aim=Seeking, frame=100),
+    ],
+    start~,
+  )
+  assert_true(w.mode is @core.Transcribing(_, ..))
+  assert_true(fx.iter().any(fn(f) { f is MicStop(..) }))
+}
+
+///|
+/// Run `reads` through the watch, feeding each confirmed change to the take.
+fn watched(
+  w : @core.World,
+  watch : @core.SelectionWatch,
+  reads : Array[(String, Int32)],
+) -> (@core.World, @core.SelectionWatch) {
+  let mut w = w
+  let mut watch = watch
+  for r in reads {
+    let (next, ev) = watch.read(read=Some(r.0), frame=r.1)
+    watch = next
+    if ev is Some(event) {
+      w = @core.step(w, event).0
+    }
+  }
+  (w, watch)
+}
+
+///|
+test "after a point mark only a changed selection splits from the element" {
+  let w = marked(On(button_anchor("Share")))
+  assert_true(w.mode.splits_on_selection())
+  // The watcher has been running since the latch, on the take's selection.
+  let watch = @core.SelectionWatch::new(seen="first")
+  let (same, watch) = watched(w, watch, [("first", 150), ("first", 175)])
+  assert_eq(same, w)
+  let (split, _) = watched(w, watch, [("second", 200), ("second", 225)])
+  assert_eq(closed_of(split.mode).length(), 2)
+  match split.mode {
+    Recording(d, ..) => assert_eq(d.quote(), "second")
+    _ => fail("expected Recording")
+  }
+}
+
+///|
+test "a point take splits on a selection only once it has been marked" {
+  let el = button_anchor("Share")
+  let (fresh, _) = run([
+    @core.SpeakDown(selection="", now_ms=1000L, aim=On(el)),
+    @core.SpeakUp(now_ms=1100L),
+  ])
+  assert_true(!fresh.mode.splits_on_selection())
+  let (w, _) = run([@core.PointMark(aim=Seeking, frame=100)], start=fresh)
+  assert_true(w.mode.splits_on_selection())
+  // Its watch starts blind, so what is already selected is the baseline.
+  let watch = @core.SelectionWatch::new()
+  let (same, watch) = watched(w, watch, [("old", 150), ("old", 175)])
+  assert_eq(same, w)
+  let (split, _) = watched(w, watch, [("new", 200), ("new", 225)])
+  assert_eq(closed_of(split.mode).length(), 2)
 }
 
 ///|
@@ -905,7 +1125,7 @@ test "a split take with every part empty shows the notice" {
 }
 
 ///|
-test "only a latched stack take reselects: held, dictation and point takes ignore it" {
+test "only a latched stack take reselects: held and point takes ignore it" {
   let (held, fx) = run([
     @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
     @core.Reselect(selection="second", frame=100),
@@ -922,18 +1142,17 @@ test "only a latched stack take reselects: held, dictation and point takes ignor
   )
   assert_eq(fx, [@core.MicStart(take=1)])
 
-  let (dictating, _) = run([
-    @core.DictateDown(now_ms=1000L, target_editable=true),
-    @core.DictateUp(now_ms=1100L),
+  let (talking, _) = run([
+    talk_down(),
     @core.Reselect(selection="second", frame=100),
   ])
   assert_eq(
-    dictating.mode,
+    talking.mode,
     @core.Recording(
       closed=[],
       @core.Draft::new(),
       dest=@core.IntoApp(editable=true),
-      latched=true,
+      latched=false,
       down_ms=1000L,
     ),
   )

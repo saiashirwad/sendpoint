@@ -166,8 +166,8 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       hairline(theme=t),
       settings_row(
         theme=t,
-        "Dictate",
-        "Hold to type speech into any app",
+        "Talk",
+        "Hold to put it in the app now, tap to collect notes",
         @UiNative.pressable(on_press=ToggleDictate, testid="dictate-toggle", [
           match m.world.record.config.dictate {
             Some(key) =>

@@ -128,9 +128,10 @@ pub(all) enum VoiceDest {
   IntoNote
   /// Saved to the active stack as a new note.
   IntoStack
-  /// Typed into the focused app (hold-to-dictate). `editable` is whether a
-  /// text field had focus when the key went down; without one the transcript
-  /// is copied instead.
+  /// Pasted into the focused app: the talk key is still down, or was held long
+  /// enough over a text field. `editable` is whether a field had focus when
+  /// the key went down; without one the take is saved to the stack instead. A
+  /// quick tap turns the take into `IntoStack`.
   IntoApp(editable~ : Bool)
 }
 
@@ -140,10 +141,11 @@ pub(all) enum Mode {
   Idle
   Drafting(Draft, queue_open~ : Bool, view~ : PanelView)
   /// Voice is loading before a take; `save` picks `IntoStack` over `IntoNote`
-  /// once it is ready. Dictation never waits here: this card takes focus.
+  /// once it is ready. The talk key never waits here: this card takes focus.
   VoiceSetup(Draft, save~ : Bool)
   /// The draft is the open (last) part of the take; `closed` are the earlier
-  /// parts, oldest first, left behind when the selection changed.
+  /// parts, oldest first, left behind when the selection changed or a point
+  /// mark was made.
   Recording(
     Draft,
     closed~ : Array[Slice],
@@ -171,6 +173,13 @@ pub fn Mode::is_resting(self : Mode) -> Bool {
     | Recording(_, ..)
     | Transcribing(_, ..) => false
   }
+}
+
+///|
+/// A take that was tapped and now collects notes on the stack: it can split
+/// into parts and take point marks.
+pub fn Mode::is_latched_stack_take(self : Mode) -> Bool {
+  self is Recording(_, dest=IntoStack, latched=true, ..)
 }
 
 ///|
@@ -348,12 +357,16 @@ pub(all) enum Event {
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
   SpeakStopNow
-  /// The dictate key went down on its own; `target_editable` is whether a
-  /// text field has focus.
-  DictateDown(now_ms~ : Int64, target_editable~ : Bool)
+  /// The talk key went down on its own; `selection` is the selected text
+  /// (Accessibility only) and `target_editable` whether a text field has
+  /// focus.
+  DictateDown(selection~ : String, now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
-  /// Another key joined the held dictate key: it was a shortcut.
+  /// Another key joined the held talk key: it was a shortcut.
   DictateAbort
+  /// The point key during a latched stack take: the open part ends at `frame`
+  /// and a new one begins about the element under the pointer.
+  PointMark(aim~ : Aim, frame~ : Int32)
   MeterTick(Double)
   /// The selected text changed during a take; `frame` is the take's audio
   /// frame when the new selection was first seen.

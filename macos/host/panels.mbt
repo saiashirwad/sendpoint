@@ -438,7 +438,7 @@ pub fn card_height_for_world(
   let gap = 12.0
   let footer = 24.0
   if world.mode.panel_view() == @core.Settings {
-    // One row per shortcut, plus Dictate, Voice language and Appearance.
+    // One row per shortcut, plus Talk, Voice language and Appearance.
     let rows = (@core.Action::all().length() + 3).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
@@ -1674,25 +1674,40 @@ let aim_period_s : Double = 0.066
 let reselect_period_s : Double = 0.25
 
 ///|
-/// Whether `mode` is a latched stack take that splits at selection changes:
-/// only those, never a held take, dictation, a note being spoken into, or a
-/// point take.
-fn reselect_wanted(mode : @core.Mode) -> Bool {
-  match mode {
-    Recording(d, dest~, latched~, ..) =>
-      latched && dest is IntoStack && !d.pointing()
+/// Whether the take moved to a new passage between two renders: both
+/// recordings, now about the selected text, with a different quote.
+fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
+  match (prev, next) {
+    (Recording(a, ..), Recording(b, ..)) =>
+      a.quote() != b.quote() && !b.pointing()
     _ => false
   }
 }
 
 ///|
-/// Whether the take moved to a new passage between two renders: both
-/// recordings, about the selected text, with a different quote.
-fn take_reselected(prev : @core.Mode, next : @core.Mode) -> Bool {
+/// Whether a point mark opened a new element part between two renders.
+fn take_marked(prev : @core.Mode, next : @core.Mode) -> Bool {
   match (prev, next) {
-    (Recording(a, ..), Recording(b, ..)) =>
-      a.quote() != b.quote() && !a.pointing() && !b.pointing()
+    (Recording(a, closed=before, ..), Recording(b, closed=after, ..)) =>
+      b.pointing() && (after.length() > before.length() || !a.pointing())
     _ => false
+  }
+}
+
+///|
+/// A point mark leaves the last part behind: drop its passage or element so
+/// nothing follows it, and aim afresh.
+fn Panels::release_part(self : Panels) -> Unit {
+  if self.rail is Some(rail) {
+    rail.clear()
+  }
+  self.passage_tie = @core.Free
+  self.passage_is_element = false
+  self.passage = None
+  self.aim_locked = false
+  if self.aim_timer is Some(t) {
+    t.invalidate()
+    self.aim_timer = None
   }
 }
 
@@ -1867,9 +1882,15 @@ fn Panels::aim(self : Panels) -> Unit {
 /// Run the selection watcher while a latched stack take can split, modelled
 /// on the aim loop: a timer that exists only in that mode.
 fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
-  let want = !self.offscreen && reselect_wanted(world.mode)
+  let want = !self.offscreen && world.mode.splits_on_selection()
   if want && self.reselect_timer is None {
-    self.selection_watch = @core.SelectionWatch::new()
+    // A take about a passage (or nothing) started on that selection. A point
+    // take never read one, so its first read is the baseline.
+    let seen = match world.mode {
+      Recording(d, ..) if !d.pointing() => Some(d.quote())
+      _ => None
+    }
+    self.selection_watch = @core.SelectionWatch::new(seen?)
     self.reselect_skip = 0
     self.reselect_timer = Some(
       self.timers.every(reselect_period_s, fn(_t) { self.reselect() }),
@@ -1884,12 +1905,7 @@ fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
 /// One watcher tick: read the frontmost selection (never our own card) and
 /// emit a `Reselect` once two reads agree, dated by the watch to the first.
 fn Panels::reselect(self : Panels) -> Unit {
-  let mode = self.current_mode.val
-  guard reselect_wanted(mode) else { return }
-  let current = match mode {
-    Recording(d, ..) => d.quote()
-    _ => return
-  }
+  guard self.current_mode.val.splits_on_selection() else { return }
   guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
   if self.reselect_skip > 0 {
     self.reselect_skip -= 1
@@ -1903,7 +1919,6 @@ fn Panels::reselect(self : Panels) -> Unit {
     period_s=reselect_period_s,
   )
   let (watch, ev) = self.selection_watch.read(
-    current~,
     read~,
     frame=@sys.sp_speech_frame_count(),
   )
@@ -2001,6 +2016,9 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   self.sync_reduce_motion()
   ignore(self.sync_theme())
   self.tally.sync(world, reduce_motion=self.reduce_motion.val)
+  if take_marked(true_prev_mode, world.mode) {
+    self.release_part()
+  }
   self.sync_element(world)
   self.sync_reselect(world)
   if self.underline.is_shown() &&

@@ -418,6 +418,48 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.Cancel)
 
+  // 7c. Talk key: a tap reads the selection through Accessibility and latches
+  // onto the stack; the point key then marks an element instead of stopping,
+  // and the next talk press stops.
+  ctrl.on_dictate(Press, read_sel=fn() { Some("Talked passage") }, ts_ms=4000L)
+  ctrl.on_dictate(Release, read_sel=fn() { None }, ts_ms=4100L)
+  smoke_require(
+    ctrl.world.mode ==
+    @core.Recording(
+      closed=[],
+      @core.Draft::new(target=Passage("Talked passage")),
+      dest=@core.IntoStack,
+      latched=true,
+      down_ms=4000L,
+    ),
+    root,
+    "talk tap latches onto the stack",
+  )
+  ctrl.on_key(
+    PointSpeak,
+    true,
+    counting_sel,
+    fn() { () },
+    point=fn() { Some(pointed) },
+    frame=fn() { 40 },
+    ts_ms=4500L,
+  )
+  smoke_require(
+    sel_reads.val == 1 &&
+    ctrl.world.mode is Recording(d, closed~, ..) &&
+    d.element() == Some(pointed) &&
+    closed.length() == 1,
+    root,
+    "point key marks an element during a latched take",
+  )
+  ctrl.on_dictate(Press, read_sel=fn() { None }, ts_ms=5000L)
+  smoke_require(
+    ctrl.world.mode is Transcribing(_, ..),
+    root,
+    "talk press stops the latched take",
+  )
+  ctrl.send(@core.Cancel)
+
   // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
   let expected_note_opt : @core.Shortcut? = Some(
     @core.Shortcut::parse("ctrl+cmd+n"),

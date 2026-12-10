@@ -224,6 +224,7 @@ pub fn[H : Host] AppController::on_key(
   read_sel : () -> String?,
   request_fallback : () -> Unit,
   point~ : () -> @core.ElementAnchor? = fn() { None },
+  frame~ : () -> Int32 = fn() { 0 },
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
   let idle = self.world.mode == Idle
@@ -252,6 +253,13 @@ pub fn[H : Host] AppController::on_key(
     // open note or take.
     (PointNote, true) =>
       self.send(@core.Capture(selection="", aim=point_aim(self.world, point)))
+    // During a latched take the point key marks an element instead.
+    (PointSpeak, true) if self.world.mode.is_latched_stack_take() => {
+      // The part ends where the key went down, so read the frame before the
+      // hit-test, which takes a moment.
+      let at = frame()
+      self.send(@core.PointMark(aim=element_aim(point), frame=at))
+    }
     (PointSpeak, true) =>
       self.send(
         @core.SpeakDown(
@@ -269,13 +277,8 @@ pub fn[H : Host] AppController::on_key(
 }
 
 ///|
-/// What a point shortcut aims at: the element the hit-test found, or
-/// `Seeking` (the aim loop keeps looking). `Off` when no fresh note starts.
-fn point_aim(
-  world : @core.World,
-  point : () -> @core.ElementAnchor?,
-) -> @core.Aim {
-  guard world.mode.is_resting() else { return Off }
+/// The element the hit-test found, or `Seeking` (the aim loop keeps looking).
+fn element_aim(point : () -> @core.ElementAnchor?) -> @core.Aim {
   match point() {
     Some(el) => On(el)
     None => Seeking
@@ -283,19 +286,34 @@ fn point_aim(
 }
 
 ///|
-/// The dictate key changed. Whether a text field has focus is asked only when
-/// a take can start (it is an Accessibility query of up to 100 ms).
+/// What a point shortcut aims a fresh note at. `Off` when none starts.
+fn point_aim(
+  world : @core.World,
+  point : () -> @core.ElementAnchor?,
+) -> @core.Aim {
+  guard world.mode.is_resting() else { return Off }
+  element_aim(point)
+}
+
+///|
+/// The talk key changed. The selection and whether a text field has focus are
+/// asked only when a take can start (Accessibility queries of up to 100 ms
+/// each). The selection is read through Accessibility alone: the pasteboard
+/// fallback's `⌘C` would count as a chord and abort the held take.
 pub fn[H : Host] AppController::on_dictate(
   self : AppController[H],
   signal : @core.DictateSignal,
+  read_sel~ : () -> String?,
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
   match signal {
     Press => {
-      let editable = self.world.mode.is_resting() &&
-        self.world.voice == Ready &&
-        self.host.is_editable_focused()
-      self.send(@core.DictateDown(now_ms=ts_ms, target_editable=editable))
+      let starts = self.world.mode.is_resting() && self.world.voice == Ready
+      let editable = starts && self.host.is_editable_focused()
+      let selection = if starts { read_sel().unwrap_or("") } else { "" }
+      self.send(
+        @core.DictateDown(selection~, now_ms=ts_ms, target_editable=editable),
+      )
     }
     Release => self.send(@core.DictateUp(now_ms=ts_ms))
     Abort => self.send(@core.DictateAbort)
