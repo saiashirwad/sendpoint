@@ -87,26 +87,24 @@ let speaking: { audio: HTMLAudioElement; start: number } | null = null;
 
 // Keyboard and mouse: recorded keystrokes and clicks (public/sfx/CREDITS.txt),
 // played through Web Audio so they land on the frame, each a touch varied.
-const SFX = {
-  key: Array.from({ length: 12 }, (_, i) => `/sfx/key-${i + 1}.wav`),
-  heavy: Array.from({ length: 4 }, (_, i) => `/sfx/heavy-${i + 1}.wav`),
-  down: ["/sfx/mouse-down.wav"],
-  up: ["/sfx/mouse-up.wav"],
-} as const;
+const CREAMS = Array.from({ length: 6 }, (_, i) => `/sfx/cream-${i + 1}.wav`);
+const SFX = { key: CREAMS, heavy: CREAMS, down: ["/sfx/mouse-down.wav"], up: ["/sfx/mouse-up.wav"] } as const;
 type Sfx = keyof typeof SFX;
 let ctx: AudioContext | null = null;
 const buffers = new Map<string, AudioBuffer>();
 const loadSfx = () => {
   if (ctx) return;
   ctx = new AudioContext();
-  for (const src of Object.values(SFX).flat())
+  for (const src of new Set(Object.values(SFX).flat()))
     fetch(src)
       .then((r) => r.arrayBuffer())
       .then((b) => ctx!.decodeAudioData(b))
       .then((buf) => buffers.set(src, buf))
       .catch(() => {});
 };
-const GAIN: Record<Sfx, number> = { key: 0.32, heavy: 0.36, down: 0.5, up: 0.42 };
+const GAIN: Record<Sfx, number> = { key: 0.34, heavy: 0.42, down: 0.5, up: 0.42 };
+/** Space, Return and ⌘ are the same strokes pitched down: a deeper bottom-out. */
+const RATE: Record<Sfx, number> = { key: 1, heavy: 0.86, down: 1, up: 1 };
 /** Plays a click; returns how far behind the screen it will be heard, in ms. */
 const click = (kind: Sfx): number => {
   if (!sound || !unlocked || !running || ctx?.state !== "running") return 0;
@@ -116,7 +114,7 @@ const click = (kind: Sfx): number => {
   const source = ctx.createBufferSource();
   const gain = ctx.createGain();
   source.buffer = buf;
-  source.playbackRate.value = 0.95 + Math.random() * 0.1;
+  source.playbackRate.value = RATE[kind] * (0.96 + Math.random() * 0.08);
   gain.gain.value = GAIN[kind] * (0.85 + Math.random() * 0.3);
   source.connect(gain).connect(ctx.destination);
   source.start();

@@ -157,8 +157,6 @@ a { color: inherit; }
 .keys.down kbd { transform: translateY(1px); background: color-mix(in srgb, var(--key) 88%, var(--ink)); }
 .keys span { margin-left: 6px; }
 
-.notes { max-width: 36rem; margin: 40px 0 0; }
-.notes p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
 
 .end { margin-top: 72px; padding-top: 26px; border-top: 1px solid var(--rule); display: grid; gap: 16px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
