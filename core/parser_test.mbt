@@ -38,6 +38,8 @@ test "format_config and parse_config round-trip" {
     .with_voice_model("qwen3-asr-0.6b-int8")
     .with_browser_enhanced_accessibility(false)
     .with_keep_mic_warm(false)
+    .with_remove_fillers(false)
+    .with_replacements([("git hub", "GitHub"), ("say \"hi\" = x", "hi")])
   let formatted = @core.format_config(cfg)
   inspect(
     formatted,
@@ -51,15 +53,45 @@ test "format_config and parse_config round-trip" {
       #|[voice]
       #|model = "qwen3-asr-0.6b-int8"
       #|keep_mic_warm = false
+      #|remove_fillers = false
       #|
       #|[browser]
       #|enhanced_accessibility = false
+      #|
+      #|[replacements]
+      #|"git hub" = "GitHub"
+      #|"say \"hi\" = x" = "hi"
       #|
     ),
   )
   let (parsed, warnings) = @core.parse_config(formatted)
   assert_eq(parsed, cfg)
   assert_true(warnings.is_empty())
+}
+
+///|
+test "parse_config reads [replacements] with bare and quoted phrases" {
+  let (cfg, warnings) = @core.parse_config(
+    (
+      #|[voice]
+      #|remove_fillers = false
+      #|
+      #|[replacements]
+      #|teh = "the"
+      #|"a = b" = "c" # quoted phrases may hold '='
+      #|"" = "empty"
+      #|bad = unquoted
+      #|
+    ),
+  )
+  assert_false(cfg.remove_fillers)
+  assert_eq(cfg.replacements, [("teh", "the"), ("a = b", "c")])
+  assert_eq(warnings, [
+    { line: 7, message: "empty replacement phrase", },
+    { line: 8, message: "expected quoted string for 'bad'", },
+  ])
+  assert_true(@core.parse_config("").0.remove_fillers)
+  assert_true(@core.parse_config("").0.replacements.is_empty())
 }
 
 ///|

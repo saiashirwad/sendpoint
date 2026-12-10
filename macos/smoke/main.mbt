@@ -1524,16 +1524,16 @@ fn main {
         @sys.sp_exit(2)
         return
       }
-      let model = if i + 2 < args.length() {
-        args[i + 2]
+      let config = if i + 2 < args.length() {
+        @core.Config::default().with_voice_model(args[i + 2])
       } else {
-        @core.Config::default().voice_model
+        @core.Config::default()
       }
-      match @sys.sp_transcribe_file(args[i + 1], model) {
+      match @sys.sp_transcribe_file(args[i + 1], config.voice_model) {
         Ok((heard, text)) => {
           println("heard speech: \{heard}")
           println("raw: \{text}")
-          println("final: \{@core.transcript_text(text, heard~)}")
+          println("final: \{@core.transcript_text(text, heard~, config)}")
           @sys.sp_exit(0)
         }
         Err(err) => {

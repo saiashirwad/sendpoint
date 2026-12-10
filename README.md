@@ -18,6 +18,14 @@ In Chromium-based browsers, Sendpoint enables macOS enhanced accessibility on de
 
 Once voice is ready, Sendpoint keeps the microphone open between takes (macOS shows the microphone indicator) so each take keeps the half second before you pressed `⌘E`, and keeps recording briefly after you let go while you are still talking. Bluetooth microphones are never kept open, since that degrades the headset's audio. Set `keep_mic_warm = false` under `[voice]` to open the microphone only while recording.
 
+English transcripts (Parakeet) drop filler words such as "um" and "uh" (set `remove_fillers = false` under `[voice]` to keep them) and get basic casing fixes. To correct words the model keeps getting wrong, add a `[replacements]` table; each phrase matches as whole words, ignoring case:
+
+```toml
+[replacements]
+"git hub" = "GitHub"
+sendpoint = "Sendpoint"
+```
+
 ## Download
 
 Requires macOS 15+ (Apple Silicon). Grab the latest DMG from [GitHub Releases](https://github.com/saiashirwad/sendpoint-mbt/releases/latest), drag **Sendpoint.app** into `/Applications`, and clear the quarantine attribute once before first launch (builds are currently ad-hoc signed):

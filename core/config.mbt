@@ -84,6 +84,11 @@ pub(all) struct Config {
   /// Keep the microphone open between takes (once voice is ready) so each
   /// take starts with the audio from just before the key went down.
   keep_mic_warm : Bool
+  /// Drop English hesitations ("um", "uh", ...) from voice transcripts.
+  remove_fillers : Bool
+  /// `[replacements]`: `from` → `to`, applied to voice transcripts as whole
+  /// words ignoring case, in file order.
+  replacements : FixedArray[(String, String)]
   lines : Int32
   font_size : Double
   opacity : Double
@@ -102,6 +107,8 @@ pub fn Config::default() -> Config {
     voice_model: "parakeet-unified-en-0.6b-int8",
     browser_enhanced_accessibility: true,
     keep_mic_warm: true,
+    remove_fillers: true,
+    replacements: [],
     lines: 3,
     font_size: 15.0,
     opacity: 1.0,
@@ -120,6 +127,19 @@ pub fn Config::with_browser_enhanced_accessibility(
 ///|
 pub fn Config::with_keep_mic_warm(self : Config, enabled : Bool) -> Config {
   { ..self, keep_mic_warm: enabled, }
+}
+
+///|
+pub fn Config::with_remove_fillers(self : Config, enabled : Bool) -> Config {
+  { ..self, remove_fillers: enabled, }
+}
+
+///|
+pub fn Config::with_replacements(
+  self : Config,
+  replacements : FixedArray[(String, String)],
+) -> Config {
+  { ..self, replacements, }
 }
 
 ///|
@@ -258,10 +278,19 @@ pub fn format_config(cfg : Config) -> String {
   buf.write_string("\n[voice]\n")
   buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
   buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
+  buf.write_string("remove_fillers = \{cfg.remove_fillers}\n")
   buf.write_string("\n[browser]\n")
   buf.write_string(
     "enhanced_accessibility = \{cfg.browser_enhanced_accessibility}\n",
   )
+  if !cfg.replacements.is_empty() {
+    buf.write_string("\n[replacements]\n")
+    for r in cfg.replacements {
+      buf.write_string(
+        "\"\{escape_toml_string(r.0)}\" = \"\{escape_toml_string(r.1)}\"\n",
+      )
+    }
+  }
   buf.to_string()
 }
 
@@ -279,6 +308,33 @@ fn parse_quoted_value(raw : StringView) -> String? {
   let s = raw.trim()
   guard s is ['"', .. inner, '"'] else { return None }
   Some(unescape_string(inner))
+}
+
+///|
+/// Split `key = value`; a quoted key may hold `=` and escapes.
+fn split_assignment(line : StringView) -> (String, StringView)? {
+  if line is ['"', .. rest] {
+    let mut escaped = false
+    for i, ch in rest {
+      if escaped {
+        escaped = false
+      } else if ch == '\\' {
+        escaped = true
+      } else if ch == '"' {
+        let after = rest.clamped_view(start=i + 1).trim_start()
+        guard after is ['=', .. value] else { return None }
+        return Some((unescape_string(rest.clamped_view(end=i)), value.trim()))
+      }
+    }
+    return None
+  }
+  guard line.find("=") is Some(eq_idx) else { return None }
+  Some(
+    (
+      line.clamped_view(start=0, end=eq_idx).trim().to_owned(),
+      line.clamped_view(start=eq_idx + 1).trim(),
+    ),
+  )
 }
 
 ///|
@@ -314,6 +370,8 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   let mut voice_model = def.voice_model
   let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
   let mut keep_mic_warm = def.keep_mic_warm
+  let mut remove_fillers = def.remove_fillers
+  let replacements : Array[(String, String)] = []
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
   let mut line_no : Int32 = 0
@@ -327,20 +385,20 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
       section = inner.trim().to_owned()
       continue
     }
-    guard view.find("=") is Some(eq_idx) else {
+    guard split_assignment(view) is Some((k, v_raw)) else {
       warnings.push({ line: line_no, message: "missing '=' in \{line}", })
       continue
     }
-    let k = view.clamped_view(start=0, end=eq_idx).trim().to_owned()
-    let v_raw = view.clamped_view(start=eq_idx + 1).trim()
     if (section, k)
-      is (("browser", "enhanced_accessibility") | ("voice", "keep_mic_warm")) {
+      is (("browser", "enhanced_accessibility")
+      | ("voice", "keep_mic_warm")
+      | ("voice", "remove_fillers")) {
       match parse_bool_value(v_raw) {
         Some(b) =>
-          if section == "browser" {
-            browser_enhanced_accessibility = b
-          } else {
-            keep_mic_warm = b
+          match k {
+            "enhanced_accessibility" => browser_enhanced_accessibility = b
+            "keep_mic_warm" => keep_mic_warm = b
+            _ => remove_fillers = b
           }
         None =>
           warnings.push({
@@ -391,6 +449,12 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
           voice_model = m
         }
       }
+      ("replacements", from) =>
+        if from.is_empty() {
+          warnings.push({ line: line_no, message: "empty replacement phrase", })
+        } else {
+          replacements.push((from, val))
+        }
       // Silently ignore legacy [stacks] names from older config.toml files.
       ("stacks", "1") | ("stacks", "2") | ("stacks", "3") | ("stacks", "4") =>
         ()
@@ -417,7 +481,15 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
   }
 
   (
-    { ..def, keys, voice_model, browser_enhanced_accessibility, keep_mic_warm, },
+    {
+      ..def,
+      keys,
+      voice_model,
+      browser_enhanced_accessibility,
+      keep_mic_warm,
+      remove_fillers,
+      replacements: FixedArray::from_array(replacements[:]),
+    },
     warnings,
   )
 }
