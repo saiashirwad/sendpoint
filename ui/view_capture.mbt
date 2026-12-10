@@ -46,7 +46,7 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
                 height=24.0,
                 align=Center,
                 padding=@UiNative.Insets::make(left=10.0, right=10.0),
-                class="bg-[#3A3A3C] rounded-[6px]",
+                class=glass_chip_on_class,
                 [
                   ink_text(
                     "Open Mic Settings",
@@ -66,7 +66,7 @@ fn voice_setup_body(voice : @core.Voice) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             height=24.0,
             align=Center,
             padding=@UiNative.Insets::make(left=10.0, right=10.0),
-            class="bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF1A]",
+            class=glass_chip_class,
             [ink_text("Retry", 12.0, ink_primary, weight=Medium)],
           ),
         ]),

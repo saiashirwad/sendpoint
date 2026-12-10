@@ -131,7 +131,7 @@ pub fn approx_underline_usable(
     src_h > approx_underline_max_source_h {
     return false
   }
-  let underline_y = last_line.y - underline_gap
+  let underline_y = last_line.y - voice_tab_drop - voice_tab_h
   for screen in screens {
     if !frame_finite(screen) || screen.w <= 0.0 || screen.h <= 0.0 {
       continue

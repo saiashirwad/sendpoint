@@ -4,6 +4,7 @@ package "texoport/sendpoint/macos/host"
 import {
   "moonbitlang/core/debug",
   "opraying/objc2/AppKit",
+  "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
   "opraying/ui-native/UiAppKit",
   "texoport/sendpoint/core",
@@ -45,15 +46,13 @@ pub let passage_reserve_h : Double
 
 pub fn paste_text_with_restore(String, Timers) -> Unit
 
-pub let rail_fade_in_s : Double
-
-pub let rail_fade_out_s : Double
-
 pub fn rail_query_counts() -> (Int32, Int32)
 
 pub fn rail_wanted(@core.Mode) -> Bool
 
 pub fn read_text_file(String) -> String?
+
+pub fn register_glass_view(@UiAppKit.AppKitSurface, live~ : Bool) -> Unit
 
 pub fn reset_rail_query_counts() -> Unit
 
@@ -95,14 +94,6 @@ pub fn[H] AppController::save_stacks(Self[H]) -> Unit
 pub fn[H : Host] AppController::send(Self[H], @core.Event) -> Unit
 pub fn[H] AppController::stack_path_in(Self[H], @core.StackId) -> String
 
-pub struct BracketView {
-  // private fields
-}
-pub fn BracketView::hide(Self) -> Unit
-pub fn BracketView::new() -> Self
-pub fn BracketView::update(Self, @core.PanelFrame, tail? : Double, alpha? : Double) -> Unit
-pub fn BracketView::view(Self) -> @AppKit.NSView
-
 pub struct EdgeTally {
   // private fields
 }
@@ -121,6 +112,16 @@ pub fn EdgeTally::state(Self) -> @core.Tally?
 pub fn EdgeTally::sync(Self, @core.World, reduce_motion~ : Bool) -> Unit
 pub fn EdgeTally::tab_frame(Self) -> @core.PanelFrame
 pub fn EdgeTally::trigger_undo(Self) -> Unit
+
+pub struct GlassView {
+  // private fields
+}
+pub fn GlassView::new(live~ : Bool) -> Self
+pub fn GlassView::set_frame(Self, @CoreFoundation.CGRect, Double) -> Unit
+pub fn GlassView::set_lit(Self, Bool) -> Unit
+pub fn GlassView::set_opacity(Self, Double) -> Unit
+pub fn GlassView::set_shadow(Self, opacity~ : Double, radius~ : Double, offset_y~ : Double) -> Unit
+pub fn GlassView::view(Self) -> @AppKit.NSView
 
 pub struct LiveHost {
   // private fields
@@ -180,7 +181,7 @@ pub fn PassageUnderline::close(Self) -> Unit
 pub fn PassageUnderline::hide(Self) -> Unit
 pub fn PassageUnderline::is_shown(Self) -> Bool
 pub fn PassageUnderline::move_to(Self, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
-pub fn PassageUnderline::new(Timers) -> Self
+pub fn PassageUnderline::new(Timers, live~ : Bool) -> Self
 pub fn PassageUnderline::nothing_heard(Self, reduce_motion~ : Bool, () -> Unit) -> Unit
 pub fn PassageUnderline::set(Self, @core.Underline, @core.PanelFrame, reduce_motion~ : Bool) -> Unit
 pub fn PassageUnderline::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
@@ -197,10 +198,8 @@ pub fn SelectionRail::close(Self) -> Unit
 pub fn SelectionRail::has_geometry(Self) -> Bool
 pub fn SelectionRail::is_approximate(Self) -> Bool
 pub fn SelectionRail::last_line(Self) -> @core.PanelFrame?
-pub fn SelectionRail::new(Timers) -> Self
+pub fn SelectionRail::new() -> Self
 pub fn SelectionRail::refresh(Self) -> Bool
-pub fn SelectionRail::set_tail(Self, Double) -> Unit
-pub fn SelectionRail::set_visible(Self, Bool) -> Unit
 
 pub struct StatusMenu {
   // private fields
@@ -212,7 +211,7 @@ pub struct TallyView {
   // private fields
 }
 pub fn TallyView::hide(Self) -> Unit
-pub fn TallyView::new(on_undo? : () -> Unit) -> Self
+pub fn TallyView::new(on_undo? : () -> Unit, live? : Bool) -> Self
 pub fn TallyView::update(Self, @core.Tally, screen~ : @core.PanelFrame, pop_t? : Double, alpha? : Double) -> @core.PanelFrame
 pub fn TallyView::view(Self) -> @AppKit.NSView
 
@@ -228,8 +227,8 @@ pub struct UnderlineView {
   // private fields
 }
 pub fn UnderlineView::hide(Self) -> Unit
-pub fn UnderlineView::new() -> Self
-pub fn UnderlineView::update(Self, @core.Underline, @core.PanelFrame, dash_phase? : Double, alpha? : Double) -> Unit
+pub fn UnderlineView::new(live? : Bool) -> Self
+pub fn UnderlineView::update(Self, @core.Underline, @core.PanelFrame, phase? : Double, alpha? : Double) -> Unit
 pub fn UnderlineView::view(Self) -> @AppKit.NSView
 
 // Type aliases

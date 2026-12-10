@@ -1,7 +1,7 @@
 ///|
 /// Staged offscreen UI states showcase (`docs/states.webp`): hosts the real
 /// Margin views (`@ui.card_view`, `@ui.slips_view`, `@host.NoteEditor`,
-/// `@host.BracketView`, `@host.UnderlineView`, `@host.TallyView`) on a compact,
+/// `@host.UnderlineView`, `@host.TallyView`) on a compact,
 /// fixed-size stage canvas so every state is shown in context with zero dead
 /// space or glow.
 
@@ -232,6 +232,7 @@ fn run_states_stage(
     apply_states_doc_selection,
   )
   register_stage_note_editor(surface, win, editors, note_text_h)
+  @host.register_glass_view(surface, live=false)
 
   let zero_frame : @core.PanelFrame = { x: 0.0, y: 0.0, w: 0.0, h: 0.0, }
   // Viewport below the top state-title bar (AppKit bottom-left coordinates).
@@ -268,7 +269,7 @@ fn run_states_stage(
   root.flush()
   root.relayout()
 
-  let (bracket_view, underline_view, tally_view) = attach_stage_overlays(win)
+  let (underline_view, tally_view) = attach_stage_overlays(win)
 
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
@@ -331,7 +332,6 @@ fn run_states_stage(
       }
       root.relayout()
       sync_stage_subviews(doc_tvs, editors)
-      apply_stage_card_shadow(surface)
       if win.content_view() is Some(cv) {
         cv.layout_subtree_if_needed()
       }
@@ -407,7 +407,7 @@ fn run_states_stage(
     ]
     let w_three = base.with_active_stack(fn(s) { s.with_notes(three_notes) })
 
-    // 1. Note under a passage with ember bracket
+    // 1. Note under a passage
     let w_note : @core.World = {
       ..base,
       mode: @core.Drafting(
@@ -421,33 +421,30 @@ fn run_states_stage(
     }
     underline_view.hide()
     tally_view.hide()
-    let f_note = render_card_state(
-      {
-        ..blank,
-        title: "Note beside passage",
-        step_label: step_tag(1),
-        sel_start: p_start,
-        sel_len: p_len,
-      },
-      w_note,
-      true,
-      None,
-    )
-    bracket_view.update(
-      passage_bounds,
-      tail=(passage_bounds.y - f_note.y).max(0.0),
+    ignore(
+      render_card_state(
+        {
+          ..blank,
+          title: "Note beside passage",
+          step_label: step_tag(1),
+          sel_start: p_start,
+          sel_len: p_len,
+        },
+        w_note,
+        true,
+        None,
+      ),
     )
     snap("state-01-note-beside-passage", "Note beside passage", 1.5)
 
-    // 2. Recording underline (animated live waveform + ember timer)
+    // 2. Voice tab · recording (live dot, level bars, timer)
     apply_model({
       ..blank,
-      title: "Voice underline · Recording",
+      title: "Voice tab · Recording",
       step_label: step_tag(2),
       sel_start: p_start,
       sel_len: p_len,
     })
-    bracket_view.update(passage_bounds)
     let mut w_rec : @core.World = {
       ..base,
       mode: @core.Recording(
@@ -483,21 +480,20 @@ fn run_states_stage(
       }
     }
 
-    // 3. Transcribing underline (flat dim line + travelling bright ember dash)
+    // 3. Voice tab · transcribing (shimmer across still bars)
     apply_model({
       ..blank,
-      title: "Voice underline · Transcribing",
+      title: "Voice tab · Transcribing",
       step_label: step_tag(3),
       sel_start: p_start,
       sel_len: p_len,
     })
-    bracket_view.update(passage_bounds)
     let trans_frames = 27
     let trans_shot_frame = 9
     for f in 0..<trans_frames {
       if film_ctx is Some(_) || f == trans_shot_frame {
         let phase = f.to_double() / trans_frames.to_double()
-        underline_view.update(@core.Flat, passage_last_line, dash_phase=phase)
+        underline_view.update(@core.Flat, passage_last_line, phase~)
         if film_ctx is Some(_) {
           tick(30)
         } else {
@@ -518,26 +514,23 @@ fn run_states_stage(
         preview_id=1,
       ),
     }
-    let f_prev = render_card_state(
-      {
-        ..blank,
-        title: "Voice transcript beside passage",
-        step_label: step_tag(4),
-        sel_start: p_start,
-        sel_len: p_len,
-      },
-      w_preview,
-      true,
-      None,
-    )
-    bracket_view.update(
-      passage_bounds,
-      tail=(passage_bounds.y - f_prev.y).max(0.0),
+    ignore(
+      render_card_state(
+        {
+          ..blank,
+          title: "Voice transcript beside passage",
+          step_label: step_tag(4),
+          sel_start: p_start,
+          sel_len: p_len,
+        },
+        w_preview,
+        true,
+        None,
+      ),
     )
     snap("state-04-voice-transcript", "Voice transcript", 1.5)
 
     // 5. Edge tally (solid ticks on the right edge, newest tick pops in)
-    bracket_view.hide()
     underline_view.hide()
     apply_model({
       ..blank,
@@ -652,21 +645,19 @@ fn run_states_stage(
         save=true,
       ),
     }
-    let f_dl = render_card_state(
-      {
-        ..blank,
-        title: "Voice model download",
-        step_label: step_tag(10),
-        sel_start: p_start,
-        sel_len: p_len,
-      },
-      w_dl,
-      true,
-      None,
-    )
-    bracket_view.update(
-      passage_bounds,
-      tail=(passage_bounds.y - f_dl.y).max(0.0),
+    ignore(
+      render_card_state(
+        {
+          ..blank,
+          title: "Voice model download",
+          step_label: step_tag(10),
+          sel_start: p_start,
+          sel_len: p_len,
+        },
+        w_dl,
+        true,
+        None,
+      ),
     )
     if film_ctx is Some(_) {
       for f in 0..<14 {
@@ -680,7 +671,6 @@ fn run_states_stage(
     snap("state-10-voice-download", "Voice model download", 1.1)
 
     // 11. Microphone denied (fallback setup card with Open Mic Settings + Retry)
-    bracket_view.hide()
     underline_view.hide()
     let w_denied : @core.World = {
       ..base,

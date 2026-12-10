@@ -33,9 +33,9 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             right=if is_rec { 10.0 } else { 8.0 },
           ),
           class=if is_rec {
-            "bg-[#FFFFFF1F] rounded-[6px] border border-[#F2F2F08C]"
+            "bg-[#FFFFFF1F] rounded-[7px] border border-[#F2F2F08C]"
           } else {
-            control_pill_class
+            glass_chip_class
           },
           [
             ink_text(
@@ -75,11 +75,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             bottom=4.0,
             left=10.0,
           ),
-          class=if selected {
-            "bg-[#3A3A3C] rounded-[6px]"
-          } else {
-            "rounded-[6px]"
-          },
+          class=if selected { glass_chip_on_class } else { "rounded-[7px]" },
           [
             ink_text(
               text,
@@ -142,7 +138,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             bottom=2.0,
             left=2.0,
           ),
-          class="bg-[#FFFFFF0F] rounded-[8px]",
+          class="bg-[#00000047] rounded-[9px]",
           testid="voice-model-seg",
           [
             segment("parakeet-unified-en-0.6b-int8", "English", 0),

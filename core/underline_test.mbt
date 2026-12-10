@@ -1,5 +1,5 @@
 ///|
-/// Tests for the voice underline's pure geometry and text in `underline.mbt`.
+/// Tests for the voice tab's pure geometry and text in `underline.mbt`.
 
 ///|
 test "underline_for: voice states beside a passage" {
@@ -36,7 +36,7 @@ test "underline: card, label and fill" {
   assert_true(!@core.Progress(Some(3)).hides_card())
   assert_eq(@core.Wave([], seconds=4).label(), "0:04")
   assert_eq(@core.Wave([], seconds=75).label(), "1:15")
-  assert_eq(@core.Flat.label(), "")
+  assert_eq(@core.Flat.label(), "transcribing")
   assert_eq(@core.Progress(Some(64)).label(), "voice model · 64%")
   assert_eq(@core.Progress(None).label(), "voice model")
   assert_eq(@core.NothingHeard.label(), "nothing heard")
@@ -45,39 +45,111 @@ test "underline: card, label and fill" {
   assert_eq(@core.Flat.fill(), 1.0)
   assert_eq(@core.elapsed_label(0), "0:00")
   assert_eq(@core.elapsed_label(600), "10:00")
-  assert_eq(@core.underline_width(40.0), 120.0)
-  assert_eq(@core.underline_width(300.0), 300.0)
   assert_eq(@core.nothing_heard_ms(), 1160.0)
 }
 
 ///|
-test "wave_path: 44 points across the line, newest at the right" {
-  let n = @core.meter_bars
-  // Silence (and missing history) draws a flat line.
-  let flat = @core.wave_path([], width=430.0)
-  assert_eq(flat.length(), n)
-  assert_eq(flat[0], MoveTo(0.0, 0.0))
-  assert_eq(flat[n - 1], LineTo(430.0, 0.0))
-  for s in flat {
-    match s {
-      MoveTo(_, y) | LineTo(_, y) => assert_eq(y, 0.0)
-      QuadTo(_, cy, _, y) => {
-        assert_eq(cy, 0.0)
-        assert_eq(y, 0.0)
-      }
-    }
+test "voice tab: parts per state set its width" {
+  let bars = @core.voice_tab_bars_w()
+  assert_eq(bars, 12.0 * 2.5 + 11.0 * 2.0)
+  // Recording: pad, dot, gap, bars, gap, timer, pad.
+  assert_eq(
+    @core.voice_tab_width(Wave([], seconds=4), label_w=28.0),
+    (22.0 + 7.0 + 8.0 + bars + 8.0 + 28.0).round(),
+  )
+  // Transcribing: no dot.
+  assert_eq(
+    @core.voice_tab_width(Flat, label_w=70.0),
+    (22.0 + bars + 8.0 + 70.0).round(),
+  )
+  // Nothing heard: the label alone.
+  assert_eq(@core.voice_tab_width(NothingHeard, label_w=80.0), 102.0)
+  // The download tab keeps room for a visible fill.
+  assert_eq(
+    @core.voice_tab_width(Progress(Some(3)), label_w=60.0),
+    @core.voice_tab_progress_min_w,
+  )
+}
+
+///|
+test "voice tab: hangs under the line's start, download sits past its end" {
+  let screen : @core.PanelFrame = { x: 0.0, y: 0.0, w: 1440.0, h: 900.0, }
+  let line : @core.PanelFrame = { x: 100.0, y: 500.0, w: 300.0, h: 18.0, }
+  let rec = @core.voice_tab_frame(
+    Wave([], seconds=0),
+    line,
+    label_w=28.0,
+    screen~,
+  )
+  assert_eq(rec.x, 100.0)
+  assert_eq(rec.y + rec.h, 500.0 - @core.voice_tab_drop)
+  assert_eq(rec.h, @core.voice_tab_h)
+  let dl = @core.voice_tab_frame(
+    Progress(Some(40)),
+    line,
+    label_w=90.0,
+    screen~,
+  )
+  assert_eq(dl.x, 400.0 + @core.voice_tab_beside_gap)
+  assert_eq(dl.y, 497.0)
+}
+
+///|
+test "voice tab: stays on screen" {
+  let screen : @core.PanelFrame = { x: 0.0, y: 0.0, w: 1440.0, h: 900.0, }
+  // A line running to the screen's right edge: the download tab moves just
+  // above the line's end.
+  let wide : @core.PanelFrame = { x: 900.0, y: 500.0, w: 520.0, h: 18.0, }
+  let dl = @core.voice_tab_frame(
+    Progress(Some(40)),
+    wide,
+    label_w=90.0,
+    screen~,
+  )
+  assert_eq(dl.x + dl.w, 1420.0)
+  assert_eq(dl.y, 518.0 + @core.voice_tab_drop)
+  // A passage starting near the right edge keeps the whole tab on screen.
+  let late : @core.PanelFrame = { x: 1400.0, y: 500.0, w: 30.0, h: 18.0, }
+  let rec = @core.voice_tab_frame(NothingHeard, late, label_w=80.0, screen~)
+  assert_eq(rec.x + rec.w, 1440.0 - @core.voice_tab_screen_margin)
+}
+
+///|
+test "voice tab bars: newest levels at the right, gated, at rest when quiet" {
+  let n = @core.voice_tab_bars
+  let rest = @core.voice_tab_bar_min_h
+  let full = @core.voice_tab_bar_max_h
+  // Silence and missing history rest at the minimum height.
+  let quiet = @core.voice_tab_bar_heights([])
+  assert_eq(quiet.length(), n)
+  for h in quiet {
+    assert_eq(h, rest)
   }
-  // One loud level, the newest: the last point swings a full amplitude
-  // (odd index: above), everything before it stays flat.
-  let loud = @core.wave_path([1.0], width=430.0)
-  assert_eq(loud[n - 1], LineTo(430.0, 7.0))
-  assert_eq(loud[n - 3], QuadTo(410.0, 0.0, 415.0, 0.0))
-  assert_eq(loud[n - 2], QuadTo(420.0, 0.0, 425.0, 3.5))
-  // Only the newest `meter_bars` levels count; gated quiet levels are flat.
+  // One loud level, the newest: only the last bar stands up.
+  let loud = @core.voice_tab_bar_heights([1.0])
+  assert_eq(loud[n - 1], full)
+  assert_eq(loud[n - 2], rest)
+  // Only the newest bars' worth of levels count; quiet ones are gated.
   let levels : Array[Double] = Array::make(60, 1.0)
-  levels[16] = 0.1
-  let full = @core.wave_path(levels, width=430.0, amp=5.0)
-  assert_eq(full[0], MoveTo(0.0, 0.0))
-  assert_eq(full[1], QuadTo(10.0, 5.0, 15.0, 0.0))
-  assert_eq(full[n - 1], LineTo(430.0, 5.0))
+  levels[59] = 0.1
+  let hs = @core.voice_tab_bar_heights(levels)
+  assert_eq(hs[0], full)
+  assert_eq(hs[n - 1], rest)
+}
+
+///|
+test "voice tab shimmer: a bright crest travels left to right" {
+  // At the start the crest is before the first bar: everything dim.
+  assert_eq(@core.voice_tab_shimmer_alpha(5, 0.0), 0.35)
+  // Midway it lights the middle bars and leaves the ends dim.
+  let mid = 0.5
+  let lit = @core.voice_tab_shimmer_alpha(5, mid)
+  assert_true(lit > 0.8)
+  assert_eq(@core.voice_tab_shimmer_alpha(0, mid), 0.35)
+  assert_eq(@core.voice_tab_shimmer_alpha(11, mid), 0.35)
+  // The phase wraps.
+  assert_eq(
+    @core.voice_tab_shimmer_alpha(5, 1.5),
+    @core.voice_tab_shimmer_alpha(5, 0.5),
+  )
 }

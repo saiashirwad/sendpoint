@@ -18,7 +18,7 @@ pub let tally_pad_right : Double = 5.0
 
 ///|
 /// Corner radius on the tab's two left corners.
-pub let tally_corner_radius : Double = 7.0
+pub let tally_corner_radius : Double = 10.0
 
 ///|
 /// Height of one tick.
@@ -50,10 +50,7 @@ pub let tally_tab_w : Double = tally_pad_left +
 pub let tally_undo_gap : Double = 6.0
 
 ///|
-/// Corner radius and padding of the `⌘Z` undo chip.
-pub let tally_undo_radius : Double = 5.0
-
-///|
+/// Padding of the `⌘Z` undo chip (a full pill).
 pub let tally_undo_pad_x : Double = 6.0
 
 ///|

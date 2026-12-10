@@ -184,31 +184,51 @@ pub let tally_undo_pad_x : Double
 
 pub let tally_undo_pad_y : Double
 
-pub let tally_undo_radius : Double
-
 pub fn tick_width(Note) -> Double
 
 pub fn tick_widths(Array[Note]) -> Array[Double]
 
 pub fn trimmed(String) -> String
 
-pub let underline_amp : Double
-
-pub let underline_dash : Double
-
-pub let underline_dash_ms : Double
-
 pub fn underline_for(Mode, Voice, Meter) -> Underline?
 
-pub let underline_gap : Double
+pub let voice_tab_bar_gap : Double
 
-pub let underline_label_gap : Double
+pub fn voice_tab_bar_heights(Array[Double]) -> Array[Double]
 
-pub let underline_min_w : Double
+pub let voice_tab_bar_max_h : Double
 
-pub fn underline_width(Double) -> Double
+pub let voice_tab_bar_min_h : Double
 
-pub fn wave_path(Array[Double], width~ : Double, amp? : Double) -> Array[PathStep]
+pub let voice_tab_bar_w : Double
+
+pub let voice_tab_bars : Int32
+
+pub fn voice_tab_bars_w() -> Double
+
+pub let voice_tab_beside_gap : Double
+
+pub let voice_tab_dot : Double
+
+pub let voice_tab_drop : Double
+
+pub fn voice_tab_frame(Underline, PanelFrame, label_w~ : Double, screen~ : PanelFrame) -> PanelFrame
+
+pub let voice_tab_gap : Double
+
+pub let voice_tab_h : Double
+
+pub let voice_tab_pad_x : Double
+
+pub let voice_tab_progress_min_w : Double
+
+pub let voice_tab_screen_margin : Double
+
+pub fn voice_tab_shimmer_alpha(Int32, Double) -> Double
+
+pub let voice_tab_shimmer_ms : Double
+
+pub fn voice_tab_width(Underline, label_w~ : Double) -> Double
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -434,13 +454,6 @@ pub(all) struct PasteArchive {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum PathStep {
-  MoveTo(Double, Double)
-  QuadTo(Double, Double, Double, Double)
-  LineTo(Double, Double)
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum Pin {
   BottomCentre
   TopLeft
@@ -524,6 +537,8 @@ pub(all) enum Underline {
 pub fn Underline::fill(Self) -> Double
 pub fn Underline::hides_card(Self) -> Bool
 pub fn Underline::label(Self) -> String
+pub fn Underline::shows_bars(Self) -> Bool
+pub fn Underline::shows_dot(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Voice {

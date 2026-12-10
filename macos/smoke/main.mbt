@@ -1427,24 +1427,6 @@ fn main {
       @sys.sp_exit(0)
       return
     }
-    if arg == "--rail-demo" {
-      // Manual probe: show the margin rail beside the frontmost app's
-      // selection for 4 seconds.
-      let app = @AppKit.ns_app()
-      ignore(
-        app.set_activation_policy(
-          @AppKit.NSApplicationActivationPolicy::accessory(),
-        ),
-      )
-      let timers = @host.Timers::new()
-      let rail = @host.SelectionRail::new(timers)
-      rail.capture()
-      println("rail geometry: \{rail.has_geometry()}")
-      rail.set_visible(true)
-      timers.after(4.0, fn() { @sys.sp_exit(0) })
-      app.run()
-      return
-    }
     if arg == "--capsule-demo" {
       // Manual probe: the on-screen recording capsule for
       // 4 seconds at the bottom centre of the screen.

@@ -1,45 +1,71 @@
 ///|
-/// Voice beside a passage: the line drawn under the passage's last line
-/// while a voice note records, transcribes, finds nothing, or waits for the
-/// voice model. Pure geometry and text; the host draws it.
+/// Voice beside a passage: the glass voice tab hanging under the passage's
+/// last line while a voice note records, transcribes, or finds nothing, and
+/// beside it while the voice model downloads. Pure geometry and text; the
+/// host draws it.
 
 ///|
-/// What the underline shows.
+/// What the voice tab shows.
 #derive(Eq, Debug)
 pub(all) enum Underline {
   /// Recording: the meter levels (oldest first) and the elapsed seconds.
   Wave(Array[Double], seconds~ : Int32)
-  /// Transcribing: a flat dim line with a short bright dash travelling along.
+  /// Transcribing: still bars with a shimmer travelling across them.
   Flat
-  /// Voice model download: a progress bar, `None` before a percentage is known.
+  /// Voice model download: the tab fills, `None` before a percentage is known.
   Progress(Int32?)
-  /// The recording ended with nothing to keep: the line shakes and fades.
+  /// The recording ended with nothing to keep: the tab shakes and fades.
   NothingHeard
 }
 
 ///|
-/// Narrowest underline under a short last line.
-pub let underline_min_w : Double = 120.0
+/// Height of the voice tab.
+pub let voice_tab_h : Double = 24.0
 
 ///|
-/// Largest swing of the waveform either side of its centre line.
-pub let underline_amp : Double = 7.0
+/// Gap from the passage's last line down to the tab's top edge.
+pub let voice_tab_drop : Double = 4.0
 
 ///|
-/// The line's centre sits this far below the last line of text.
-pub let underline_gap : Double = 3.0
+/// Inset of the tab's content from its left and right ends.
+pub let voice_tab_pad_x : Double = 11.0
 
 ///|
-/// Gap between the line's right end and its label (timer or status).
-pub let underline_label_gap : Double = 10.0
+/// Gap between the tab's parts (dot, bars, label).
+pub let voice_tab_gap : Double = 8.0
 
 ///|
-/// Length of the bright dash that travels along the line while transcribing.
-pub let underline_dash : Double = 38.0
+/// The live-recording dot.
+pub let voice_tab_dot : Double = 7.0
 
 ///|
-/// One pass of the transcribing dash, left to right.
-pub let underline_dash_ms : Double = 900.0
+/// Level bars in the tab: the newest levels, oldest at the left.
+pub let voice_tab_bars : Int32 = 12
+
+///|
+pub let voice_tab_bar_w : Double = 2.5
+
+///|
+pub let voice_tab_bar_gap : Double = 2.0
+
+///|
+/// Tallest bar (a full-scale level) and the resting height of a quiet one.
+pub let voice_tab_bar_max_h : Double = 14.0
+
+///|
+pub let voice_tab_bar_min_h : Double = 3.0
+
+///|
+/// The model-download tab: wide enough for its label and a visible fill.
+pub let voice_tab_progress_min_w : Double = 168.0
+
+///|
+/// Gap between the passage's last line and the download tab beside it.
+pub let voice_tab_beside_gap : Double = 10.0
+
+///|
+/// One pass of the shimmer across the bars while transcribing.
+pub let voice_tab_shimmer_ms : Double = 900.0
 
 ///|
 /// "Nothing heard": the shake, a still beat, then the fade.
@@ -74,8 +100,8 @@ pub fn underline_for(mode : Mode, voice : Voice, meter : Meter) -> Underline? {
 }
 
 ///|
-/// The underline replaces the card (recording, transcribing, nothing heard);
-/// the voice model's progress bar sits beside the note instead.
+/// The tab replaces the card (recording, transcribing, nothing heard); the
+/// voice model's download tab sits beside the note instead.
 pub fn Underline::hides_card(self : Underline) -> Bool {
   !(self is Progress(_))
 }
@@ -90,11 +116,11 @@ pub fn elapsed_label(seconds : Int32) -> String {
 }
 
 ///|
-/// Text past the line's right end.
+/// The tab's text.
 pub fn Underline::label(self : Underline) -> String {
   match self {
     Wave(_, seconds~) => elapsed_label(seconds)
-    Flat => ""
+    Flat => "transcribing"
     Progress(Some(pct)) => "voice model · \{pct}%"
     Progress(None) => "voice model"
     NothingHeard => "nothing heard"
@@ -102,13 +128,7 @@ pub fn Underline::label(self : Underline) -> String {
 }
 
 ///|
-/// Length of the line under a last line `line_w` wide.
-pub fn underline_width(line_w : Double) -> Double {
-  line_w.max(underline_min_w)
-}
-
-///|
-/// How much of the line the progress bar fills, 0 … 1.
+/// How much of the tab the download fills, 0 … 1.
 pub fn Underline::fill(self : Underline) -> Double {
   match self {
     Progress(Some(pct)) => clamp01(pct.to_double() / 100.0)
@@ -118,43 +138,108 @@ pub fn Underline::fill(self : Underline) -> Double {
 }
 
 ///|
-/// One step of a path, in points; y is the offset from the centre line.
-#derive(Eq, Debug)
-pub(all) enum PathStep {
-  MoveTo(Double, Double)
-  QuadTo(Double, Double, Double, Double)
-  LineTo(Double, Double)
+/// Width of the row of level bars.
+pub fn voice_tab_bars_w() -> Double {
+  let n = voice_tab_bars.to_double()
+  n * voice_tab_bar_w + (n - 1.0) * voice_tab_bar_gap
 }
 
 ///|
-/// The waveform as one smooth path `width` long: the last `meter_bars`
-/// levels (newest at the right, missing ones flat at the left), each noise
-/// gated, alternately above and below the centre line by at most `amp`.
-/// Consecutive points are joined by quadratic curves through their
-/// midpoints.
-pub fn wave_path(
-  levels : Array[Double],
-  width~ : Double,
-  amp~ : Double = underline_amp,
-) -> Array[PathStep] {
-  let n = meter_bars
+/// The tab shows the live dot while recording.
+pub fn Underline::shows_dot(self : Underline) -> Bool {
+  self is Wave(_, ..)
+}
+
+///|
+/// The tab shows level bars while recording (live) and transcribing (still,
+/// with a shimmer running across them).
+pub fn Underline::shows_bars(self : Underline) -> Bool {
+  self is (Wave(_, ..) | Flat)
+}
+
+///|
+/// Width of the tab for `state` whose label text is `label_w` wide.
+pub fn voice_tab_width(state : Underline, label_w~ : Double) -> Double {
+  let parts : Array[Double] = []
+  if state.shows_dot() {
+    parts.push(voice_tab_dot)
+  }
+  if state.shows_bars() {
+    parts.push(voice_tab_bars_w())
+  }
+  if label_w > 0.0 {
+    parts.push(label_w)
+  }
+  let mut w = 2.0 * voice_tab_pad_x
+  for i, p in parts {
+    w += p
+    if i > 0 {
+      w += voice_tab_gap
+    }
+  }
+  if state is Progress(_) {
+    w = w.max(voice_tab_progress_min_w)
+  }
+  w.round()
+}
+
+///|
+/// Least gap kept between the tab and the edge of the screen.
+pub let voice_tab_screen_margin : Double = 8.0
+
+///|
+/// Where the tab sits for the passage whose last line is `line` (AppKit
+/// screen points, y up) on `screen`: hanging just under the line's start, or,
+/// for the model download (the note already hangs under the passage), just
+/// past the line's end and centred on it; when that runs off the screen, the
+/// download tab sits just above the line's end instead. Either way it is kept
+/// inside the screen's width.
+pub fn voice_tab_frame(
+  state : Underline,
+  line : PanelFrame,
+  label_w~ : Double,
+  screen~ : PanelFrame,
+) -> PanelFrame {
+  let w = voice_tab_width(state, label_w~)
+  let h = voice_tab_h
+  let right = screen.x + screen.w - voice_tab_screen_margin
+  let (x, y) = if state is Progress(_) {
+    let beside_x = line.x + line.w + voice_tab_beside_gap
+    if beside_x + w <= right {
+      (beside_x, (line.y + line.h * 0.5 - h * 0.5).round())
+    } else {
+      (line.x + line.w - w, line.y + line.h + voice_tab_drop)
+    }
+  } else {
+    (line.x, line.y - voice_tab_drop - h)
+  }
+  let x = x.min(right - w).max(screen.x + voice_tab_screen_margin)
+  { x, y, w, h, }
+}
+
+///|
+/// Heights of the tab's level bars: the newest `voice_tab_bars` levels
+/// (missing ones at rest on the left), noise gated, from the resting height
+/// up to the full height.
+pub fn voice_tab_bar_heights(levels : Array[Double]) -> Array[Double] {
+  let n = voice_tab_bars
   let start = levels.length() - n
-  let pts : Array[(Double, Double)] = []
-  for k in 0..<n {
+  Array::makei(n, fn(k) {
     let i = start + k
-    let v = if i >= 0 { gate_level(levels[i]) } else { 0.0 }
-    let side = if k % 2 == 1 { 1.0 } else { -1.0 }
-    pts.push(
-      (width * k.to_double() / (n - 1).to_double(), side * clamp01(v) * amp),
-    )
-  }
-  let steps = [MoveTo(pts[0].0, pts[0].1)]
-  for i in 1..<(n - 1) {
-    let (x, y) = pts[i]
-    let (nx, ny) = pts[i + 1]
-    steps.push(QuadTo(x, y, (x + nx) * 0.5, (y + ny) * 0.5))
-  }
-  let (lx, ly) = pts[n - 1]
-  steps.push(LineTo(lx, ly))
-  steps
+    let v = if i >= 0 { clamp01(gate_level(levels[i])) } else { 0.0 }
+    lerp(voice_tab_bar_min_h, voice_tab_bar_max_h, v)
+  })
+}
+
+///|
+/// Opacity of bar `i` of the transcribing shimmer at `phase` (0 … 1, one
+/// pass left to right): dim bars with a soft bright crest travelling along.
+pub fn voice_tab_shimmer_alpha(i : Int32, phase : Double) -> Double {
+  let n = voice_tab_bars.to_double()
+  let p = phase - phase.floor()
+  // The crest enters before the first bar and leaves after the last.
+  let crest = lerp(-2.0, n + 1.0, p)
+  let d = (i.to_double() - crest).abs()
+  let lift = (1.0 - d / 2.5).max(0.0)
+  0.35 + 0.65 * lift
 }

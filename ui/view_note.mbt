@@ -8,7 +8,7 @@ let ink_dim : String = "#9C9C98"
 
 ///|
 /// Corner radius of the note at every height.
-pub let note_radius : Double = 9.0
+pub let note_radius : Double = 14.0
 
 ///|
 /// Horizontal text inset.

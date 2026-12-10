@@ -4,10 +4,8 @@
 /// `CardMsg`, and `update_model`.
 
 ///|
-let slip_surface_class : String = "bg-[#1C1C1E] rounded-[8px] border border-[#FFFFFF1A]"
-
-///|
-let slip_editing_class : String = "bg-[#1C1C1E] rounded-[8px] border border-[#FFFFFF59]"
+/// Corner radius of a slip's glass.
+let slip_radius : Double = 14.0
 
 ///|
 /// One slip card for note `idx`: optional truncated mono excerpt, editable
@@ -71,7 +69,6 @@ fn slip_item(
   // text starts at top=7, left=10, right=26 (3 gap + 16 button + 7 right pad)
   // while `×` sits at top=5, right=7.
   let slip = @UiNative.hstack(
-    key="slip-\{idx}",
     width=@core.slips_width,
     spacing=3.0,
     align=Start,
@@ -81,7 +78,6 @@ fn slip_item(
       bottom=@core.slip_pad_bottom,
       left=@core.slip_pad_left,
     ),
-    class=if is_editing { slip_editing_class } else { slip_surface_class },
     testid="slip-\{idx}",
     [
       @UiNative.vstack(
@@ -94,7 +90,18 @@ fn slip_item(
       close_slot,
     ],
   )
-  @UiNative.on_hover(slip, fn(on) { HoverSlip(idx, on) })
+  @UiNative.on_hover(
+    on_glass(
+      slip,
+      radius=slip_radius,
+      lit=is_editing,
+      shadow=true,
+      width=@core.slips_width,
+      height=@core.slip_height(note),
+      key="slip-\{idx}",
+    ),
+    fn(on) { HoverSlip(idx, on) },
+  )
 }
 
 ///|

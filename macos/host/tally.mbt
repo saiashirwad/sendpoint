@@ -49,21 +49,7 @@ let tally_undo_chip_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 let tally_undo_handlers : Map[@Objc2Runtime.Object, () -> Unit] = Map([])
 
 ///|
-fn tally_surface_ns_color() -> @AppKit.NSColor {
-  @AppKit.NSColor::color_with_srgb_red(
-    28.0 / 255.0,
-    green=28.0 / 255.0,
-    blue=30.0 / 255.0,
-    alpha=1.0,
-  )
-}
-
-///|
-fn tally_hairline_cg_color() -> @CoreGraphics.CGColor {
-  @AppKit.NSColor::color_with_srgb_red(1.0, green=1.0, blue=1.0, alpha=0.10).cg_color()
-}
-
-///|
+/// Light ink on the glass (tally ticks, the voice tab's dot, bars and text).
 fn tally_ink_color(alpha : Double) -> @AppKit.NSColor {
   @AppKit.NSColor::color_with_srgb_red(
     242.0 / 255.0,
@@ -149,16 +135,13 @@ fn make_tally_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
 /// Non-activating sibling panel for the slips column: only becomes key when
 /// the user clicks an editable slip body (`becomes_key_only_if_needed = true`),
 /// never becomes main, and never activates the app.
-fn make_slips_panel(
-  rect : @CoreFoundation.CGRect,
-  offscreen~ : Bool,
-) -> @AppKit.NSWindow {
+fn make_slips_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
   let win = make_nonactivating_panel(
     slips_panel_decl,
     "SendpointSlipsPanel",
     rect,
     can_become_key=true,
-    has_shadow=!offscreen,
+    has_shadow=false,
   )
   win.set_autorecalculates_key_view_loop(false)
   win.set_initial_first_responder(None)
@@ -345,7 +328,6 @@ fn animate_slips_out(layer : @QuartzCore.CALayer) -> Unit {
 ///|
 pub fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
   let font = @AppKit.NSFont::system_font_of_size(12.5)
-  let bg = tally_surface_ns_color()
   let mut i : Int32 = 0
   while cs.node_by_testid("slip-body-\{i}") is Some(id) {
     if cs.view_of(id) is Some(v) {
@@ -353,8 +335,8 @@ pub fn unbezel_slip_fields(cs : @UiAppKit.AppKitSurface) -> Unit {
       if tf.as_nscontrol().current_editor() is None {
         tf.set_bezeled(false)
         tf.set_bordered(false)
-        tf.set_draws_background(true)
-        tf.set_background_color(Some(bg))
+        // The slip's glass shows through.
+        tf.set_draws_background(false)
         tf.set_maximum_number_of_lines(0L)
         tf.as_nscontrol().set_font(Some(font))
         tf.as_nscontrol().set_uses_single_line_mode(false)
@@ -394,19 +376,21 @@ fn find_slip_index_for_object(
 /// `EdgeTally` window and offscreen film stages.
 pub struct TallyView {
   priv root : @AppKit.NSView
-  /// Clipped container for `tab_bg` so its right-edge hairline is cut flush.
+  /// Clips `tab_glass` so its right corners and rim are cut flush.
   priv tab_clip : @AppKit.NSView
-  priv tab_bg : @QuartzCore.CALayer
+  priv tab_glass : GlassView
   /// Unmasked view holding tick `CALayer`s above `tab_clip` so pop-in scale
   /// can overshoot past the tab's left edge.
   priv ticks_view : @AppKit.NSView
   priv ticks : Array[@QuartzCore.CALayer]
   priv undo_chip : @AppKit.NSView
+  priv undo_glass : GlassView
   priv undo_label : @AppKit.NSTextField
 }
 
 ///|
-pub fn TallyView::new(on_undo? : () -> Unit) -> TallyView {
+/// `live` puts the system blur under the glass (on screen only).
+pub fn TallyView::new(on_undo? : () -> Unit, live~ : Bool = false) -> TallyView {
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 64.0, 40.0)
   let root = make_passthrough_view(rect)
   root.set_autoresizing_mask(
@@ -417,22 +401,8 @@ pub fn TallyView::new(on_undo? : () -> Unit) -> TallyView {
   if tab_clip.layer() is Some(layer) {
     layer.set_masks_to_bounds(true)
   }
-  let tab_bg = @QuartzCore.CALayer::new()
-  tab_bg.set_background_color(Some(tally_surface_ns_color().cg_color()))
-  tab_bg.set_corner_radius(@core.tally_corner_radius)
-  tab_bg.set_corner_curve(
-    @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-  )
-  tab_bg.set_masked_corners(
-    @QuartzCore.CACornerMask::layer_min_x_min_y_corner() |
-    @QuartzCore.CACornerMask::layer_min_x_max_y_corner(),
-  )
-  tab_bg.set_border_width(1.0)
-  tab_bg.set_border_color(Some(tally_hairline_cg_color()))
-  tab_bg.set_contents_scale(2.0)
-  if tab_clip.layer() is Some(host) {
-    host.add_sublayer(tab_bg)
-  }
+  let tab_glass = GlassView::new(live~)
+  tab_clip.add_subview(tab_glass.view())
   root.add_subview(tab_clip)
 
   let ticks_view = make_passthrough_view(rect)
@@ -442,16 +412,8 @@ pub fn TallyView::new(on_undo? : () -> Unit) -> TallyView {
   root.add_subview(ticks_view)
 
   let undo_chip = make_undo_chip_view(rect, on_undo)
-  if undo_chip.layer() is Some(layer) {
-    layer.set_background_color(Some(tally_surface_ns_color().cg_color()))
-    layer.set_corner_radius(@core.tally_undo_radius)
-    layer.set_corner_curve(
-      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-    )
-    layer.set_border_width(1.0)
-    layer.set_border_color(Some(tally_hairline_cg_color()))
-    layer.set_contents_scale(2.0)
-  }
+  let undo_glass = GlassView::new(live~)
+  undo_chip.add_subview(undo_glass.view())
   let undo_label = @AppKit.NSTextField::label("⌘Z")
   undo_label
   .as_nscontrol()
@@ -468,7 +430,16 @@ pub fn TallyView::new(on_undo? : () -> Unit) -> TallyView {
   undo_chip.add_subview(undo_label.as_nsview())
   undo_chip.set_hidden(true)
   root.add_subview(undo_chip)
-  { root, tab_clip, tab_bg, ticks_view, ticks: [], undo_chip, undo_label, }
+  {
+    root,
+    tab_clip,
+    tab_glass,
+    ticks_view,
+    ticks: [],
+    undo_chip,
+    undo_glass,
+    undo_label,
+  }
 }
 
 ///|
@@ -528,21 +499,25 @@ fn TallyView::layout_in(
       lsz.height,
     ),
   )
+  self.undo_glass.set_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, chip_w, chip_h),
+    chip_h * 0.5,
+  )
   self.undo_chip.set_hidden(!is_undo)
 
   let fill_cg = tally_ink_color(0.9).cg_color()
   let outline_cg = dim_ink_color().cg_color()
   @QuartzCore.CATransaction::without_actions(fn() {
-    // Extend past the right clip edge by the corner radius + hairline width so
-    // the right corners and border are always cut flush (both on screen and in
-    // `cacheDisplayInRect:`, which ignores `CALayer.maskedCorners`).
-    self.tab_bg.set_frame(
+    // Extend past the right clip edge by the corner radius + rim width so the
+    // right corners and rim are cut flush at the screen edge.
+    self.tab_glass.set_frame(
       @CoreFoundation.CGRect::new(
         0.0,
         0.0,
         tab.w + @core.tally_corner_radius + 1.0,
         tab.h,
       ),
+      @core.tally_corner_radius,
     )
     while self.ticks.length() > widths.length() {
       if self.ticks.pop() is Some(old) {
@@ -789,7 +764,10 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
   win.set_view(view=content)
 
   let emit = self.emit
-  let view = TallyView::new(on_undo=fn() { emit(@ui.Core(@core.UndoPaste)) })
+  let view = TallyView::new(
+    on_undo=fn() { emit(@ui.Core(@core.UndoPaste)) },
+    live=!self.offscreen,
+  )
   view.root.set_frame(rect)
   content.add_subview(view.root)
 
@@ -816,12 +794,13 @@ fn EdgeTally::end_slip_edit(self : EdgeTally) -> Unit {
 fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
   guard self.slips_win is None else { return }
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, @core.slips_width, 64.0)
-  let win = make_slips_panel(rect, offscreen=self.offscreen)
+  let win = make_slips_panel(rect)
   let content = @AppKit.NSView::with_frame(rect)
   content.set_wants_layer(true)
   win.set_view(view=content)
 
   let surface = @UiAppKit.AppKitSurface::new(win)
+  register_glass_view(surface, live=!self.offscreen)
   let root_view = surface.view_of(0)
   if root_view is Some(rv) {
     rv.set_wants_layer(true)

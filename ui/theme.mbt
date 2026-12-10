@@ -105,6 +105,14 @@ let hint_fade_ms : Double = 150.0
 let hairline_class : String = "bg-[#FFFFFF14]"
 
 ///|
+/// A small control sitting on the glass: a lighter pane of the same glass.
+let glass_chip_class : String = "bg-[#FFFFFF14] rounded-[7px] border border-[#FFFFFF1F]"
+
+///|
+/// A chip that is on (the selected segment, a primary action).
+let glass_chip_on_class : String = "bg-[#FFFFFF2E] rounded-[7px] border border-[#FFFFFF33]"
+
+///|
 fn single_line_excerpt(s : String, max_chars : Int32) -> String {
   let buf = StringBuilder()
   let mut count : Int32 = 0

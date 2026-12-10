@@ -5,41 +5,6 @@
 let card_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 
 ///|
-fn make_card_backdrop(
-  width : Double,
-  height : Double,
-  opacity : Double,
-) -> @AppKit.NSView {
-  let cv = @AppKit.NSView::with_frame(
-    @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
-  )
-  cv.set_corner_radius(panel_corner_radius(height), masks_to_bounds=false)
-  set_graphite_background(cv, opacity)
-  if cv.layer() is Some(layer) {
-    layer.set_corner_curve(
-      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-    )
-    layer.set_border_width(1.0)
-    layer.set_border_color(
-      Some(
-        @AppKit.NSColor::color_with_srgb_red(
-          1.0,
-          green=1.0,
-          blue=1.0,
-          alpha=0.10,
-        ).cg_color(),
-      ),
-    )
-  }
-  cv
-}
-
-///|
-fn set_graphite_background(cv : @AppKit.NSView, opacity : Double) -> Unit {
-  cv.set_background_rgba(28.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, opacity)
-}
-
-///|
 fn configure_floating_window(
   win : @AppKit.NSWindow,
   ignores_mouse~ : Bool = true,
@@ -64,9 +29,9 @@ fn style_floating_panel(
   win : @AppKit.NSWindow,
   width : Double,
   height : Double,
-  opacity : Double,
-) -> (@AppKit.NSView, @AppKit.NSView) {
-  // The card backdrop casts its own shadow, which follows it during motion.
+  live~ : Bool,
+) -> (GlassView, @AppKit.NSView) {
+  // The card's glass casts its own shadow, which follows it during motion.
   configure_floating_window(win, ignores_mouse=false)
   win.set_movable_by_window_background(true)
   win
@@ -75,24 +40,26 @@ fn style_floating_panel(
     @AppKit.NSAppearance::appearance_named("NSAppearanceNameDarkAqua"),
   )
   // The window is a clear canvas a little larger than the card. The card
-  // is drawn inside it: a graphite backdrop (with its own layer shadow) and
+  // is drawn inside it: a glass backdrop (with its own layer shadow) and
   // a rounded clip view that will hold the UiNative root. Card motion only
   // moves/resizes these layers, never the window, and never re-lays out.
   let content = @AppKit.NSView::with_frame(
     @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
   )
   content.set_wants_layer(true)
-  let backdrop = make_card_backdrop(width, height, opacity)
+  let backdrop = GlassView::new(live~)
+  backdrop.set_frame(
+    @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
+    panel_corner_radius(height),
+  )
   let clip = @AppKit.NSView::with_frame(
     @CoreFoundation.CGRect::new(0.0, 0.0, width, height),
   )
   clip.set_corner_radius(panel_corner_radius(height))
   if clip.layer() is Some(layer) {
-    layer.set_corner_curve(
-      @QuartzCore.k_ca_corner_curve_continuous().unwrap_or("continuous"),
-    )
+    continuous_corners(layer)
   }
-  content.add_subview(backdrop)
+  content.add_subview(backdrop.view())
   content.add_subview(clip)
   win.set_view(view=content)
   (backdrop, clip)
@@ -102,9 +69,9 @@ fn style_floating_panel(
 fn create_card_panel(
   width : Double,
   height : Double,
-  opacity : Double,
+  live~ : Bool,
   on_cancel~ : () -> Unit,
-) -> (@AppKit.NSWindow, @AppKit.NSView, @AppKit.NSView) {
+) -> (@AppKit.NSWindow, GlassView, @AppKit.NSView) {
   let decl = match card_panel_decl.val {
     Some(d) => d
     None => {
@@ -149,7 +116,7 @@ fn create_card_panel(
       )
   }
   let win = panel.as_nswindow()
-  let (backdrop, clip) = style_floating_panel(win, width, height, opacity)
+  let (backdrop, clip) = style_floating_panel(win, width, height, live~)
   (win, backdrop, clip)
 }
 
@@ -290,8 +257,8 @@ pub struct Panels {
   priv mut card_visible : Bool
   priv offscreen : Bool
   priv timers : Timers
-  /// Rounded graphite card body (layer shadow included).
-  priv backdrop : @AppKit.NSView
+  /// Rounded glass card body (layer shadow included).
+  priv backdrop : GlassView
   /// Rounded clip holding the UiNative root; tracks the backdrop.
   priv clip : @AppKit.NSView
   priv root_view : @AppKit.NSView?
@@ -372,7 +339,7 @@ pub fn panel_corner_radius(height : Double) -> Double {
     // Two- and three-line transcript capsule: soft, but no longer a full pill.
     20.0
   } else {
-    14.0
+    18.0
   }
 }
 
@@ -490,9 +457,12 @@ pub fn Panels::new(
   offscreen~ : Bool = false,
 ) -> Panels {
   @UiAppKit.set_app_appearance(app, Some(true))
-  let (card_win, backdrop, clip) = create_card_panel(460.0, 148.0, 1.0, on_cancel=fn() {
-    emit(@ui.Core(@core.Cancel))
-  })
+  let (card_win, backdrop, clip) = create_card_panel(
+    460.0,
+    148.0,
+    live=!offscreen,
+    on_cancel=fn() { emit(@ui.Core(@core.Cancel)) },
+  )
   let card_surface = @UiAppKit.AppKitSurface::new(card_win)
   // Move the UiNative root into the card clip; Panels positions it.
   let root_view = card_surface.view_of(0)
@@ -654,7 +624,7 @@ pub fn Panels::new(
     rail: if offscreen {
       None
     } else {
-      Some(SelectionRail::new(Timers::new()))
+      Some(SelectionRail::new())
     },
     note_text_h,
     note_shape: false,
@@ -664,7 +634,7 @@ pub fn Panels::new(
     last_world: None,
     follow_timer: None,
     follow_skip: 0,
-    underline: PassageUnderline::new(Timers::new()),
+    underline: PassageUnderline::new(Timers::new(), live=!offscreen),
     tally: EdgeTally::new(
       Timers::new(),
       emit~,
@@ -797,10 +767,7 @@ pub fn Panels::new(
     )
   }
   if !offscreen {
-    backdrop
-    .layer()
-    .unwrap()
-    .set_shadow(a=1.0, opacity=0.38, offset_x=0.0, offset_y=-8.0, radius=18.0)
+    backdrop.set_shadow(opacity=0.38, radius=18.0, offset_y=-8.0)
   }
   // An AnimValue starting anywhere in the card wakes the frame driver.
   panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
@@ -864,24 +831,9 @@ fn Panels::apply_card(
   } else {
     panel_corner_radius(f.h)
   }
-  self.backdrop.set_frame(r)
+  self.backdrop.set_frame(r, radius)
+  self.backdrop.fit_shadow(f.w, f.h, radius)
   self.clip.set_frame(r)
-  if self.backdrop.layer() is Some(layer) {
-    layer.set_corner_radius(radius)
-    if !self.offscreen {
-      let shape_rect = @CoreFoundation.CGRect::new(0.0, 0.0, f.w, f.h)
-      match
-        @CoreGraphics.cg_path_create_with_rounded_rect(
-          shape_rect,
-          radius,
-          radius,
-          None,
-        ) {
-        Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))
-        None => ()
-      }
-    }
-  }
   if self.clip.layer() is Some(layer) {
     layer.set_corner_radius(radius)
   }
@@ -1531,7 +1483,6 @@ fn Panels::follow_passage(self : Panels) -> Unit {
       if self.pin != old_pin {
         self.apply_card(self.resting_card(), self.presented_alpha)
       }
-      rail.set_visible(rail_wanted(self.current_mode.val))
       self.rehome(continuous=false)
       if self.last_world is Some(w) {
         self.render(w)
@@ -1540,13 +1491,11 @@ fn Panels::follow_passage(self : Panels) -> Unit {
         self.passage_tie.uses_underline() {
         self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
       }
-      self.sync_bracket()
     } else {
       self.passage = Some(b)
       if self.on_screen {
         self.rehome(continuous=false)
       }
-      self.sync_bracket()
       if self.passage_tie.uses_underline() {
         self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
       }
@@ -1582,7 +1531,7 @@ fn Panels::sync_follow(self : Panels) -> Unit {
 }
 
 ///|
-/// Modes whose card is about the captured selection (the rail stays).
+/// Modes whose card is about the captured selection.
 pub fn rail_wanted(mode : @core.Mode) -> Bool {
   match mode {
     Recording(d, ..)
@@ -1595,8 +1544,8 @@ pub fn rail_wanted(mode : @core.Mode) -> Bool {
 }
 
 ///|
-/// Selection rail bookkeeping for one render, before the card takes focus:
-/// snapshot rects when a note starts, show while it is about a quote.
+/// Selection bookkeeping for one render, before the card takes focus:
+/// snapshot rects when a note starts, forget them when it ends.
 fn Panels::sync_rail(
   self : Panels,
   prev : @core.Mode,
@@ -1611,22 +1560,6 @@ fn Panels::sync_rail(
   if @core.note_starts(prev~, next~) {
     rail.capture(allow_enhanced_ui~)
   }
-  rail.set_visible(rail_wanted(next))
-}
-
-///|
-/// The bracket: while the card hangs below its passage, the rail runs on
-/// down to the card's bottom edge so passage and note read as one unit.
-fn Panels::sync_bracket(self : Panels) -> Unit {
-  guard self.rail is Some(rail) else { return }
-  let tail = match self.passage {
-    Some(p) if self.passage_tie.has_geometry() &&
-      self.card_visible &&
-      self.pin is TopLeft &&
-      rail_wanted(self.current_mode.val) => (p.y - self.card_home().y).max(0.0)
-    _ => 0.0
-  }
-  rail.set_tail(tail)
 }
 
 ///|
@@ -1700,7 +1633,6 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       self.stop_hints()
       self.hide_card(transition)
     }
-    self.sync_bracket()
     self.sync_follow()
     self.ensure_frames()
     return
@@ -1716,7 +1648,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   let geom_changed = target_w != self.card_w || target_h != self.card_h
   if target_opacity != self.applied_opacity {
     self.applied_opacity = target_opacity
-    set_graphite_background(self.backdrop, target_opacity)
+    self.backdrop.set_opacity(target_opacity)
   }
   self.card_w = target_w
   self.card_h = target_h
@@ -1798,7 +1730,6 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
     }
     self.start_hints()
   }
-  self.sync_bracket()
   self.sync_follow()
   self.ensure_frames()
   // The editor learns its text height only once it holds the new text (a

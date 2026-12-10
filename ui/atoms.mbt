@@ -87,7 +87,27 @@ fn hairline() -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
 }
 
 ///|
-let control_pill_class : String = "bg-[#2C2C2E] rounded-[6px] border border-[#FFFFFF14]"
+/// `content` on the liquid-glass surface, drawn behind it by the host's
+/// `glass` custom view with corner `radius`; `lit` brightens the rim. A
+/// zstack takes no size from its layers, so the surface is `width` x `height`.
+fn on_glass(
+  content : @Ui.ViewNode[CardMsg, @Ui.NoEnv],
+  width~ : Double,
+  height~ : Double,
+  radius~ : Double,
+  lit~ : Bool = false,
+  shadow~ : Bool = false,
+  key? : String,
+) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
+  @UiNative.zstack(width~, height~, align=Stretch, key?, [
+    @UiNative.custom_view("glass", grow=true, props=[
+      ("radius", @Ui.PropValue::Num(radius)),
+      ("lit", @Ui.PropValue::Bool(lit)),
+      ("shadow", @Ui.PropValue::Bool(shadow)),
+    ]),
+    content,
+  ])
+}
 
 ///|
 fn keycap(key : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -97,7 +117,7 @@ fn keycap(key : String) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     align=Center,
     justify=Center,
     padding=@UiNative.Insets::make(left=6.0, right=6.0),
-    class="bg-[#2C2C2E] rounded-[5px] border border-[#FFFFFF14]",
+    class=glass_chip_class,
     [ink_text(key, 11.5, ink_key, weight=Medium)],
   )
 }

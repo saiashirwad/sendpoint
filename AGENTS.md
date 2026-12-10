@@ -4,9 +4,9 @@ Sendpoint is a native macOS scratchpad and voice note utility built in **MoonBit
 
 ## Workspace Layout
 
-- **`core/`**: Pure MoonBit platform-free domain logic, deeply immutable `Config` (`FixedArray`), pure `StringBuilder` / `@string.parse_int` / `@string.parse_double`, TOML configuration parser, Markdown stack storage, and pure geometry/state for panel motion (`motion.mbt`), voice underline (`underline.mbt`), and edge tally/slips (`tally.mbt`).
+- **`core/`**: Pure MoonBit platform-free domain logic, deeply immutable `Config` (`FixedArray`), pure `StringBuilder` / `@string.parse_int` / `@string.parse_double`, TOML configuration parser, Markdown stack storage, and pure geometry/state for panel motion (`motion.mbt`), voice tab (`underline.mbt`), and edge tally/slips (`tally.mbt`).
 - **`ui/`**: MoonBit `UiNative` components (`card_app` and `slips_app`) covering the slim note, fallback voice capsules, settings, notice pill, and edge-tally slips.
-- **`macos/`**: Split into `macos/sys/` (C/ObjC stubs, FFI, bounded Accessibility selection geometry in `selection_geometry.mbt`), `macos/host/` (AppKit panels: floating note/card, bracket rail, voice underline, edge tally + slips, `NSTextView` editor, pasteboard fallback, `Host` trait, typed `IoError`), `macos/app/` (production executable), and `macos/smoke/` (standalone smoke/screenshot/probe runner).
+- **`macos/`**: Split into `macos/sys/` (C/ObjC stubs, FFI, bounded Accessibility selection geometry in `selection_geometry.mbt`), `macos/host/` (AppKit panels: liquid-glass material (`glass.mbt`), floating note/card, selection capture (`rail.mbt`), voice tab, edge tally + slips, `NSTextView` editor, pasteboard fallback, `Host` trait, typed `IoError`), `macos/app/` (production executable), and `macos/smoke/` (standalone smoke/screenshot/probe runner).
 - **`dev.mbtx`**: MoonBit script-mode automation replacing all shell/Python build scripts.
 - **`vendor/`**: Pinned MoonBit dependencies (excluding unused OS packages like `mbt-linux`, `mbt-jni`, `mbt-win32`) plus prebuilt macOS `sherpa-onnx` C API dylibs (`vendor/sherpa-onnx/`) for local INT8 `parakeet-unified-en-0.6b-int8` and `qwen3-asr-0.6b-int8` transcription.
 
@@ -14,8 +14,9 @@ Sendpoint is a native macOS scratchpad and voice note utility built in **MoonBit
 
 - Pure transition testing: Domain models and state transitions are exhaustively tested in MoonBit (`core/` and `ui/`).
 - Surfaces:
-  - **Note & bracket (`panels.mbt`, `rail.mbt`, `view_note.mbt`)**: One-row typing note under the selected passage (grows up to `config.lines`), bracketed by a 2.5 pt ember bar on the left; falls back to under-pointer with a one-line excerpt when an app reports no selection bounds, or bottom centre with no selection.
-  - **Voice underline (`underline.mbt`)**: Live ember waveform, transcribing dash, `nothing heard` shake, or model-download progress bar directly under the passage's last line (for exact or usable approximate bounds); falls back to the bottom-centre recording/transcribing/preview capsule and `Notice` pill when there are no usable passage bounds.
+  - **Material (`glass.mbt`)**: Every surface (note, voice tab, capsules, notice, settings, tally tab, slips) sits on one liquid-glass material: system glass (`NSGlassEffectView`, HUD blur before macOS 26) under a dark tint, top sheen and hairline rim. Offscreen shots cannot capture system blur, so there the tint is denser. UiNative trees use it through the host-registered `glass` custom view (`on_glass` in `ui/atoms.mbt`).
+  - **Note (`panels.mbt`, `view_note.mbt`)**: One-row glass typing note under the selected passage (grows up to `config.lines`); falls back to under-pointer with a one-line excerpt when an app reports no selection bounds, or bottom centre with no selection. Nothing is drawn beside the passage; `rail.mbt` only captures and follows its geometry.
+  - **Voice tab (`underline.mbt`)**: A glass pill hanging just under the passage's last line (for exact or usable approximate bounds): live dot + level bars + timer while recording, a shimmer across still bars while transcribing, a `nothing heard` shake; while the model downloads it sits past the line's end (or above it near the screen edge) and fills. Falls back to the bottom-centre recording/transcribing/preview capsule and `Notice` pill when there are no usable passage bounds.
   - **Edge tally & slips (`tally.mbt`, `view_slips.mbt`)**: Right-edge tab with one tick per kept note; hovering (or `↑` / `⌘L` / menu Review) unfurls editable slips to the left; pasting/clearing switches ticks to hollow outlines with a `⌘Z` undo chip.
   - **Settings (`view_settings.mbt`)**: Plain shortcut/model list.
 - Configuration: Live-polled TOML configuration at `~/.config/sendpoint/config.toml`.
@@ -31,13 +32,12 @@ Workflow for any UI change (all offscreen, never steals focus):
 2. **After editing:** run `moon run dev.mbtx shots compare` and read the changed side-by-side pairs in `.build/shots-compare/` (or `.build/shots-compare/all-changes.png`).
 3. **Motion only:** run `moon run dev.mbtx film [all|demo|states]` only when animation timing or transitions matter.
 
-The **voice waveform under the selected text** (`state-02-voice-recording`, `card-line-recording`) is the default voice look; the **pill (capsule)** (`state-09-fallback-voice-pill`, `card-recording`) is only the fallback when an app reports no usable selection position.
+The **voice tab under the selected text** (`state-02-voice-recording`, `card-line-recording`) is the default voice look; the **pill (capsule)** (`state-09-fallback-voice-pill`, `card-recording`) is only the fallback when an app reports no usable selection position.
 
 | State / Component | Shots | Drawn by | `core/` layout & state |
 |---|---|---|---|
-| Note beside passage (empty, drafting, multi-line) | `state-01-note-beside-passage`, `card-empty`, `card-drafting`, `card-note-two-lines` | `ui/view_note.mbt`, `macos/host/editor.mbt`, `macos/host/panels.mbt` | `pin_for_passage`, `card_by_passage`, `PassageTie::classify` |
-| Passage bracket | `state-01`..`04`, `state-10` | `macos/host/rail.mbt` (`BracketView`) | `PassageTie::has_geometry`, `approx_selection_rects` |
-| Voice underline (recording, transcribing, nothing heard, model download) | `state-02-voice-recording`, `state-03-voice-transcribing`, `state-10-voice-download`, `card-line-*`, `card-voice-setup-note` | `macos/host/underline.mbt` (`UnderlineView`), `ui/view_note.mbt` | `underline_for`, `underline_width`, `wave_path`, `approx_underline_usable`, `PassageTie::uses_underline` |
+| Note beside passage (empty, drafting, multi-line) | `state-01-note-beside-passage`, `card-empty`, `card-drafting`, `card-note-two-lines` | `ui/view_note.mbt`, `macos/host/editor.mbt`, `macos/host/panels.mbt`, `macos/host/glass.mbt` | `pin_for_passage`, `card_by_passage`, `PassageTie::classify` |
+| Voice tab (recording, transcribing, nothing heard, model download) | `state-02-voice-recording`, `state-03-voice-transcribing`, `state-10-voice-download`, `card-line-*`, `card-voice-setup-note` | `macos/host/underline.mbt` (`UnderlineView`), `ui/view_note.mbt` | `underline_for`, `voice_tab_frame`, `voice_tab_bar_heights`, `voice_tab_shimmer_alpha`, `approx_underline_usable`, `PassageTie::uses_underline` |
 | Voice transcript beside passage | `state-04-voice-transcript`, `card-voice-preview-note` | `ui/view_note.mbt`, `macos/host/panels.mbt` | `pin_for_passage`, `card_by_passage`, `PassageTie::uses_underline` |
 | Edge tally & paste undo (`⌘Z`) | `state-05-edge-tally`, `state-07-tally-undo`, `card-tally`, `card-tally-undo` | `macos/host/tally.mbt` (`TallyView`) | `tally_for`, `tick_widths`, `tally_size`, `tally_frame`, `tally_tick_frame` |
 | Edge-tally slips (hover, editing) | `state-06-slips`, `card-tally-slips`, `card-tally-slips-editing` | `ui/view_slips.mbt`, `macos/host/tally.mbt` | `slips_layout`, `slip_height`, `slips_bridge_frame`, `SlipsHoverState::step` |
@@ -60,7 +60,7 @@ The **voice waveform under the selected text** (`state-02-voice-recording`, `car
 - **`macos/smoke` probe flags** (`_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe`):
   - `--selection-query-probe <pid>` (read-only): Times one AX selection capture followed by cached-element follow refreshes against `<pid>`.
   - `--selection-rects` (read-only): Prints the frontmost app's selection `bounds` and `last_line` rects.
-  - `--recording-query-probe`, `--frame-pacing`, `--margin-demo`, `--rail-demo`, `--capsule-demo` (on-screen/manual only — show windows on screen; do not run unattended).
+  - `--recording-query-probe`, `--frame-pacing`, `--margin-demo`, `--capsule-demo` (on-screen/manual only — show windows on screen; do not run unattended).
 - **`moon run dev.mbtx fetch-vendor`**: Fetches pinned vendor SHAs and strips unused OS packages. **Bootstrap on a fresh clone or worktree:** `moon run - fetch-vendor < dev.mbtx` (plain `moon run dev.mbtx ...` fails while `vendor/*` workspace members are missing).
 - **`moon run dev.mbtx film [all|demo|states]`**: Records `docs/demo.webp` and `docs/states.webp` offscreen (windows parked at -30000,-30000; needs `img2webp`; reuses the same states stage as `shots`). Use only when motion matters.
 - **`moon run dev.mbtx install`**: Builds, quits the running copy, installs to `/Applications/Sendpoint.app`, and relaunches it.

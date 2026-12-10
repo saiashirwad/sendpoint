@@ -2,7 +2,7 @@
 /// Staged offscreen product demo (`docs/demo.webp`): a dummy Agent Chat window
 /// using a real `NSTextView` for authentic character-by-character macOS text
 /// selection, hosting the real Margin pieces (`@ui.card_view`, `@host.NoteEditor`,
-/// `@host.BracketView`, `@host.UnderlineView`, `@host.TallyView`) driven by
+/// `@host.UnderlineView`, `@host.TallyView`) driven by
 /// `@core.step` and `@core` layout functions.
 
 ///|
@@ -76,26 +76,28 @@ fn make_stage_window(
 }
 
 ///|
-/// Attach and hide the three real Margin overlay views inside `win`.
+/// Attach and hide the real overlay views (voice tab, edge tally) inside `win`.
 fn attach_stage_overlays(
   win : @AppKit.NSWindow,
-) -> (@host.BracketView, @host.UnderlineView, @host.TallyView) {
-  let bracket_view = @host.BracketView::new()
+) -> (@host.UnderlineView, @host.TallyView) {
   let underline_view = @host.UnderlineView::new()
   let tally_view = @host.TallyView::new()
   if win.content_view() is Some(cv) {
     let b = cv.bounds()
-    bracket_view.view().set_frame(b)
     underline_view.view().set_frame(b)
     tally_view.view().set_frame(b)
-    cv.add_subview(bracket_view.view())
     cv.add_subview(underline_view.view())
     cv.add_subview(tally_view.view())
+    // Keep the overlays above the staged UiNative tree as it re-renders.
+    for v in [underline_view.view(), tally_view.view()] {
+      if v.layer() is Some(l) {
+        l.set_z_position(10.0)
+      }
+    }
   }
-  bracket_view.hide()
   underline_view.hide()
   tally_view.hide()
-  (bracket_view, underline_view, tally_view)
+  (underline_view, tally_view)
 }
 
 ///|
@@ -173,21 +175,6 @@ fn sync_stage_subviews(
   }
   for _, ed in editors {
     ed.layout_fill()
-  }
-}
-
-///|
-fn apply_stage_card_shadow(surface : @UiAppKit.AppKitSurface) -> Unit {
-  if surface.node_by_testid("stage-card") is Some(cid) &&
-    surface.view_of(cid) is Some(cv_card) &&
-    cv_card.layer() is Some(clayer) {
-    clayer.set_shadow(
-      a=1.0,
-      opacity=0.35,
-      offset_x=0.0,
-      offset_y=-6.0,
-      radius=14.0,
-    )
   }
 }
 
@@ -631,9 +618,9 @@ fn stage_chat_backdrop(m : StageModel) -> @Ui.ViewNode[StageMsg, @Ui.NoEnv] {
 }
 
 ///|
-/// Host the real `@ui.card_view` inside a `#1C1C1E` surface with exact Margin
-/// corner radius and 1 pt 10% white hairline, positioned at `frame` (AppKit
-/// bottom-left coordinates inside a canvas `canvas_h` tall).
+/// Host the real `@ui.card_view` on the same liquid glass as the floating
+/// card, with its corner radius, positioned at `frame` (AppKit bottom-left
+/// coordinates inside a canvas `canvas_h` tall).
 fn[M] stage_card_layer(
   world : @core.World,
   beside_passage~ : Bool,
@@ -654,13 +641,18 @@ fn[M] stage_card_layer(
   } else {
     @host.panel_corner_radius(frame.h)
   }
-  let radius_px = radius.round().to_int()
-  let body = @UiNative.vstack(
+  let body = @UiNative.zstack(
     width=frame.w,
     height=frame.h,
-    class="bg-[#1C1C1E] rounded-[\{radius_px}px] border border-[#FFFFFF1A]",
+    align=Stretch,
     testid="stage-card",
-    [card_node],
+    [
+      @UiNative.custom_view("glass", grow=true, props=[
+        ("radius", @Ui.PropValue::Num(radius)),
+        ("shadow", @Ui.PropValue::Bool(true)),
+      ]),
+      card_node,
+    ],
   )
   let top = (canvas_h - frame.y - frame.h).max(0.0)
   let left = frame.x.max(0.0)
@@ -813,7 +805,7 @@ fn find_img2webp() -> String? {
 
 ///|
 /// Encode the reel as lossless animated WebP with `img2webp` so crisp 1 pt
-/// hairlines, ember waveforms, and small mono labels stay sharp without lossy
+/// hairlines, glass edges, and small mono labels stay sharp without lossy
 /// diff ghosts. Returns false when `img2webp` is unavailable or fails.
 fn write_lossless_webp(reel : @Film.Reel, fps : Int32, path : String) -> Bool {
   guard find_img2webp() is Some(exe) else { return false }
@@ -882,6 +874,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     apply_agent_selection,
   )
   register_stage_note_editor(surface, win, editors, note_text_h)
+  @host.register_glass_view(surface, live=false)
 
   let zero_frame : @core.PanelFrame = { x: 0.0, y: 0.0, w: 0.0, h: 0.0, }
   let stage_screen : @core.PanelFrame = {
@@ -917,7 +910,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
   root.flush()
   root.relayout()
 
-  let (bracket_view, underline_view, tally_view) = attach_stage_overlays(win)
+  let (underline_view, tally_view) = attach_stage_overlays(win)
 
   let timers = @host.Timers::new()
   timers.after(0.15, fn() {
@@ -938,8 +931,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       val: None,
     }
     // Bracket fade and last bounds (kept while fading out).
-    let bracket_fade : Ref[Double] = { val: 0.0, }
-    let bracket_bounds : Ref[@core.PanelFrame?] = { val: None, }
     // Voice underline fade, last state + line, and transcribing dash clock.
     let under_fade : Ref[Double] = { val: 0.0, }
     let under_last : Ref[(@core.Underline, @core.PanelFrame)?] = { val: None, }
@@ -1107,7 +1098,6 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
           flush_stage()
         }
       }
-      apply_stage_card_shadow(surface)
 
       let w = st.val.world
       // 1. Voice underline beside the passage's last line.
@@ -1141,46 +1131,13 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
       match under_last.val {
         Some((u, line)) if under_fade.val > 0.005 => {
           let dash_phase = (clock.val - dash_start_ms.val) /
-            @core.underline_dash_ms
-          underline_view.update(u, line, dash_phase~, alpha=under_fade.val)
+            @core.voice_tab_shimmer_ms
+          underline_view.update(u, line, phase=dash_phase, alpha=under_fade.val)
         }
         _ => underline_view.hide()
       }
 
-      // 2. Ember bracket beside the passage, running down to the note's bottom
-      //    edge whenever a note hangs below the passage.
-      let bracket_on = @host.rail_wanted(w.mode) &&
-        active_passage.val is Some(_)
-      if bracket_on && active_passage.val is Some((pb, _)) {
-        bracket_bounds.val = Some(pb)
-      }
-      bracket_fade.val = fade_toward(
-        bracket_fade.val,
-        if bracket_on {
-          1.0
-        } else {
-          0.0
-        },
-        dt,
-        if bracket_on {
-          @host.rail_fade_in_s * 1000.0
-        } else {
-          @host.rail_fade_out_s * 1000.0
-        },
-      )
-      match bracket_bounds.val {
-        Some(pb) if bracket_fade.val > 0.005 => {
-          let tail = if st.val.card_beside && ca > 0.01 {
-            (pb.y - cf.y).max(0.0) * ca
-          } else {
-            0.0
-          }
-          bracket_view.update(pb, tail~, alpha=bracket_fade.val)
-        }
-        _ => bracket_view.hide()
-      }
-
-      // 3. Edge tally on the right edge of the staged window.
+      // 2. Edge tally on the right edge of the staged window.
       let tally_now = @core.tally_for(w)
       if tally_now is Some(t) {
         tally_last.val = Some(t)
@@ -1300,7 +1257,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     })
     hold("Selected first passage", 0.3)
 
-    // 3. Speak a note (⌘E): ember bracket + live waveform underline under item 1
+    // 3. Speak a note (⌘E): the voice tab under item 1, live
     let (w_down, _) = @core.step(
       st.val.world,
       @core.SpeakDown(selection=q1, now_ms=0L),
@@ -1311,12 +1268,12 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     set_world(w_rec)
     speak(2.1, [(0.2, 0.95), (1.2, 1.9)], t => if t > 0.3 { set_hud("") })
 
-    // 4. Transcribing: flat dim line with travelling ember dash
+    // 4. Transcribing: shimmer across the tab's still bars
     set_world(@core.step(st.val.world, @core.SpeakStopNow).0)
     play_at(0.75, 30.0, _ => ())
 
-    // 5. Transcript beside passage: slim read-only note under item 1, bracket
-    //    extending down to it, tick #1 pops into the right-edge tally.
+    // 5. Transcript beside passage: slim read-only note under item 1, tick #1
+    //    pops into the right-edge tally.
     set_world(
       @core.step(
         st.val.world,
