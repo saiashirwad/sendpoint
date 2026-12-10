@@ -131,7 +131,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     },
     enabled=active_count > 0 && world.mode == Idle,
   )
-  apply_shortcut(paste_item, world.config.keys[@core.Action::Paste.index()])
+  apply_shortcut(paste_item, world.config.key(Paste))
 
   if world.paste_archive is Some(archive) {
     let undo_label = if archive.cleared {

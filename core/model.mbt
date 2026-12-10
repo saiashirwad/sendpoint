@@ -310,11 +310,14 @@ pub(all) enum Event {
   UndoPaste
   Clear
   Configure(Config)
+  /// Show a brief notice (e.g. a config file that changed on disk) when no
+  /// work is open to lose.
+  ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   /// Follow the system's light or dark mode, or keep one (Settings).
   SetAppearance(Appearance)
-  SetVoiceModel(String)
+  SetVoiceModel(VoiceModel)
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -332,7 +335,7 @@ pub(all) enum Effect {
   /// never split.
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
-  ReloadVoiceModel(String)
+  ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
   Save

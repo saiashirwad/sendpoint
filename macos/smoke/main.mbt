@@ -25,7 +25,7 @@ struct MockHost {
   started : Array[Int32]
   stopped_quotes : Array[(Int32, String)]
   mut cancelled : Bool
-  reloaded_models : Array[String]
+  reloaded_models : Array[@core.VoiceModel]
 }
 
 ///|
@@ -177,7 +177,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(mock.bound, root, "startup config load and key binding")
 
   // 3. Typing note persists to disk
-  ctrl.on_key(0, true, fn() { selection_val.val }, fn() { () })
+  ctrl.on_key(Note, true, fn() { selection_val.val }, fn() { () })
   ctrl.send(@core.Edit("Typed note"))
   ctrl.send(@core.Commit)
   smoke_require(
@@ -206,7 +206,9 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     sel_reads.val += 1
     selection_val.val
   }
-  ctrl.on_key(4, true, counting_sel, fn() { () }, point=fn() { Some(pointed) })
+  ctrl.on_key(PointNote, true, counting_sel, fn() { () }, point=fn() {
+    Some(pointed)
+  })
   smoke_require(
     sel_reads.val == 0 &&
     ctrl.world.mode is Drafting(d, ..) &&
@@ -216,7 +218,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "point note anchors the pointed element",
   )
   ctrl.send(@core.Cancel)
-  ctrl.on_key(4, true, counting_sel, fn() { () }, point=fn() { None })
+  ctrl.on_key(PointNote, true, counting_sel, fn() { () }, point=fn() { None })
   smoke_require(
     sel_reads.val == 0 &&
     ctrl.world.mode is Drafting(d, ..) &&
@@ -232,7 +234,9 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "a seeking point note takes the first element that answers",
   )
   ctrl.send(@core.Cancel)
-  ctrl.on_key(0, true, counting_sel, fn() { () }, point=fn() { Some(pointed) })
+  ctrl.on_key(Note, true, counting_sel, fn() { () }, point=fn() {
+    Some(pointed)
+  })
   smoke_require(
     sel_reads.val == 1 &&
     ctrl.world.mode is Drafting(d, ..) &&
@@ -246,7 +250,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   // 4. Unfocused Paste keeps queue intact and copies to clipboard
   mock.editable_focused = false
   let expected_paste = @core.export_markdown(ctrl.world.stack(sid(0)).notes)
-  ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
+  ctrl.on_key(Paste, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
     mock.copied == [expected_paste] &&
     ctrl.world.stack(sid(0)).notes.length() == 2,
@@ -256,7 +260,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   mock.editable_focused = true
 
   // 5. Focused Paste shows PasteToast, and UndoPaste restores
-  ctrl.on_key(2, true, fn() { selection_val.val }, fn() { () })
+  ctrl.on_key(Paste, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
     mock.pasted == [expected_paste] &&
     @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.is_empty() &&
@@ -285,7 +289,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.VoiceChanged(@core.Ready))
   let mut speech_fallback = false
   ctrl.on_key(
-    1,
+    Speak,
     true,
     fn() { selection_val.val },
     fn() { speech_fallback = true },
@@ -295,7 +299,13 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.send(@core.Quoted("Fallback speech quote"))
   let take1 = ctrl.world.take
   smoke_require(mock.started == [take1], root, "mic start effect")
-  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=1350L)
+  ctrl.on_key(
+    Speak,
+    false,
+    fn() { selection_val.val },
+    fn() { () },
+    ts_ms=1350L,
+  )
   smoke_require(
     ctrl.world.mode ==
     @core.Transcribing(
@@ -325,8 +335,14 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
 
   // 7. Hybrid voice: tap < 250ms latches until second tap
   selection_val.val = Some("Q2")
-  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2000L)
-  ctrl.on_key(1, false, fn() { selection_val.val }, fn() { () }, ts_ms=2100L)
+  ctrl.on_key(Speak, true, fn() { selection_val.val }, fn() { () }, ts_ms=2000L)
+  ctrl.on_key(
+    Speak,
+    false,
+    fn() { selection_val.val },
+    fn() { () },
+    ts_ms=2100L,
+  )
   let take2 = ctrl.world.take
   smoke_require(
     ctrl.world.mode ==
@@ -339,7 +355,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "short tap latches recording",
   )
-  ctrl.on_key(1, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
+  ctrl.on_key(Speak, true, fn() { selection_val.val }, fn() { () }, ts_ms=2800L)
   ctrl.send(@core.Cancel)
   ctrl.send(@core.Final(take=take2, heard=true, ["Cancelled result"]))
   smoke_require(
@@ -358,7 +374,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     frame: { x: 80.0, y: 20.0, w: 50.0, h: 24.0, },
   }
   ctrl.on_key(
-    5,
+    PointSpeak,
     true,
     counting_sel,
     fn() { () },
@@ -375,7 +391,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     "point speak records about the pointed element",
   )
   ctrl.send(@core.AimElement(aimed))
-  ctrl.on_key(5, false, counting_sel, fn() { () }, ts_ms=3600L)
+  ctrl.on_key(PointSpeak, false, counting_sel, fn() { () }, ts_ms=3600L)
   smoke_require(
     ctrl.world.mode is Transcribing(d, ..) && d.element() == Some(aimed),
     root,
@@ -397,17 +413,30 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ) catch {
     _ => None
   }
-  ctrl.send(@core.SetVoiceModel("qwen3-asr-0.6b-int8"))
+  ctrl.send(@core.SetVoiceModel(Qwen3))
   ctrl.send(@core.SetShortcut(@core.Note, expected_note_opt))
   let (saved_cfg, _) = @core.parse_config(
     @host.read_text_file(config_path).unwrap_or(""),
   )
   smoke_require(
-    mock.reloaded_models == ["qwen3-asr-0.6b-int8"] &&
-    saved_cfg.voice_model == "qwen3-asr-0.6b-int8" &&
-    saved_cfg.keys[0] == expected_note_opt,
+    mock.reloaded_models == [Qwen3] &&
+    saved_cfg.voice_model == Qwen3 &&
+    saved_cfg.key(Note) == expected_note_opt,
     root,
     "native settings saved to config.toml",
+  )
+
+  // A config.toml changed on disk is never overwritten by a settings save.
+  let edited_config = @host.read_text_file(config_path).unwrap_or("") +
+    "# edited by hand\n"
+  @host.write_text_atomic(config_path, edited_config) catch {
+    err => smoke_require(false, root, "external config write: \{err}")
+  }
+  ctrl.send(@core.SetShortcut(@core.Clear, expected_note_opt))
+  smoke_require(
+    @host.read_text_file(config_path) == Some(edited_config),
+    root,
+    "settings save leaves a config changed on disk alone",
   )
 
   smoke_require(mock.renders > 10, root, "renders occurred")
@@ -655,7 +684,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.stage_passage(None)
     panels.render(w_draft)
     panels.flush()
-    if !note_ok(w_draft.config.width, 54.0) ||
+    if !note_ok(@ui.note_max_width, 54.0) ||
       cs.text_by_testid("excerpt-text") !=
       Some("let final_w = if next_w.mode != Idle") {
       @sys.sp_eprintln("UI smoke failed: pointer note excerpt mismatch")
@@ -691,7 +720,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_slips)
     panels.flush()
-    if !note_ok(w_slips.config.width, 54.0) ||
+    if !note_ok(@ui.note_max_width, 54.0) ||
       cs.node_by_testid("card-footer") is Some(_) {
       @sys.sp_eprintln(
         "UI smoke failed: queue-open state did not keep slim note without footer",
@@ -1236,7 +1265,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     line_shot("voice-setup")
     if cs.node_by_testid("voice-setup-body") is Some(_) ||
-      !note_ok(@ui.note_width(w_setup.config, Some(last_line.w)), 38.0) {
+      !note_ok(@ui.note_width(Some(last_line.w)), 38.0) {
       fail("voice setup note frame invalid")
     }
     if !cs.capture_window_png("\{shot_dir}/card-voice-setup-note.png") {
@@ -2033,7 +2062,7 @@ fn main {
         @sys.sp_exit(2)
         return
       }
-      let mut model : String? = None
+      let mut model : @core.VoiceModel? = None
       let cut_frames : Array[Int32] = []
       let mut j = i + 2
       while j < args.length() {
@@ -2050,7 +2079,12 @@ fn main {
           }
           j += 2
         } else {
-          model = Some(args[j])
+          guard @core.VoiceModel::parse(args[j]) is Some(m) else {
+            @sys.sp_eprintln("unknown voice model '\{args[j]}'")
+            @sys.sp_exit(2)
+            return
+          }
+          model = Some(m)
           j += 1
         }
       }
@@ -2061,7 +2095,7 @@ fn main {
       match
         @sys.sp_transcribe_file(
           args[i + 1],
-          config.voice_model,
+          config.voice_model.id(),
           FixedArray::from_array(cut_frames[:]),
         ) {
         Ok((heard, parts)) => {

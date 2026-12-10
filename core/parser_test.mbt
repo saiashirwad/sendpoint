@@ -34,8 +34,8 @@ test "Shortcut::parse valid and invalid inputs" {
 test "format_config and parse_config round-trip" {
   let opt_space = try! @core.Shortcut::parse("opt+space")
   let cfg = @core.Config::default()
-    .with_key(1, Some(opt_space))
-    .with_voice_model("qwen3-asr-0.6b-int8")
+    .set(Speak, Some(opt_space))
+    .with_voice_model(Qwen3)
     .with_browser_enhanced_accessibility(false)
     .with_keep_mic_warm(false)
     .with_remove_fillers(false)
@@ -159,12 +159,12 @@ test "parse_config browser.enhanced_accessibility defaults on and validates bool
 }
 
 ///|
-test "parse_config warns on legacy stacks and reports warnings for bad lines and duplicates" {
+test "parse_config reports warnings for bad lines and lets the newest duplicate win" {
   let raw =
     #|# leading comment
     #|[keys]
     #|note = "cmd+k" # inline comment
-    #|speak = "cmd+k" # duplicate should be cleared
+    #|speak = "cmd+k" # newest assignment wins
     #|paste = ""
     #|bad_line_without_equals
     #|unknown_key = "foo"
@@ -179,19 +179,22 @@ test "parse_config warns on legacy stacks and reports warnings for bad lines and
       #|(
       #|  <FixedArray:
       #|    [
-      #|      Some({ code: 40, mods: Mods(256) }),
       #|      None,
+      #|      Some({ code: 40, mods: Mods(256) }),
       #|      None,
       #|      None,
       #|      Some({ code: 45, mods: Mods(6400) }),
       #|      Some({ code: 50, mods: Mods(256) }),
       #|    ]>,
-      #|  "parakeet-unified-en-0.6b-int8",
+      #|  ParakeetEn,
       #|  [
+      #|    {
+      #|      line: 4,
+      #|      message: "shortcut cmd+k moved to 'speak'; cleared on 'note'",
+      #|    },
       #|    { line: 6, message: "missing '=' in bad_line_without_equals" },
       #|    { line: 7, message: "unknown key 'unknown_key' in section 'keys'" },
       #|    { line: 10, message: "unknown key '2' in section 'stacks'" },
-      #|    { line: 0, message: "duplicate shortcut cmd+k cleared on speak" },
       #|  ],
       #|)
     ),
@@ -322,4 +325,43 @@ test "appearance: defaults to system, light and dark stick, unknown warns" {
   let (odd, w2) = @core.parse_config("[ui]\nappearance = \"sepia\"\n")
   assert_eq(odd.appearance, System)
   assert_eq(w2.length(), 1)
+}
+
+///|
+test "VoiceModel ids are the native engine's ids and unknown ids keep the default" {
+  assert_eq(@core.VoiceModel::ParakeetEn.id(), "parakeet-unified-en-0.6b-int8")
+  assert_eq(@core.VoiceModel::Qwen3.id(), "qwen3-asr-0.6b-int8")
+  assert_eq(@core.VoiceModel::parse("qwen3-asr-0.6b-int8"), Some(Qwen3))
+  assert_eq(@core.VoiceModel::parse(""), None)
+  let (cfg, warnings) = @core.parse_config(
+    (
+      #|[voice]
+      #|model = "qwen3-asr-9b"
+    ),
+  )
+  assert_eq(cfg.voice_model, ParakeetEn)
+  assert_eq(warnings.length(), 1)
+  assert_eq(warnings[0].line, 2)
+}
+
+///|
+test "Config::set is newest wins and names the action it displaced" {
+  let cfg = @core.Config::default()
+  let sc = try! @core.Shortcut::parse("cmd+e")
+  let next = cfg.set(Note, Some(sc))
+  assert_eq(next.key(Note), Some(sc))
+  assert_eq(next.key(Speak), None)
+  assert_eq(next.holder(sc), Some(Note))
+  assert_eq(next.set(Note, None).key(Note), None)
+  let (parsed, warnings) = @core.parse_config(
+    (
+      #|[keys]
+      #|clear = "cmd+e"
+    ),
+  )
+  assert_eq(parsed.key(Clear), Some(sc))
+  assert_eq(parsed.key(Speak), None)
+  assert_eq(warnings, [
+    { line: 2, message: "shortcut cmd+e moved to 'clear'; cleared on 'speak'", },
+  ])
 }

@@ -216,7 +216,7 @@ test "card_app unified panel headless tests" {
     host.text_of(host.node_by_testid("shortcut-rec-note-label").unwrap()),
     "Type shortcut…",
   )
-  root.send(@ui.CardMsg::SetVoiceModel("qwen3-asr-0.6b-int8"))
+  root.send(@ui.CardMsg::SetVoiceModel(Qwen3))
   root.send(@ui.CardMsg::RetryVoice)
   root.send(@ui.CardMsg::EditVoiceSetup)
   root.send(@ui.CardMsg::OpenMicSettings)
@@ -232,7 +232,7 @@ test "card_app unified panel headless tests" {
     content=(
       #|[
       #|  RecordingShortcut(Some(Note)),
-      #|  Core(SetVoiceModel("qwen3-asr-0.6b-int8")),
+      #|  Core(SetVoiceModel(Qwen3)),
       #|  Core(RetryVoice),
       #|  Core(EditVoiceSetup),
       #|  OpenMicSettings,
@@ -367,22 +367,21 @@ test "queue toggle, hint fade, and recording capsule" {
 
 ///|
 test "note size follows the passage and the text" {
-  let cfg = @core.Config::default()
-  // Default 13.5 pt text advances 20 pt a line; 9 pt padding above and below
+  // 13.5 pt text advances 20 pt a line; 9 pt padding above and below
   // keeps the text clear of the ceramic lip.
-  assert_eq(@ui.note_height(cfg, content_h=0.0, excerpt=false), 38.0)
-  assert_eq(@ui.note_height(cfg, content_h=20.0, excerpt=false), 38.0)
-  assert_eq(@ui.note_height(cfg, content_h=40.0, excerpt=false), 58.0)
-  // Past `config.lines` the editor scrolls instead of growing.
-  assert_eq(@ui.note_height(cfg, content_h=500.0, excerpt=false), 78.0)
+  assert_eq(@ui.note_height(content_h=0.0, excerpt=false), 38.0)
+  assert_eq(@ui.note_height(content_h=20.0, excerpt=false), 38.0)
+  assert_eq(@ui.note_height(content_h=40.0, excerpt=false), 58.0)
+  // Past `note_max_lines` the editor scrolls instead of growing.
+  assert_eq(@ui.note_height(content_h=500.0, excerpt=false), 78.0)
   // The pointer excerpt adds one mono row above the editor.
-  assert_eq(@ui.note_height(cfg, content_h=20.0, excerpt=true), 54.0)
+  assert_eq(@ui.note_height(content_h=20.0, excerpt=true), 54.0)
 
-  assert_eq(@ui.note_width(cfg, None), cfg.width)
+  assert_eq(@ui.note_width(None), @ui.note_max_width)
   // The passage plus 14 pt either side.
-  assert_eq(@ui.note_width(cfg, Some(300.0)), 328.0)
-  assert_eq(@ui.note_width(cfg, Some(40.0)), 260.0)
-  assert_eq(@ui.note_width(cfg, Some(900.0)), cfg.width)
+  assert_eq(@ui.note_width(Some(300.0)), 328.0)
+  assert_eq(@ui.note_width(Some(40.0)), 260.0)
+  assert_eq(@ui.note_width(Some(900.0)), @ui.note_max_width)
 
   let quoted = @core.Draft::new(quote="q", body="")
   assert_true(@ui.note_shows_excerpt("q", false))

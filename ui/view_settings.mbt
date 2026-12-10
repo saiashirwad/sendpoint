@@ -15,7 +15,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
     // One raised key per key of the shortcut; an unset one is a recessed
     // well reading "off", and the recorder is a lit well.
     let control : @Ui.ViewNode[CardMsg, @Ui.NoEnv] = match
-      (is_rec, m.world.config.keys[action.index()]) {
+      (is_rec, m.world.config.key(action)) {
       (true, _) =>
         keycap(
           theme=t,
@@ -70,7 +70,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let seg_w = 92.0
   let seg_h = 22.0
   let segment = fn(
-    value : String,
+    value : @core.VoiceModel,
     text : String,
     idx : Int32,
   ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -239,8 +239,8 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
               left=3.0,
             ),
             [
-              segment("parakeet-unified-en-0.6b-int8", "English", 0),
-              segment("qwen3-asr-0.6b-int8", "Multilingual", 1),
+              segment(ParakeetEn, "English", 0),
+              segment(Qwen3, "Multilingual", 1),
             ],
           ),
           width=2.0 * seg_w + 6.0,

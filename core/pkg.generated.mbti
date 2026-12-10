@@ -286,7 +286,9 @@ pub(all) enum Action {
   PointNote
   PointSpeak
 }
-pub fn Action::all() -> ReadOnlyArray[Self]
+pub fn Action::all() -> Array[Self]
+pub fn Action::default_shortcut(Self) -> Shortcut?
+pub fn Action::from_index(Int32) -> Self?
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
@@ -339,24 +341,22 @@ pub fn AxRect::union(Self, Self) -> Self
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   dictate : DictateKey?
-  voice_model : String
+  voice_model : VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
   remove_fillers : Bool
   replacements : FixedArray[(String, String)]
-  lines : Int32
-  font_size : Double
-  opacity : Double
-  width : Double
   appearance : Appearance
 }
 pub fn Config::default() -> Self
+pub fn Config::holder(Self, Shortcut) -> Action?
+pub fn Config::key(Self, Action) -> Shortcut?
+pub fn Config::set(Self, Action, Shortcut?) -> Self
 pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
 pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
-pub fn Config::with_key(Self, Int32, Shortcut?) -> Self
 pub fn Config::with_remove_fillers(Self, Bool) -> Self
 pub fn Config::with_replacements(Self, FixedArray[(String, String)]) -> Self
-pub fn Config::with_voice_model(Self, String) -> Self
+pub fn Config::with_voice_model(Self, VoiceModel) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConfigWarning {
@@ -418,7 +418,7 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
   MicCancel
-  ReloadVoiceModel(String)
+  ReloadVoiceModel(VoiceModel)
   PasteText(String)
   CopyText(String)
   Save
@@ -478,10 +478,11 @@ pub(all) enum Event {
   UndoPaste
   Clear
   Configure(Config)
+  ShowNotice(String)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   SetAppearance(Appearance)
-  SetVoiceModel(String)
+  SetVoiceModel(VoiceModel)
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -724,6 +725,14 @@ pub(all) enum VoiceFailure {
   ModelNotLoaded
 }
 pub fn VoiceFailure::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VoiceModel {
+  ParakeetEn
+  Qwen3
+}
+pub fn VoiceModel::id(Self) -> String
+pub fn VoiceModel::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct World {

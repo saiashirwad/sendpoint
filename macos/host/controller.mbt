@@ -7,6 +7,9 @@ pub struct AppController[H] {
   data_dir : String
   config_path : String
   stack_files : FixedArray[String]
+  /// What config.toml held when we last read or wrote it (`None`: no file).
+  /// A save finding anything else on disk leaves the file alone.
+  mut config_text : String?
   host : H
 }
 
@@ -52,31 +55,32 @@ pub fn[H] AppController::new(
   host~ : H,
 ) -> AppController[H] {
   let (world, stack_files) = load_world_from_disk(data_dir)
-  { world, data_dir, config_path, stack_files, host, }
+  { world, data_dir, config_path, stack_files, config_text: None, host, }
 }
 
 ///|
 pub fn[H : Host] AppController::load_config_once(
   self : AppController[H],
-  default_voice_model~ : String = "",
+  default_voice_model~ : @core.VoiceModel? = None,
 ) -> Bool {
   match read_text_file(self.config_path) {
     None => {
-      if !default_voice_model.is_empty() {
-        let cfg = self.world.config.with_voice_model(default_voice_model)
+      if default_voice_model is Some(model) {
+        let cfg = self.world.config.with_voice_model(model)
         if cfg != self.world.config {
           self.send(@core.Configure(cfg))
         }
       }
-      write_text_atomic(
-        self.config_path,
-        @core.format_config(self.world.config),
-      ) catch {
+      let text = @core.format_config(self.world.config)
+      try write_text_atomic(self.config_path, text) catch {
         err => @sys.sp_eprintln("config write failed: \{err}")
+      } noraise {
+        _ => self.config_text = Some(text)
       }
       true
     }
     Some(text) => {
+      self.config_text = Some(text)
       let (cfg, warnings) = @core.parse_config(text)
       for w in warnings {
         @sys.sp_eprintln("config.toml:\{w.line}: \{w.message}")
@@ -90,9 +94,21 @@ pub fn[H : Host] AppController::load_config_once(
 }
 
 ///|
-pub fn[H] AppController::save_config(self : AppController[H]) -> Unit {
-  write_text_atomic(self.config_path, @core.format_config(self.world.config)) catch {
+/// Write the settings to config.toml, unless the file no longer holds what we
+/// read or wrote (edited by hand, or by another copy): then it is left alone
+/// and a notice asks for a restart.
+pub fn[H : Host] AppController::save_config(self : AppController[H]) -> Unit {
+  if read_text_file(self.config_path) != self.config_text {
+    let message = "config.toml changed on disk; restart to load it"
+    @sys.sp_eprintln("config save skipped: \{message}")
+    self.send(@core.ShowNotice(message))
+    return
+  }
+  let text = @core.format_config(self.world.config)
+  try write_text_atomic(self.config_path, text) catch {
     err => @sys.sp_eprintln("config save failed: \{err}")
+  } noraise {
+    _ => self.config_text = Some(text)
   }
 }
 
@@ -178,16 +194,13 @@ pub fn[H : Host] AppController::handle_ui_out(
 ///|
 pub fn[H : Host] AppController::on_key(
   self : AppController[H],
-  action_idx : Int32,
+  action : @core.Action,
   down : Bool,
   read_sel : () -> String?,
   request_fallback : () -> Unit,
   point~ : () -> @core.ElementAnchor? = fn() { None },
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
-  let actions = @core.Action::all()
-  guard action_idx >= 0 && action_idx < actions.length() else { return }
-  let action = actions[action_idx]
   let idle = self.world.mode == Idle
   match (action, down) {
     (Note, true) => {

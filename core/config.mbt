@@ -1,5 +1,5 @@
 ///|
-/// Sendpoint configuration: 6 global shortcuts and voice model.
+/// Sendpoint configuration: global shortcuts, dictation key and voice model.
 
 ///|
 pub let stack_count : Int32 = 4
@@ -18,32 +18,56 @@ pub(all) enum Action {
 }
 
 ///|
-pub fn Action::all() -> ReadOnlyArray[Action] {
-  [Note, Speak, Paste, Clear, PointNote, PointSpeak]
+/// The one table of global shortcuts: each action, its `[keys]` name and its
+/// default. Parsing, formatting, defaults and display all read it; an
+/// action's position here is its index in `Config::keys`.
+let bindings : Array[(Action, String, Shortcut?)] = [
+  (Note, "note", Some({ code: 45, mods: Mods::ctrl() | Mods::cmd(), })), // ⌃⌘N
+  (Speak, "speak", Some({ code: 14, mods: Mods::cmd(), })), // ⌘E
+  (Paste, "paste", Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), })), // ⌃⌘V
+  (Clear, "clear", None), // unbound by default
+  (
+    PointNote,
+    "point_note",
+    Some({ code: 45, mods: Mods::ctrl() | Mods::cmd() | Mods::opt(), }),
+  ), // ⌥⌃⌘N
+  (PointSpeak, "point_speak", Some({ code: 50, mods: Mods::cmd(), })), // ⌘`
+]
+
+///|
+pub fn Action::all() -> Array[Action] {
+  bindings.map(b => b.0)
 }
 
 ///|
+/// Position of the action in `Config::keys`.
 pub fn Action::index(self : Action) -> Int32 {
-  match self {
-    Note => 0
-    Speak => 1
-    Paste => 2
-    Clear => 3
-    PointNote => 4
-    PointSpeak => 5
+  for i in 0..<bindings.length() {
+    if bindings[i].0 == self {
+      return i
+    }
+  }
+  abort("action missing from the bindings table")
+}
+
+///|
+pub fn Action::from_index(index : Int32) -> Action? {
+  if index >= 0 && index < bindings.length() {
+    Some(bindings[index].0)
+  } else {
+    None
   }
 }
 
 ///|
+/// The `[keys]` name in the config file.
 pub fn Action::name(self : Action) -> String {
-  match self {
-    Note => "note"
-    Speak => "speak"
-    Paste => "paste"
-    Clear => "clear"
-    PointNote => "point_note"
-    PointSpeak => "point_speak"
-  }
+  bindings[self.index()].1
+}
+
+///|
+pub fn Action::default_shortcut(self : Action) -> Shortcut? {
+  bindings[self.index()].2
 }
 
 ///|
@@ -87,7 +111,7 @@ pub(all) struct Config {
   /// `[keys] dictate`: modifier held alone to type speech into the focused
   /// app; `None` turns dictation off.
   dictate : DictateKey?
-  voice_model : String
+  voice_model : VoiceModel
   /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact
   /// selection bounds are unavailable, so notes can upgrade from approximate
   /// element-frame placement to exact selection bounds.
@@ -100,12 +124,36 @@ pub(all) struct Config {
   /// `[replacements]`: `from` → `to`, applied to voice transcripts as whole
   /// words ignoring case, in file order.
   replacements : FixedArray[(String, String)]
-  lines : Int32
-  font_size : Double
-  opacity : Double
-  width : Double
   /// `[ui] appearance`: follow the system's light or dark mode, or keep one.
   appearance : Appearance
+}
+
+///|
+/// The speech model that transcribes voice notes.
+#derive(Eq, Debug)
+pub(all) enum VoiceModel {
+  /// Parakeet: English only.
+  ParakeetEn
+  /// Qwen3-ASR: many languages.
+  Qwen3
+}
+
+///|
+/// The id the native speech engine and the config file use.
+pub fn VoiceModel::id(self : VoiceModel) -> String {
+  match self {
+    ParakeetEn => "parakeet-unified-en-0.6b-int8"
+    Qwen3 => "qwen3-asr-0.6b-int8"
+  }
+}
+
+///|
+pub fn VoiceModel::parse(s : String) -> VoiceModel? {
+  match s {
+    "parakeet-unified-en-0.6b-int8" => Some(ParakeetEn)
+    "qwen3-asr-0.6b-int8" => Some(Qwen3)
+    _ => None
+  }
 }
 
 ///|
@@ -139,24 +187,13 @@ pub fn Appearance::parse(s : String) -> Appearance? {
 ///|
 pub fn Config::default() -> Config {
   {
-    keys: FixedArray::from_array([
-      Some({ code: 45, mods: Mods::ctrl() | Mods::cmd(), }), // note      ⌃⌘N
-      Some({ code: 14, mods: Mods::cmd(), }), // speak     ⌘E
-      Some({ code: 9, mods: Mods::ctrl() | Mods::cmd(), }), // paste     ⌃⌘V
-      None, // clear     unbound by default
-      Some({ code: 45, mods: Mods::ctrl() | Mods::cmd() | Mods::opt(), }), // point_note  ⌥⌃⌘N
-      Some({ code: 50, mods: Mods::cmd(), }), // point_speak ⌘`
-    ]),
+    keys: FixedArray::from_array(bindings.map(b => b.2)),
     dictate: Some(RightOption),
-    voice_model: "parakeet-unified-en-0.6b-int8",
+    voice_model: ParakeetEn,
     browser_enhanced_accessibility: true,
     keep_mic_warm: true,
     remove_fillers: true,
     replacements: [],
-    lines: 3,
-    font_size: 13.5,
-    opacity: 1.0,
-    width: 480.0,
     appearance: System,
   }
 }
@@ -188,25 +225,47 @@ pub fn Config::with_replacements(
 }
 
 ///|
-pub fn Config::with_voice_model(self : Config, voice_model : String) -> Config {
-  let m = trimmed(voice_model)
-  if m.is_empty() {
-    self
-  } else {
-    { ..self, voice_model: m, }
-  }
+pub fn Config::with_voice_model(
+  self : Config,
+  voice_model : VoiceModel,
+) -> Config {
+  { ..self, voice_model, }
 }
 
 ///|
-pub fn Config::with_key(
+pub fn Config::key(self : Config, action : Action) -> Shortcut? {
+  self.keys[action.index()]
+}
+
+///|
+/// The action bound to `shortcut`, if any.
+pub fn Config::holder(self : Config, shortcut : Shortcut) -> Action? {
+  for action in Action::all() {
+    if self.key(action) == Some(shortcut) {
+      return Some(action)
+    }
+  }
+  None
+}
+
+///|
+/// Bind `action` to `shortcut` (`None` unbinds it). The newest assignment
+/// wins: any other action holding the same shortcut is cleared. This is the
+/// single duplicate policy, used by the parser and by Settings.
+pub fn Config::set(
   self : Config,
-  index : Int32,
-  key : Shortcut?,
+  action : Action,
+  shortcut : Shortcut?,
 ) -> Config {
   let keys = self.keys.copy()
-  if index >= 0 && index < keys.length() {
-    keys[index] = key
+  if shortcut is Some(_) {
+    for i in 0..<keys.length() {
+      if keys[i] == shortcut {
+        keys[i] = None
+      }
+    }
   }
+  keys[action.index()] = shortcut
   { ..self, keys, }
 }
 
@@ -312,13 +371,12 @@ fn escape_toml_string(s : String) -> String {
 pub fn format_config(cfg : Config) -> String {
   let buf = StringBuilder()
   buf.write_string("[keys]\n")
-  let actions = Action::all()
-  for i in 0..<actions.length() {
-    let val = match cfg.keys[i] {
+  for action in Action::all() {
+    let val = match cfg.key(action) {
       Some(sc) => sc.to_toml()
       None => ""
     }
-    buf.write_string("\{actions[i].name()} = \"\{val}\"\n")
+    buf.write_string("\{action.name()} = \"\{val}\"\n")
   }
   let dictate = match cfg.dictate {
     Some(key) => key.name()
@@ -326,7 +384,7 @@ pub fn format_config(cfg : Config) -> String {
   }
   buf.write_string("dictate = \"\{dictate}\"\n")
   buf.write_string("\n[voice]\n")
-  buf.write_string("model = \"\{escape_toml_string(cfg.voice_model)}\"\n")
+  buf.write_string("model = \"\{cfg.voice_model.id()}\"\n")
   buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
   buf.write_string("remove_fillers = \{cfg.remove_fillers}\n")
   buf.write_string("\n[ui]\n")
@@ -417,15 +475,9 @@ fn strip_inline_comment(line : StringView) -> String {
 /// Parse TOML configuration text, returning the resulting `Config` and any
 /// non-fatal warnings encountered on malformed or unknown lines.
 pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
-  let def = Config::default()
-  let keys = def.keys.copy()
-  let mut dictate = def.dictate
-  let mut appearance = def.appearance
-  let mut voice_model = def.voice_model
-  let mut browser_enhanced_accessibility = def.browser_enhanced_accessibility
-  let mut keep_mic_warm = def.keep_mic_warm
-  let mut remove_fillers = def.remove_fillers
+  let mut cfg = Config::default()
   let replacements : Array[(String, String)] = []
+  let actions = Action::all()
   let mut section = ""
   let warnings : Array[ConfigWarning] = []
   let mut line_no : Int32 = 0
@@ -450,9 +502,10 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
       match parse_bool_value(v_raw) {
         Some(b) =>
           match k {
-            "enhanced_accessibility" => browser_enhanced_accessibility = b
-            "keep_mic_warm" => keep_mic_warm = b
-            _ => remove_fillers = b
+            "enhanced_accessibility" =>
+              cfg = { ..cfg, browser_enhanced_accessibility: b, }
+            "keep_mic_warm" => cfg = { ..cfg, keep_mic_warm: b, }
+            _ => cfg = { ..cfg, remove_fillers: b, }
           }
         None =>
           warnings.push({
@@ -471,22 +524,10 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
 
     match (section, k) {
-      ("keys", "note")
-      | ("keys", "speak")
-      | ("keys", "paste")
-      | ("keys", "clear")
-      | ("keys", "point_note")
-      | ("keys", "point_speak") => {
-        let idx = match k {
-          "note" => 0
-          "speak" => 1
-          "paste" => 2
-          "clear" => 3
-          "point_note" => 4
-          _ => 5
-        }
+      ("keys", name) if actions.search_by(a => a.name() == name) is Some(i) => {
+        let action = actions[i]
         if trimmed(val).is_empty() {
-          keys[idx] = None
+          cfg = cfg.set(action, None)
         } else {
           try Shortcut::parse(val) catch {
             err =>
@@ -495,16 +536,24 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
                 message: "invalid shortcut '\{val}' for '\{k}': \{err}",
               })
           } noraise {
-            sc => keys[idx] = Some(sc)
+            sc => {
+              if cfg.holder(sc) is Some(other) && other != action {
+                warnings.push({
+                  line: line_no,
+                  message: "shortcut \{sc.to_toml()} moved to '\{k}'; cleared on '\{other.name()}'",
+                })
+              }
+              cfg = cfg.set(action, Some(sc))
+            }
           }
         }
       }
       ("keys", "dictate") =>
         if trimmed(val).is_empty() {
-          dictate = None
+          cfg = { ..cfg, dictate: None, }
         } else {
           match DictateKey::parse(val) {
-            Some(key) => dictate = Some(key)
+            Some(key) => cfg = { ..cfg, dictate: Some(key), }
             None =>
               warnings.push({
                 line: line_no,
@@ -514,21 +563,22 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
         }
       ("ui", "appearance") =>
         match Appearance::parse(trimmed(val)) {
-          Some(a) => appearance = a
+          Some(a) => cfg = { ..cfg, appearance: a, }
           None =>
             warnings.push({
               line: line_no,
               message: "unknown appearance '\{val}' (use \"system\", \"light\" or \"dark\")",
             })
         }
-      ("voice", "model") => {
-        let m = trimmed(val)
-        if m.is_empty() {
-          warnings.push({ line: line_no, message: "empty voice model", })
-        } else {
-          voice_model = m
+      ("voice", "model") =>
+        match VoiceModel::parse(trimmed(val)) {
+          Some(m) => cfg = { ..cfg, voice_model: m, }
+          None =>
+            warnings.push({
+              line: line_no,
+              message: "unknown voice model '\{val}' (use \"\{ParakeetEn.id()}\" or \"\{Qwen3.id()}\")",
+            })
         }
-      }
       ("replacements", from) =>
         if from.is_empty() {
           warnings.push({ line: line_no, message: "empty replacement phrase", })
@@ -543,34 +593,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
     }
   }
 
-  // Deduplicate shortcuts: keep earlier action if duplicate.
-  for i in 0..<keys.length() {
-    guard keys[i] is Some(sc) else { continue }
-    for j in (i + 1)..<keys.length() {
-      if keys[j] == Some(sc) {
-        keys[j] = None
-        warnings.push({
-          line: 0,
-          message: "duplicate shortcut \{sc.to_toml()} cleared on \{Action::all()[j].name()}",
-        })
-      }
-    }
-  }
-
-  (
-    {
-      ..def,
-      keys,
-      dictate,
-      appearance,
-      voice_model,
-      browser_enhanced_accessibility,
-      keep_mic_warm,
-      remove_fillers,
-      replacements: FixedArray::from_array(replacements[:]),
-    },
-    warnings,
-  )
+  ({ ..cfg, replacements: FixedArray::from_array(replacements[:]), }, warnings)
 }
 
 ///|

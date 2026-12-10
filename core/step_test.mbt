@@ -308,7 +308,7 @@ test "VoiceSetup supports RetryVoice and switching to typing" {
   let (w1, fx1) = run([@core.RetryVoice], start=w0)
   let (w2, fx2) = run([@core.EditVoiceSetup], start=w1)
   assert_eq(w1.voice, @core.Preparing)
-  assert_eq(fx1, [@core.ReloadVoiceModel("parakeet-unified-en-0.6b-int8")])
+  assert_eq(fx1, [@core.ReloadVoiceModel(ParakeetEn)])
   assert_eq(
     w2.mode,
     @core.Drafting(
@@ -404,13 +404,10 @@ test "SetShortcut deduplicates conflicts and SetVoiceModel reloads" {
   assert_eq(w1.config.keys[1], None)
   assert_eq(fx1, [@core.BindKeys, @core.SaveConfig])
 
-  let (w2, fx2) = run([@core.SetVoiceModel("qwen3-asr-0.6b-int8")], start=w1)
+  let (w2, fx2) = run([@core.SetVoiceModel(Qwen3)], start=w1)
   assert_eq(w2.voice, @core.Preparing)
-  assert_eq(w2.config.voice_model, "qwen3-asr-0.6b-int8")
-  assert_eq(fx2, [
-    @core.ReloadVoiceModel("qwen3-asr-0.6b-int8"),
-    @core.SaveConfig,
-  ])
+  assert_eq(w2.config.voice_model, Qwen3)
+  assert_eq(fx2, [@core.ReloadVoiceModel(Qwen3), @core.SaveConfig])
 }
 
 ///|
@@ -995,4 +992,18 @@ test "slices are cleared by Cancel and by a voice failure" {
   )
   assert_eq(failed.slices, [])
   assert_eq(failed.mode, @core.Notice("Microphone didn't start", notice_id=1))
+}
+
+///|
+test "ShowNotice shows on a resting card and never over an open draft" {
+  let (w, fx) = run([@core.ShowNotice("config changed")])
+  assert_eq(w.mode, @core.Notice("config changed", notice_id=1))
+  assert_eq(fx, [@core.ExpirePreview(1)])
+  let (w2, fx2) = run([
+    @core.Capture(selection="", aim=Off),
+    @core.Edit("hi"),
+    @core.ShowNotice("x"),
+  ])
+  assert_true(w2.mode is Drafting(_, ..))
+  assert_eq(fx2, [])
 }

@@ -846,8 +846,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
     }
     Configure(cfg) => {
       let keys_changed = cfg.keys != w.config.keys
-      let model_changed = cfg.voice_model != w.config.voice_model &&
-        !trimmed(cfg.voice_model).is_empty()
+      let model_changed = cfg.voice_model != w.config.voice_model
       let effs : Array[Effect] = []
       if keys_changed {
         effs.push(BindKeys)
@@ -858,21 +857,9 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       ({ ..w, config: cfg, }, effs)
     }
     SetShortcut(action, shortcut) => {
-      let idx = action.index()
-      guard w.config.keys[idx] != shortcut else { return (w, []) }
-      let next_keys = w.config.keys.copy()
-      if shortcut is Some(sc) {
-        for i in 0..<next_keys.length() {
-          if i != idx && next_keys[i] == Some(sc) {
-            next_keys[i] = None
-          }
-        }
-      }
-      next_keys[idx] = shortcut
-      (
-        { ..w, config: { ..w.config, keys: next_keys, }, },
-        [BindKeys, SaveConfig],
-      )
+      let config = w.config.set(action, shortcut)
+      guard config.keys != w.config.keys else { return (w, []) }
+      ({ ..w, config, }, [BindKeys, SaveConfig])
     }
     SetDictateKey(key) => {
       guard key != w.config.dictate else { return (w, []) }
@@ -883,11 +870,25 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       ({ ..w, config: { ..w.config, appearance: a, }, }, [SaveConfig])
     }
     SetVoiceModel(model) => {
-      let m = trimmed(model)
-      guard !m.is_empty() && m != w.config.voice_model else { return (w, []) }
+      guard model != w.config.voice_model else { return (w, []) }
       (
-        { ..w, voice: Preparing, config: { ..w.config, voice_model: m, }, },
-        [ReloadVoiceModel(m), SaveConfig],
+        { ..w, voice: Preparing, config: { ..w.config, voice_model: model, }, },
+        [ReloadVoiceModel(model), SaveConfig],
+      )
+    }
+    ShowNotice(message) => {
+      // Only where nothing is open to lose: a resting card, or Settings
+      // over an empty draft (where config changes are made).
+      let free = w.mode.is_resting() ||
+        (match w.mode {
+          Drafting(d, view=Settings, ..) => d.body.is_empty()
+          _ => false
+        })
+      guard free else { return (w, []) }
+      let next_seq = w.toast_seq + 1
+      (
+        { ..w, toast_seq: next_seq, mode: Notice(message, notice_id=next_seq), },
+        [ExpirePreview(next_seq)],
       )
     }
     VoiceChanged(v) => ({ ..w, voice: v, }, [])

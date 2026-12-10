@@ -412,13 +412,6 @@ pub fn apply_replacements(
 }
 
 ///|
-/// Whether `model` transcribes English (Parakeet) rather than many languages
-/// (Qwen3-ASR); mirrors the native side's model choice.
-fn is_english_model(model : String) -> Bool {
-  !model.contains("qwen3")
-}
-
-///|
 /// The text a take's transcript contributes to its note under `config`.
 /// `heard` is whether the voice activity detector heard speech in the take:
 /// a phantom "Thank you." from a take it heard nothing in is dropped. English
@@ -440,7 +433,7 @@ pub fn transcript_text(text : String, heard~ : Bool, config : Config) -> String 
   if !heard && is_silence_phrase(text) {
     return ""
   }
-  let english = is_english_model(config.voice_model)
+  let english = config.voice_model is ParakeetEn
   let text = if english && config.remove_fillers {
     remove_fillers(text)
   } else {

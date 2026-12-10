@@ -33,7 +33,11 @@ test "prop: config format and parse round-trip" {
     input : (String, Int32, Int32, Bool, Array[(String, String)]),
   ) -> Bool {
     let (raw_model, k_idx_raw, mod_bits_raw, flag, raw_replacements) = input
-    let model = safe_text(raw_model)
+    let model : @core.VoiceModel = if raw_model.length() % 2 == 0 {
+      ParakeetEn
+    } else {
+      Qwen3
+    }
     let all_keys = @core.Key::all()
     let k_idx = pos_mod(k_idx_raw, all_keys.length())
     let mods = match pos_mod(mod_bits_raw, 4) {
@@ -44,11 +48,11 @@ test "prop: config format and parse round-trip" {
     }
     let sc : @core.Shortcut = { code: all_keys[k_idx].code, mods, }
     let cfg = @core.Config::default()
-      .with_key(0, Some(sc))
-      .with_key(1, None)
-      .with_key(2, None)
-      .with_key(3, None)
-      .with_key(4, None)
+      .set(Speak, None)
+      .set(Paste, None)
+      .set(Clear, None)
+      .set(PointNote, None)
+      .set(Note, Some(sc))
       .with_voice_model(model)
       .with_browser_enhanced_accessibility(flag)
       .with_keep_mic_warm(!flag)

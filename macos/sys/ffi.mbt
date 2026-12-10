@@ -3,7 +3,7 @@
 
 ///|
 pub(all) enum NativeEvent {
-  Hotkey(action~ : Int32, down~ : Bool)
+  Hotkey(action~ : @core.Action, down~ : Bool)
   KeyProblem(String)
   VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
   /// One transcript per part of the take, in order.
@@ -143,7 +143,10 @@ fn decode_native_event(
   text : String,
 ) -> NativeEvent? {
   match kind {
-    1 => Some(Hotkey(action=arg1, down=arg2 != 0))
+    1 =>
+      @core.Action::from_index(arg1).map(action => {
+        Hotkey(action~, down=arg2 != 0)
+      })
     2 => Some(KeyProblem(text))
     3 => Some(VoiceState(state=arg1, pct=arg2, msg=text))
     4 => {
@@ -248,12 +251,11 @@ pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
     hk.unregister()
   }
   active_hotkeys.clear()
-  let actions = @core.Action::all()
-  for i in 0..<actions.length() {
-    if i < keys.length() {
-      match keys[i] {
-        Some(sc) => {
-          let action_idx = i
+  for action in @core.Action::all() {
+    let action_idx = action.index()
+    if action_idx < keys.length() {
+      match keys[action_idx] {
+        Some(sc) =>
           match
             @AppKit.GlobalHotKey::register(
               sc.code.reinterpret_as_uint(),
@@ -262,18 +264,14 @@ pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
               on_release=fn() { push_native_event(1, action_idx, 0, "") },
             ) {
             Some(hk) => active_hotkeys.push(hk)
-            None => {
-              let nm = actions[i].name()
-              let label = if nm.length() > 0 { nm } else { "shortcut" }
+            None =>
               push_native_event(
                 2,
                 0,
                 0,
-                "\{label} shortcut is taken by another app",
+                "\{action.name()} shortcut is taken by another app",
               )
-            }
           }
-        }
         None => ()
       }
     }

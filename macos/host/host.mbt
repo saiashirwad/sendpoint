@@ -11,7 +11,7 @@ pub(open) trait Host {
   /// Keep the microphone open between takes or not; called after every event
   /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
   fn mic_warm(Self, Bool) -> Unit
-  fn reload_voice_model(Self, String) -> Unit
+  fn reload_voice_model(Self, @core.VoiceModel) -> Unit
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
@@ -125,7 +125,7 @@ pub impl Host for LiveHost with fn mic_warm(_self, want) {
 
 ///|
 pub impl Host for LiveHost with fn reload_voice_model(_self, model) {
-  @sys.sp_speech_load_model(model)
+  @sys.sp_speech_load_model(model.id())
 }
 
 ///|

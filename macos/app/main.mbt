@@ -78,7 +78,7 @@ fn main {
   })
 
   let is_first_run = ctrl.load_config_once(
-    default_voice_model=@sys.sp_default_voice_model(),
+    default_voice_model=@core.VoiceModel::parse(@sys.sp_default_voice_model()),
   )
   @sys.sp_keys_bind(ctrl.world.config.keys)
   @host.watch_dictate_key(key=fn() { ctrl.world.config.dictate }, on_signal=fn(
@@ -90,9 +90,9 @@ fn main {
   // Preload the configured voice model into memory at launch ONLY when its
   // weights are already cached on disk; never trigger a network download
   // silently before the user presses Speak.
-  if @sys.sp_speech_model_cached(ctrl.world.config.voice_model) {
+  if @sys.sp_speech_model_cached(ctrl.world.config.voice_model.id()) {
     ctrl.send(@core.VoiceChanged(@core.Preparing))
-    @sys.sp_speech_load_model(ctrl.world.config.voice_model)
+    @sys.sp_speech_load_model(ctrl.world.config.voice_model.id())
   }
 
   ignore(

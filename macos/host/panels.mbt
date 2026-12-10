@@ -252,7 +252,6 @@ pub struct Panels {
   priv mut panel_key_monitor : @Foundation.NSObject?
   priv mut global_undo_monitor : @Foundation.NSObject?
   priv mut global_preview_mouse_monitor : @Foundation.NSObject?
-  priv mut applied_opacity : Double
   priv mut card_w : Double
   priv mut card_h : Double
   priv mut card_visible : Bool
@@ -381,14 +380,14 @@ pub fn card_width_for_world(
       Some(p) if tie.beside_passage() => Some(p.w)
       _ => None
     }
-    return @ui.note_width(world.config, passage_w)
+    return @ui.note_width(passage_w)
   }
   match world.mode {
     Notice(text, ..) =>
       (text.length().to_double() * 7.5 + 36.0).max(172.0).min(460.0)
     Recording(_, ..) | Transcribing(_, ..) => @ui.capsule_width
     VoicePreview(note, ..) => @ui.preview_capsule_size(note).0
-    _ => world.config.width
+    _ => @ui.note_max_width
   }
 }
 
@@ -422,7 +421,6 @@ pub fn card_height_for_world(
       _ => ""
     }
     return @ui.note_height(
-      world.config,
       content_h=note_text_h,
       excerpt=@ui.note_shows_excerpt(quote, quote_hidden),
     )
@@ -441,7 +439,7 @@ pub fn card_height_for_world(
     let rows = (@core.Action::all().length() + 3).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
-  let line_h = (world.config.font_size * 22.0 / 15.0).round()
+  let line_h = @ui.note_line_h
   let (quote_row, body) = match world.mode {
     VoiceSetup(d, ..) =>
       (
@@ -452,7 +450,7 @@ pub fn card_height_for_world(
         },
         64.0,
       )
-    _ => (0.0, (world.config.lines.to_double() * line_h).max(64.0))
+    _ => (0.0, (@ui.note_max_lines.to_double() * line_h).max(64.0))
   }
   pad + quote_row + body + gap + footer
 }
@@ -618,7 +616,6 @@ pub fn Panels::new(
     panel_key_monitor: None,
     global_undo_monitor: None,
     global_preview_mouse_monitor: None,
-    applied_opacity: -1.0,
     card_w: 460.0,
     card_h: 148.0,
     card_visible: false,
@@ -2066,12 +2063,7 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   let text_h = self.note_text_h.val
   let target_w = card_width_for_world(world, self.passage, tie)
   let target_h = card_height_for_world(world, tie, text_h)
-  let target_opacity = world.config.opacity
   let geom_changed = target_w != self.card_w || target_h != self.card_h
-  if target_opacity != self.applied_opacity {
-    self.applied_opacity = target_opacity
-    self.backdrop.set_opacity(target_opacity)
-  }
   self.card_w = target_w
   self.card_h = target_h
   // Content is laid out once, at the target size, before any motion.
