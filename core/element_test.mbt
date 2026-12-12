@@ -14,8 +14,8 @@ fn node(
   classes~ : Array[String] = [],
   url~ : String = "",
   document~ : String = "",
-  frame~ : @core.AxRect = { x: 10.0, y: 20.0, w: 30.0, h: 40.0, },
-) -> @core.AxNode {
+  frame~ : @axcore.Rect = { x: 10.0, y: 20.0, w: 30.0, h: 40.0, },
+) -> @axcore.Node {
   {
     role,
     subrole: "",

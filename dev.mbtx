@@ -82,7 +82,7 @@ async fn mbt_env(target : String) -> Map[String, String] {
 ///|
 async fn ensure_vendor() -> Unit {
   if !@fs.exists("vendor/mbt-hotkeys/.git") || !@fs.exists("vendor/mbt-ui-native/.git") || !@fs.exists("vendor/mbt-speech/.git") ||
-    !@fs.exists("vendor/mbt-text-input/.git") || !sherpa_current() {
+    !@fs.exists("vendor/mbt-text-input/.git") || !@fs.exists("vendor/mbt-ax/.git") || !sherpa_current() {
     cmd_fetch_vendor()
   }
 }
@@ -135,6 +135,7 @@ async fn generate_objc2(dir : String) -> Unit {
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
   let repos : ReadOnlyArray[(String, String)] = [
+    ("mbt-ax", "23433602ceba6046da5a886c64c27b7948caa520"),
     ("mbt-speech", "88e2e6483d4cfb567fe320e70e8a78a1e41eed3a"),
     ("mbt-hotkeys", "f44071d65df914ed22cbdc317fda92dda470ff53"),
     ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
@@ -157,7 +158,7 @@ async fn cmd_fetch_vendor() -> Unit {
     for entry in repos {
       let (repo, sha) = entry
       group.spawn_bg(async fn() {
-        let owner = if repo is ("mbt-film" | "mbt-hotkeys" | "mbt-text-input") { "saiashirwad" } else { "opraying" }
+        let owner = if repo is ("mbt-film" | "mbt-ax" | "mbt-hotkeys" | "mbt-text-input") { "saiashirwad" } else { "opraying" }
         let dir = "vendor/\{repo}"
         git_pin(dir, "https://github.com/\{owner}/\{repo}.git", sha)
       })

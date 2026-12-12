@@ -5,6 +5,7 @@ import {
   "saiashirwad/text-input/TextInput" @input,
   "opraying/speech/SpeechCore" @speech,
   "opraying/speech/SpeechText" @text,
+  "saiashirwad/ax/AxCore" @axcore,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/math",

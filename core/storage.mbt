@@ -16,7 +16,7 @@
 let storage_version : Double = 1.0
 
 ///|
-fn frame_json(f : AxRect) -> Json {
+fn frame_json(f : @axcore.Rect) -> Json {
   Json::array([
     Json::number(f.x),
     Json::number(f.y),
@@ -76,7 +76,7 @@ fn text_field(obj : Map[String, Json], key : String) -> String? {
 }
 
 ///|
-fn parse_frame_json(json : Json) -> AxRect? {
+fn parse_frame_json(json : Json) -> @axcore.Rect? {
   guard json
     is Array([Number(x, ..), Number(y, ..), Number(w, ..), Number(h, ..)]) else {
     return None

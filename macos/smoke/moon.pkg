@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/math",
   "moonbitlang/core/string",
+  "saiashirwad/ax/AxMacOS" @ax,
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
   "saiashirwad/film/Film",

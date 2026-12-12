@@ -6,17 +6,12 @@ import {
   "opraying/motion/MotionCore",
   "opraying/motion/MotionCurve",
   "opraying/speech/SpeechCore",
+  "saiashirwad/ax/AxCore",
   "saiashirwad/hotkeys/Hotkeys",
   "saiashirwad/text-input/TextInput",
 }
 
 // Values
-pub let approx_last_line_h : Double
-
-pub fn approx_selection_rects(AxRect?, AxRect?) -> (AxRect, AxRect)?
-
-pub let approx_single_line_max_h : Double
-
 pub fn approx_underline_usable(last_line~ : PanelFrame, source_h? : Double, screens~ : Array[PanelFrame]) -> Bool
 
 pub fn card_by_passage(Pin, PanelFrame, w~ : Double, h~ : Double, inset~ : Double, screen~ : PanelFrame) -> PanelFrame
@@ -35,7 +30,7 @@ pub let ease_out : @MotionCore.Ease
 
 pub fn elapsed_label(Int32) -> String
 
-pub fn element_anchor(app~ : String, Array[AxNode]) -> ElementAnchor?
+pub fn element_anchor(app~ : String, Array[@AxCore.Node]) -> ElementAnchor?
 
 pub fn export_markdown(Array[Note]) -> String
 
@@ -299,35 +294,6 @@ pub fn Appearance::name(Self) -> String
 pub fn Appearance::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
-pub(all) struct AxNode {
-  role : String
-  subrole : String
-  role_description : String
-  description : String
-  title : String
-  value : String
-  placeholder : String
-  help : String
-  identifier : String
-  dom_id : String
-  classes : Array[String]
-  url : String
-  document : String
-  filename : String
-  frame : AxRect?
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct AxRect {
-  x : Double
-  y : Double
-  w : Double
-  h : Double
-}
-pub fn AxRect::approx_last_line(Self) -> Self
-pub fn AxRect::union(Self, Self) -> Self
-
-#derive(Eq, @debug.Debug)
 pub(all) struct Config {
   keys : FixedArray[@Hotkeys.Shortcut?]
   dictate : @Hotkeys.ModifierKey?
@@ -393,7 +359,7 @@ pub(all) struct ElementAnchor {
   link : String
   file : String
   dom : String
-  frame : AxRect
+  frame : @AxCore.Rect
 }
 pub fn ElementAnchor::chip(Self) -> String
 pub fn ElementAnchor::headline(Self) -> String

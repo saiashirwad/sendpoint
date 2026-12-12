@@ -1,40 +1,7 @@
 ///|
 /// Element notes: a note anchored to the UI element under the pointer, found
-/// through the macOS Accessibility hit-test. The native side hands over a raw
-/// chain of `AxNode`s; this file turns it into an `ElementAnchor` and its exported Markdown.
-
-///|
-/// One raw Accessibility element, as read by the native side.
-#derive(Eq, Debug)
-pub(all) struct AxNode {
-  /// AXRole, e.g. `AXButton`.
-  role : String
-  subrole : String
-  /// AXRoleDescription, e.g. `button`.
-  role_description : String
-  /// AXDescription (aria-label).
-  description : String
-  title : String
-  /// AXValue when it is a string, else "".
-  value : String
-  /// AXPlaceholderValue.
-  placeholder : String
-  /// AXHelp (tooltip).
-  help : String
-  /// AXIdentifier (AppKit developer id).
-  identifier : String
-  /// AXDOMIdentifier (HTML id).
-  dom_id : String
-  /// AXDOMClassList.
-  classes : Array[String]
-  /// AXURL as a string (Finder file-reference URLs already resolved).
-  url : String
-  /// AXDocument (windows).
-  document : String
-  filename : String
-  /// AXFrame in top-left global coordinates.
-  frame : AxRect?
-}
+/// through the macOS Accessibility hit-test. `saiashirwad/ax` hands over a raw
+/// chain of `Node`s; this file turns it into an `ElementAnchor` and its exported Markdown.
 
 ///|
 /// The element a note is about, in the words it is shown and stored with.
@@ -56,7 +23,7 @@ pub(all) struct ElementAnchor {
   /// Approximate CSS selector.
   dom : String
   /// Frame of the chosen element.
-  frame : AxRect
+  frame : @axcore.Rect
 }
 
 ///|
@@ -99,7 +66,7 @@ fn cap_label(s : String) -> String {
 }
 
 ///|
-fn node_label(n : AxNode) -> String {
+fn node_label(n : @axcore.Node) -> String {
   let value = collapse_ws(n.value)
   let value = if value.to_array().length() <= label_max { value } else { "" }
   for candidate in [n.description, n.title, n.placeholder] {
@@ -115,7 +82,7 @@ fn node_label(n : AxNode) -> String {
 }
 
 ///|
-fn node_role(n : AxNode) -> String {
+fn node_role(n : @axcore.Node) -> String {
   if !n.role_description.is_empty() {
     return collapse_ws(n.role_description)
   }
@@ -180,7 +147,7 @@ fn is_http(url : String) -> Bool {
 }
 
 ///|
-fn dom_token(n : AxNode) -> String {
+fn dom_token(n : @axcore.Node) -> String {
   if keep_dom_id(n.dom_id) {
     return "#\{n.dom_id}"
   }
@@ -204,7 +171,10 @@ fn dom_token(n : AxNode) -> String {
 /// Build the anchor for the element a pointer hit-test found. `chain` runs from
 /// the leaf out through its ancestors, ending at the `AXWindow` when reached.
 /// Returns `None` when nothing usable (no chain, or no frame) is there.
-pub fn element_anchor(app~ : String, chain : Array[AxNode]) -> ElementAnchor? {
+pub fn element_anchor(
+  app~ : String,
+  chain : Array[@axcore.Node],
+) -> ElementAnchor? {
   guard !chain.is_empty() else { return None }
   let mut web_idx = -1
   let mut win_idx = -1

@@ -10,10 +10,6 @@ import {
 // Values
 pub fn sp_ax_trusted(Bool) -> Bool
 
-pub fn sp_element_at(Double, Double, Double, allow_enhanced_ui? : Bool, pid? : Int32) -> ElementHit?
-
-pub fn sp_enhanced_ui_used_for_pid(Int32) -> Bool
-
 pub fn sp_eprintln(String) -> Unit
 
 pub fn sp_exit(Int32) -> Unit
@@ -26,17 +22,7 @@ pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
 pub fn sp_own_pid() -> Int32
 
-pub fn sp_restore_enhanced_ui() -> Unit
-
-pub fn sp_selection_capture(allow_enhanced_ui? : Bool) -> (SelectionGeometry?, SelectionTarget?, Bool)
-
-pub fn sp_selection_capture_for_pid(Int32, allow_enhanced_ui? : Bool) -> (SelectionGeometry?, SelectionTarget?, Int32)
-
-pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
-
 pub fn sp_selection_read() -> String?
-
-pub fn sp_window_pids_at(Double, Double) -> Array[Int32]
 
 pub fn speech_cache() -> @SpeechMacOS.Cache
 
@@ -45,32 +31,10 @@ pub fn speech_marks(ArrayView[Int32]) -> Array[Int32]
 // Errors
 
 // Types and methods
-pub(all) struct ElementHit {
-  pid : Int32
-  app : String
-  chain : Array[@core.AxNode]
-  calls : Int32
-  elapsed_ms : Double
-}
-
 pub(all) enum NativeEvent {
   Hotkey(action~ : @core.Action, down~ : Bool)
   KeyProblem(String)
 }
-
-#derive(Eq)
-pub(all) struct SelectionGeometry {
-  bounds : @core.AxRect
-  last_line : @core.AxRect
-  last_line_source_h : Double
-  approximate : Bool
-}
-
-pub struct SelectionTarget {
-  // private fields
-}
-pub fn SelectionTarget::refresh(Self) -> (SelectionGeometry?, Int32, Bool)
-pub fn SelectionTarget::release(Self) -> Unit
 
 // Type aliases
 

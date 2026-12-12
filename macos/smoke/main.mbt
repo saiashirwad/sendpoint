@@ -1791,10 +1791,10 @@ fn round_ms(s : Double) -> Double {
 fn run_selection_query_probe(pid : Int32) -> Unit {
   let uptime = () => @Foundation.NSProcessInfo::process_info().system_uptime()
   let t0 = uptime()
-  let (geom, target, cap_calls) = @sys.sp_selection_capture_for_pid(pid)
+  let found = @ax.selection(pid~)
   let cap_ms = round_ms(uptime() - t0)
-  let switched = @sys.sp_enhanced_ui_used_for_pid(pid)
-  let cap_desc = match geom {
+  let switched = @ax.enhanced_ui_enabled(pid)
+  let cap_desc = match found.geometry {
     Some(g) => {
       let b = g.bounds
       let l = g.last_line
@@ -1804,9 +1804,9 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
     None => "result=no geometry"
   }
   println(
-    "selection-query-probe capture pid=\{pid} wall_ms=\{cap_ms} calls=\{cap_calls} target=\{target is Some(_)} enhanced_ui=\{switched} \{cap_desc}",
+    "selection-query-probe capture pid=\{pid} wall_ms=\{cap_ms} calls=\{found.calls} target=\{found.target is Some(_)} enhanced_ui=\{switched} \{cap_desc}",
   )
-  match target {
+  match found.target {
     Some(t) => {
       let n : Int32 = 5
       let times : Array[Double] = []
@@ -1816,12 +1816,12 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
       let mut approx_hits : Int32 = 0
       for _ in 0..<n {
         let rt0 = uptime()
-        let (rg, rc, _) = t.refresh()
+        let again = t.refresh()
         let dt = uptime() - rt0
         total_s += dt
         times.push(round_ms(dt))
-        last_calls = rc
-        match rg {
+        last_calls = again.calls
+        match again.geometry {
           Some(g) =>
             if g.approximate {
               approx_hits += 1
@@ -1844,12 +1844,12 @@ fn run_selection_query_probe(pid : Int32) -> Unit {
         "selection-query-probe refresh pid=\{pid} skipped (no focused AX element)",
       )
   }
-  @sys.sp_restore_enhanced_ui()
+  @ax.restore_enhanced_ui()
   @sys.sp_exit(0)
 }
 
 ///|
-fn print_element_hit(label : String, hit : @sys.ElementHit) -> Unit {
+fn print_element_hit(label : String, hit : @ax.ElementHit) -> Unit {
   println(
     "\{label} pid=\{hit.pid} app=\{hit.app} wall_ms=\{(hit.elapsed_ms * 100.0).round() / 100.0} calls=\{hit.calls} nodes=\{hit.chain.length()}",
   )
@@ -1902,14 +1902,14 @@ fn run_element_probe(
   tries : Int32,
 ) -> Unit {
   println(
-    "element-probe at \{x},\{y} pids under point: \{@sys.sp_window_pids_at(x, y).map(p => p.to_string()).join(",")}",
+    "element-probe at \{x},\{y} pids under point: \{@ax.window_owners_at(x, y).map(o => o.pid.to_string()).join(",")}",
   )
-  let mut last : @sys.ElementHit? = None
+  let mut last : @ax.ElementHit? = None
   for t in 0..<tries {
     if t > 0 {
       @Foundation.NSThread::sleep_for_time_interval(0.2)
     }
-    let hit = @sys.sp_element_at(x, y, 0.15, pid?)
+    let hit = @ax.element_at(x, y, pid?)
     match hit {
       Some(h) => {
         last = hit
@@ -1927,7 +1927,7 @@ fn run_element_probe(
     Some(h) => print_element_hit("element-probe", h)
     None => println("element-probe: no element")
   }
-  @sys.sp_restore_enhanced_ui()
+  @ax.restore_enhanced_ui()
   @sys.sp_exit(0)
 }
 
@@ -2017,7 +2017,7 @@ fn main {
     if arg == "--selection-rects" {
       // Manual probe of the margin-rail AX query: prints the frontmost app's
       // selection bounding box and last-line rect (top-left screen coords).
-      match @sys.sp_selection_geometry() {
+      match @ax.selection().geometry {
         Some(g) => {
           let kind = if g.approximate { "approximate" } else { "exact" }
           println("kind: \{kind}")
@@ -2030,7 +2030,7 @@ fn main {
         }
         None => println("selection geometry: none")
       }
-      @sys.sp_restore_enhanced_ui()
+      @ax.restore_enhanced_ui()
       @sys.sp_exit(0)
       return
     }
