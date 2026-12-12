@@ -27,7 +27,7 @@ test "capture, edit, and commit a note" {
 test "parse shortcut and round-trip config" {
   let sc = @core.Shortcut::parse("ctrl+cmd+n")
   assert_eq(sc.label(), "⌃⌘N")
-  assert_eq(sc.to_toml(), "ctrl+cmd+n")
+  assert_eq(sc.format(), "ctrl+cmd+n")
   let cfg = @core.Config::default()
   let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
   assert_eq(parsed, cfg)

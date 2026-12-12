@@ -287,7 +287,7 @@ fn point_aim(
 /// a take can start (it is an Accessibility query of up to 100 ms).
 pub fn[H : Host] AppController::on_dictate(
   self : AppController[H],
-  signal : @core.DictateSignal,
+  signal : @hotkeys.HoldSignal,
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
   match signal {

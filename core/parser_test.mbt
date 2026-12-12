@@ -11,7 +11,7 @@ test "Shortcut::parse valid and invalid inputs" {
     try @core.Shortcut::parse(s) catch {
       err => "\{s} => Err(\{err})"
     } noraise {
-      sc => "\{s} => \{sc.label()} (\{sc.to_toml()})"
+      sc => "\{s} => \{sc.label()} (\{sc.format()})"
     }
   })
   inspect(
@@ -300,14 +300,14 @@ test "parse_stack_json warns on unknown version and malformed files" {
 
 ///|
 test "dictate key: defaults to right option, empty turns it off, unknown warns" {
-  assert_eq(@core.Config::default().dictate, Some(@core.RightOption))
+  assert_eq(@core.Config::default().dictate, Some(RightOption))
   let (off, off_warnings) = @core.parse_config("[keys]\ndictate = \"\"\n")
   assert_eq(off.dictate, None)
   assert_eq(off_warnings, [])
   let (bad, bad_warnings) = @core.parse_config(
     "[keys]\ndictate = \"left_pinky\"\n",
   )
-  assert_eq(bad.dictate, Some(@core.RightOption))
+  assert_eq(bad.dictate, Some(RightOption))
   debug_inspect(
     bad_warnings,
     content=(
@@ -319,6 +319,12 @@ test "dictate key: defaults to right option, empty turns it off, unknown warns" 
       #|]
     ),
   )
+  // The library knows every modifier key; Sendpoint offers only right ⌥.
+  let (left, left_warnings) = @core.parse_config(
+    "[keys]\ndictate = \"left_option\"\n",
+  )
+  assert_eq(left.dictate, Some(RightOption))
+  assert_eq(left_warnings.length(), 1)
   let (back, _) = @core.parse_config(@core.format_config(off))
   assert_eq(back.dictate, None)
 }

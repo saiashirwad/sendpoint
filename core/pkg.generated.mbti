@@ -4,6 +4,7 @@ package "texoport/sendpoint/core"
 import {
   "moonbitlang/core/debug",
   "opraying/speech/SpeechCore",
+  "saiashirwad/hotkeys/Hotkeys",
 }
 
 // Values
@@ -256,14 +257,6 @@ pub let voice_tab_shimmer_ms : Double
 pub fn voice_tab_width(Underline, label_w~ : Double) -> Double
 
 // Errors
-#derive(Eq, @debug.Debug)
-pub suberror ConfigError {
-  EmptyShortcut
-  UnknownKey(String)
-  UnknownModifier(String)
-  MissingPrimaryModifier
-}
-pub impl Show for ConfigError
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -335,8 +328,8 @@ pub fn AxRect::union(Self, Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
-  keys : FixedArray[Shortcut?]
-  dictate : DictateKey?
+  keys : FixedArray[@Hotkeys.Shortcut?]
+  dictate : @Hotkeys.ModifierKey?
   voice_model : @SpeechCore.VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
@@ -345,9 +338,9 @@ pub(all) struct Config {
   appearance : Appearance
 }
 pub fn Config::default() -> Self
-pub fn Config::holder(Self, Shortcut) -> Action?
-pub fn Config::key(Self, Action) -> Shortcut?
-pub fn Config::set(Self, Action, Shortcut?) -> Self
+pub fn Config::holder(Self, @Hotkeys.Shortcut) -> Action?
+pub fn Config::key(Self, Action) -> @Hotkeys.Shortcut?
+pub fn Config::set(Self, Action, @Hotkeys.Shortcut?) -> Self
 pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
 pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
 pub fn Config::with_remove_fillers(Self, Bool) -> Self
@@ -367,35 +360,6 @@ pub(all) enum Curve {
   EaseIn
 }
 pub fn Curve::at(Self, Double) -> Double
-
-#derive(Eq, @debug.Debug)
-pub(all) enum DictateInput {
-  FlagsChanged(key_code~ : Int32, flags~ : Int64)
-  KeyDown
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum DictateKey {
-  RightOption
-}
-pub fn DictateKey::label(Self) -> String
-pub fn DictateKey::name(Self) -> String
-pub fn DictateKey::parse(StringView) -> Self?
-
-#derive(Eq, @debug.Debug)
-pub(all) struct DictateKeyState {
-  held : Bool
-  spoiled : Bool
-}
-pub fn DictateKeyState::idle() -> Self
-pub fn DictateKeyState::step(Self, DictateKey, DictateInput) -> (Self, DictateSignal?)
-
-#derive(Eq, @debug.Debug)
-pub(all) enum DictateSignal {
-  Press
-  Release
-  Abort
-}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Draft {
@@ -473,8 +437,8 @@ pub(all) enum Event {
   Clear
   Configure(Config)
   ShowNotice(String)
-  SetShortcut(Action, Shortcut?)
-  SetDictateKey(DictateKey?)
+  SetShortcut(Action, @Hotkeys.Shortcut?)
+  SetDictateKey(@Hotkeys.ModifierKey?)
   SetAppearance(Appearance)
   SetVoiceModel(@SpeechCore.VoiceModel)
   VoiceChanged(Voice)
@@ -485,16 +449,6 @@ pub(all) enum Event {
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
 }
-
-#derive(Eq, @debug.Debug)
-pub struct Key {
-  name : String
-  code : Int32
-  label : String
-}
-pub fn Key::all() -> ReadOnlyArray[Self]
-pub fn Key::from_code(Int32) -> Self?
-pub fn Key::from_name(StringView) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Meter {
@@ -519,19 +473,6 @@ pub(all) enum Mode {
 pub fn Mode::is_queue_open(Self) -> Bool
 pub fn Mode::is_resting(Self) -> Bool
 pub fn Mode::panel_view(Self) -> PanelView
-
-#derive(Eq, @debug.Debug)
-pub struct Mods(Int32)
-pub fn Mods::bits(Self) -> Int32
-pub fn Mods::cmd() -> Self
-pub fn Mods::contains(Self, Self) -> Bool
-pub fn Mods::ctrl() -> Self
-pub fn Mods::empty() -> Self
-pub fn Mods::from_bits(Int32) -> Self
-pub fn Mods::has_primary(Self) -> Bool
-pub fn Mods::opt() -> Self
-pub fn Mods::shift() -> Self
-pub impl BitOr for Mods
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Note {
@@ -603,15 +544,6 @@ pub(all) struct SelectionWatch {
 }
 pub fn SelectionWatch::new() -> Self
 pub fn SelectionWatch::read(Self, current~ : String, read~ : String?, frame~ : Int32) -> (Self, Event?)
-
-#derive(Eq, @debug.Debug)
-pub(all) struct Shortcut {
-  code : Int32
-  mods : Mods
-}
-pub fn Shortcut::label(Self) -> String
-pub fn Shortcut::parse(StringView) -> Self raise ConfigError
-pub fn Shortcut::to_toml(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Slice {
@@ -756,6 +688,14 @@ pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self
 pub fn World::with_stack(Self, StackId, (Stack) -> Stack) -> Self
 
 // Type aliases
+pub using @Hotkeys {type Key}
+
+pub using @Hotkeys {type ModifierKey}
+
+pub using @Hotkeys {type Mods}
+
+pub using @Hotkeys {type Shortcut}
+
 pub using @SpeechCore {type VoiceModel}
 
 // Traits

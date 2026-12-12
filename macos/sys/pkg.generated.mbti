@@ -3,40 +3,11 @@ package "texoport/sendpoint/macos/sys"
 
 import {
   "opraying/speech/SpeechMacOS",
+  "saiashirwad/hotkeys/Hotkeys",
   "texoport/sendpoint/core",
 }
 
 // Values
-pub let key_1 : Int32
-
-pub let key_2 : Int32
-
-pub let key_3 : Int32
-
-pub let key_4 : Int32
-
-pub let key_c : Int32
-
-pub let key_comma : Int32
-
-pub let key_delete : Int32
-
-pub let key_escape : Int32
-
-pub let key_kp_enter : Int32
-
-pub let key_l : Int32
-
-pub let key_return : Int32
-
-pub let key_space : Int32
-
-pub let key_up : Int32
-
-pub let key_v : Int32
-
-pub let key_z : Int32
-
 pub fn sp_ax_is_editable_focused() -> Bool
 
 pub fn sp_ax_trusted(Bool) -> Bool
@@ -53,7 +24,7 @@ pub fn sp_frontmost_pid() -> Int32
 
 pub fn sp_held_modifiers() -> Bool
 
-pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
+pub fn sp_keys_bind(FixedArray[@Hotkeys.Shortcut?]) -> Unit
 
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 

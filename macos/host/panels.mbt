@@ -459,26 +459,6 @@ pub fn card_height_for_world(
 }
 
 ///|
-fn flags_to_core_mods(
-  flags : @Objc2Runtime.Bitflags[@AppKit.NSEventModifierFlags],
-) -> @core.Mods {
-  let mut m = @core.Mods::empty()
-  if !(flags & @AppKit.NSEventModifierFlags::command()).is_empty() {
-    m = m | @core.Mods::cmd()
-  }
-  if !(flags & @AppKit.NSEventModifierFlags::shift()).is_empty() {
-    m = m | @core.Mods::shift()
-  }
-  if !(flags & @AppKit.NSEventModifierFlags::option()).is_empty() {
-    m = m | @core.Mods::opt()
-  }
-  if !(flags & @AppKit.NSEventModifierFlags::control()).is_empty() {
-    m = m | @core.Mods::ctrl()
-  }
-  m
-}
-
-///|
 pub fn Panels::new(
   app : @AppKit.NSApplication,
   emit~ : (@ui.Out) -> Unit,
@@ -724,7 +704,7 @@ pub fn Panels::new(
       let cmd = @AppKit.NSEventModifierFlags::command()
       // ⌘Z during PasteToast works even when the card is hidden.
       if current_mode.val is PasteToast(_, ..) &&
-        code == @sys.key_z &&
+        code == @hotkeys.KEY_Z &&
         flags == cmd {
         emit(@ui.Core(@core.UndoPaste))
         return None
@@ -733,34 +713,29 @@ pub fn Panels::new(
 
       // 1. Shortcut recorder capture mode
       if recording_action.val is Some(act) {
-        if code == @sys.key_escape {
-          recording_action.val = None
-          card_root.send(@ui.CardMsg::ClearRecordShortcut)
-          card_root.flush()
-          return None
+        let shortcut = match @hotkeys_macos.record(ev) {
+          Ignore => return None
+          Cancel => {
+            recording_action.val = None
+            card_root.send(@ui.CardMsg::ClearRecordShortcut)
+            card_root.flush()
+            return None
+          }
+          Clear => None
+          Bind(shortcut) => Some(shortcut)
         }
-        if code == @sys.key_delete && flags.is_empty() {
-          recording_action.val = None
-          card_root.send(@ui.CardMsg::ClearRecordShortcut)
-          emit(@ui.Core(@core.SetShortcut(act, None)))
-          return None
-        }
-        let mods = flags_to_core_mods(flags)
-        if mods.has_primary() && @core.Key::from_code(code) is Some(_) {
-          recording_action.val = None
-          card_root.send(@ui.CardMsg::ClearRecordShortcut)
-          emit(@ui.Core(@core.SetShortcut(act, Some({ code, mods, }))))
-          return None
-        }
+        recording_action.val = None
+        card_root.send(@ui.CardMsg::ClearRecordShortcut)
+        emit(@ui.Core(@core.SetShortcut(act, shortcut)))
         return None
       }
 
       // 2. ⌘, toggles Settings; ⌘L toggles edge-tally slips
-      if code == @sys.key_comma && flags == cmd {
+      if code == @hotkeys.KEY_COMMA && flags == cmd {
         emit(@ui.Core(@core.ToggleSettings))
         return None
       }
-      if code == @sys.key_l && flags == cmd {
+      if code == @hotkeys.KEY_L && flags == cmd {
         emit(@ui.Core(@core.ToggleDrawer))
         return None
       }
@@ -768,15 +743,15 @@ pub fn Panels::new(
       // 3. Return/Esc during VoiceSetup; Space edits a transcript
       match current_mode.val {
         VoiceSetup(_, ..) =>
-          if code == @sys.key_return && flags.is_empty() {
+          if code == @hotkeys.KEY_RETURN && flags.is_empty() {
             emit(@ui.Core(@core.EditVoiceSetup))
             return None
-          } else if code == @sys.key_escape {
+          } else if code == @hotkeys.KEY_ESCAPE {
             emit(@ui.Core(@core.Cancel))
             return None
           }
         VoicePreview(_, ..) =>
-          if code == @sys.key_space && flags.is_empty() {
+          if code == @hotkeys.KEY_SPACE && flags.is_empty() {
             emit(@ui.Core(@core.EditVoicePreview))
             return None
           }
@@ -794,7 +769,7 @@ pub fn Panels::new(
           let code : Int32 = ev.key_code().to_int()
           let flags = ev.modifier_flags() &
             @AppKit.NSEventModifierFlags::device_independent_flags_mask()
-          if code == @sys.key_z &&
+          if code == @hotkeys.KEY_Z &&
             flags == @AppKit.NSEventModifierFlags::command() {
             emit(@ui.Core(@core.UndoPaste))
           }

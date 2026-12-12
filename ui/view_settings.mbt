@@ -35,12 +35,13 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
           height=22.0,
           testid="\{testid}-label",
         )
-      (false, Some(sc)) => {
-        let keys = shortcut_keys(sc)
+      (false, Some(sc)) =>
         @UiNative.hstack(
           spacing=4.0,
           align=Center,
-          keys.mapi(fn(i, k) {
+          sc
+          .keycaps()
+          .mapi(fn(i, k) {
             keycap(
               k,
               theme=t,
@@ -50,7 +51,6 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
             )
           }),
         )
-      }
     }
     settings_row(
       theme=t,

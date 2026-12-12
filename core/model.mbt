@@ -382,7 +382,7 @@ pub(all) enum Event {
   /// work is open to lose.
   ShowNotice(String)
   SetShortcut(Action, Shortcut?)
-  SetDictateKey(DictateKey?)
+  SetDictateKey(ModifierKey?)
   /// Follow the system's light or dark mode, or keep one (Settings).
   SetAppearance(Appearance)
   SetVoiceModel(VoiceModel)

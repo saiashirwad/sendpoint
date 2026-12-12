@@ -52,7 +52,7 @@ pub fn copy_selection_fallback(
   let pb = @AppKit.NSPasteboard::general_pasteboard()
   let saved = save_pasteboard_items(pb)
   let before = pb.change_count()
-  @sys.sp_post_command_key(@sys.key_c)
+  @sys.sp_post_command_key(@hotkeys.KEY_C)
 
   let deadline = @Foundation.NSDate::new().time_interval_since1970() + timeout
   let finished : Ref[Bool] = { val: false, }
@@ -106,7 +106,7 @@ pub fn paste_text_with_restore(text : String, timers : Timers) -> Unit {
       }
       t.invalidate()
       if pb.change_count() == rev {
-        @sys.sp_post_command_key(@sys.key_v)
+        @sys.sp_post_command_key(@hotkeys.KEY_V)
         timers.after(0.18, fn() {
           if pb.change_count() == rev {
             restore_pasteboard_items(pb, saved)

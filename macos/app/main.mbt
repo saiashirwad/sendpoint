@@ -60,11 +60,12 @@ fn main {
     default_voice_model=Some(@speech.default_model()),
   )
   @sys.sp_keys_bind(ctrl.world.record.config.keys)
-  @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
-    signal,
-  ) {
-    ctrl.on_dictate(signal)
-  })
+  ignore(
+    @hotkeys_macos.watch_modifier(
+      key=fn() { ctrl.world.record.config.dictate },
+      on_signal=fn(signal) { ctrl.on_dictate(signal) },
+    ),
+  )
 
   // Preload the configured voice model into memory at launch ONLY when its
   // weights are already cached on disk; never trigger a network download
