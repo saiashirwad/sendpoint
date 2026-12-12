@@ -7,6 +7,8 @@
 pub struct StatusMenu {
   priv tray : @AppKit.SystemTrayItem
   priv mut shown_key : String
+  priv recovery : DictationRecovery
+  priv on_recover : (String) -> Unit
   /// The submenus' items, kept until the next rebuild.
   priv submenu_subs : Array[@Objc2Runtime.Subscription]
   /// What could not be imported or read at launch.
@@ -30,6 +32,7 @@ pub fn StatusMenu::new(
   problems~ : Array[@store.Problem],
   on_event~ : (@core.Event) -> Unit,
   on_paste~ : () -> Unit,
+  on_recover~ : (String) -> Unit,
   on_dialog~ : (MenuDialog) -> Unit,
   on_quit~ : () -> Unit,
 ) -> StatusMenu {
@@ -37,6 +40,8 @@ pub fn StatusMenu::new(
   {
     tray,
     shown_key: "",
+    recovery: { id: 0, text: None, },
+    on_recover,
     submenu_subs: [],
     problems,
     on_event,
@@ -212,6 +217,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   key_buf.write_string(
     "|\{config.keep_mic_warm}\{config.remove_fillers}\{config.browser_enhanced_accessibility}\{config.keep_history}|\{world.storage_problem.unwrap_or("")}",
   )
+  key_buf.write_string("|\{self.recovery.text is Some(_)}")
   let next_key = key_buf.to_string()
   guard next_key != self.shown_key else { return }
   self.shown_key = next_key
@@ -232,6 +238,16 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   }
   if world.storage_problem is Some(_) || !self.problems.is_empty() {
     self.tray.add_separator()
+  }
+
+  if self.recovery.text is Some(_) {
+    ignore(
+      self.tray.add_menu_item("Copy Last Dictation", fn(_) {
+        if self.recovery.text is Some(text) {
+          (self.on_recover)(text)
+        }
+      }),
+    )
   }
 
   let review_label = if active_count == 1 {

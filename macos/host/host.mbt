@@ -39,6 +39,8 @@ pub struct LiveHost {
   priv focus : &@input.FocusContext
   priv injector : @input.Injector
   priv mut dictating : @input.Target?
+  priv mut dictation_id : Int32
+  priv mut t3 : Bool
 }
 
 ///|
@@ -51,8 +53,15 @@ pub fn LiveHost::new(timers : Timers) -> LiveHost {
     speech_timer: None,
     emit: fn(_) { () },
     focus,
-    injector: @mac_input.injector(focus~),
+    // Electron may still be handling the key after half a second. Verified
+    // writes still restore immediately. Keep a single serialized injector.
+    injector: @mac_input.injector(focus~, timing={
+      ..@input.Timing::default(),
+      confirm: 1.0,
+    }),
     dictating: None,
+    dictation_id: 0,
+    t3: false,
   }
 }
 
@@ -180,7 +189,20 @@ pub impl Host for LiveHost with fn paste_text(self, text, on_done) {
 
 ///|
 pub impl Host for LiveHost with fn type_text(self, text, on_done) {
-  self.injector.insert(text, into?=self.dictating, on_done)
+  let id = self.dictation_id
+  let t3 = self.t3
+  self.injector.insert(text, into?=self.dictating, fn(outcome) {
+    if self.status_menu is Some(menu) && menu.recovery.offer(id, outcome, text) {
+      // No second paste. The user can recover the text even when history is off.
+      self.timers.after(60.0, fn() { menu.recovery.expire(id) })
+      if t3 {
+        (self.emit)(
+          ShowNotice("Paste unconfirmed · Copy Last Dictation in ✎"),
+        )
+      }
+    }
+    on_done(outcome)
+  })
 }
 
 ///|
@@ -199,9 +221,26 @@ pub impl Host for LiveHost with fn is_editable_focused(self) -> Bool {
 
 ///|
 pub impl Host for LiveHost with fn begin_dictation(self) -> Bool {
+  self.dictation_id += 1
+  if self.status_menu is Some(menu) {
+    menu.recovery.begin(self.dictation_id)
+  }
+  let front = @AppKit.NSWorkspace::shared_workspace().frontmost_application()
   let focus = self.focus.focus()
   self.dictating = Some(focus.target.any_field())
-  takes_text(focus)
+  self.t3 = front is Some(app) &&
+    app.process_identifier() == focus.target.pid &&
+    app.bundle_identifier() == Some("com.t3tools.t3code")
+  dictation_target(focus, self.t3, fn(pid) {
+    let selection = @ax.selection(
+      pid~,
+      allow_enhanced_ui=false,
+      deadline_s=0.08,
+    )
+    if selection.target is Some(target) {
+      target.release()
+    }
+  })
 }
 
 ///|
