@@ -235,7 +235,7 @@ async fn cmd_check() -> Unit {
     group.spawn_bg(async fn() {
       sh("moon", ["fmt", "--check", ..pkgs])
       sh("moon", ["check", "--deny-warn", "--target", "native", ..pkgs], extra_env=mac)
-      sh("moon", ["test", "--target", "native", "core", "ui"], extra_env=mac)
+      sh("moon", ["test", "--target", "native", "core", "ui", "macos/host"], extra_env=mac)
       sh("moon", ["check", "--deny-warn", "--target", "js", "core", "ui"], extra_env=js)
       sh("moon", ["test", "--target", "js", "core", "ui"], extra_env=js)
       sh("moon", ["info", "--target", "native", ..pkgs], extra_env=mac)

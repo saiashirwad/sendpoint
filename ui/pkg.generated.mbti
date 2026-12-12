@@ -3,6 +3,7 @@ package "texoport/sendpoint/ui"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/colors/Colors",
   "opraying/speech/SpeechCore",
   "opraying/ui-host/UiHostCore",
   "opraying/ui/Ui",
@@ -98,12 +99,12 @@ pub(all) enum CardMsg {
 }
 
 pub(all) struct Inks {
-  primary : String
-  secondary : String
-  tertiary : String
-  act : String
-  shade : String
-  rule : String
+  primary : @Colors.Color
+  secondary : @Colors.Color
+  tertiary : @Colors.Color
+  act : @Colors.Color
+  shade : @Colors.Color
+  rule : @Colors.Color
 }
 
 #derive(Eq, @debug.Debug)

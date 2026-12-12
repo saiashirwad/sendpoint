@@ -577,19 +577,19 @@ pub fn TallyView::set_theme(self : TallyView, theme : @ui.Theme) -> Unit {
 fn TallyView::apply_theme(self : TallyView) -> Unit {
   let theme = self.theme
   let dark = theme is Dark
-  let (sr, sg, sb, _) = theme_shade(theme, 1.0)
+  let shadow = theme_shade(theme, 1.0)
   let (plate, stops) = ceramic_plate(theme)
   @QuartzCore.CATransaction::without_actions(fn() {
     self.tab_plate.set_shadow(
-      r=sr,
-      g=sg,
-      b=sb,
+      r=shadow.r,
+      g=shadow.g,
+      b=shadow.b,
       opacity=if dark { 0.5 } else { 0.36 },
       offset_x=-1.5,
       offset_y=-2.5,
       radius=3.5,
     )
-    self.tab_fill.set_colors_rgba(plate[:])
+    set_gradient(self.tab_fill, plate[:])
     self.tab_fill.set_location_stops(stops[:])
     self.tab_rim.set_stroke_color(
       Some(cg_rgba(if dark { black(0.6) } else { shade(0.34) })),

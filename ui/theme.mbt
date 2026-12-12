@@ -4,6 +4,9 @@
 /// values.
 
 ///|
+using @Colors {type Color}
+
+///|
 /// Sendpoint follows the system appearance. Light is Ceramic Light, where
 /// everything is light (smoked glass turns to a pale frost). Dark is the same
 /// set of materials cast dark: charcoal ceramic, smoked glass, bone type.
@@ -32,21 +35,21 @@ pub fn Theme::from_name(name : String) -> Theme {
 }
 
 ///|
-/// The inks of one theme, each `#RRGGBB`.
+/// The inks of one theme.
 pub(all) struct Inks {
   /// All type on ceramic, the caret and the tally ticks: graphite in light,
   /// bone in dark.
-  primary : String
-  secondary : String
+  primary : Color
+  secondary : Color
   /// Placeholders, quotes and quiet labels.
-  tertiary : String
+  tertiary : Color
   /// Type and level bars on acting glass (the open microphone, action
   /// pills).
-  act : String
+  act : Color
   /// The shadow every material casts.
-  shade : String
+  shade : Color
   /// Hairline rules and grooves drawn in UI trees, at low alpha.
-  rule : String
+  rule : Color
 }
 
 ///|
@@ -54,21 +57,21 @@ pub fn Theme::inks(self : Theme) -> Inks {
   match self {
     Light =>
       {
-        primary: "#2C2C2E",
-        secondary: "#5F5C56",
-        tertiary: "#8C887F",
-        act: "#2C2C2E",
-        shade: "#3A2E1C",
-        rule: "#3A2E1C",
+        primary: Color::from_rgb_hex(0x2C2C2E),
+        secondary: Color::from_rgb_hex(0x5F5C56),
+        tertiary: Color::from_rgb_hex(0x8C887F),
+        act: Color::from_rgb_hex(0x2C2C2E),
+        shade: Color::from_rgb_hex(0x3A2E1C),
+        rule: Color::from_rgb_hex(0x3A2E1C),
       }
     Dark =>
       {
-        primary: "#F2EFE9",
-        secondary: "#BDB8AF",
-        tertiary: "#8E8981",
-        act: "#F7F4EE",
-        shade: "#000000",
-        rule: "#FFF6E8",
+        primary: Color::from_rgb_hex(0xF2EFE9),
+        secondary: Color::from_rgb_hex(0xBDB8AF),
+        tertiary: Color::from_rgb_hex(0x8E8981),
+        act: Color::from_rgb_hex(0xF7F4EE),
+        shade: Color::from_rgb_hex(0x000000),
+        rule: Color::from_rgb_hex(0xFFF6E8),
       }
   }
 }
@@ -239,7 +242,7 @@ let hint_fade_ms : Double = 150.0
 ///|
 /// A rule between settings rows: the theme's rule ink at 14%.
 fn hairline_class(k : Inks) -> String {
-  "bg-[\{k.rule}24]"
+  "bg-[\{k.rule.set_alpha(0x24).to_hex()}]"
 }
 
 ///|

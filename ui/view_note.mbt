@@ -210,7 +210,7 @@ fn note_row(
             role=Mono,
             font_size=note_excerpt_size,
             flex_shrink=1.0,
-            class="text-[\{k.tertiary}] font-mono",
+            class="text-[\{k.tertiary.to_hex()}] font-mono",
             testid="excerpt-text",
           ),
         ],

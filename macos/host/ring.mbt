@@ -19,8 +19,8 @@ let ring_hair_w : Double = 1.0
 let ring_radius : Double = 6.0
 
 ///|
-/// Bone, the act ink on smoked glass (`@ui` dark theme `act`).
-let ring_bone : String = "#F7F4EE"
+/// Bone, the act ink on smoked glass.
+let ring_bone : @Colors.Color = @ui.Theme::Dark.inks().act
 
 ///|
 let chip_h : Double = 20.0

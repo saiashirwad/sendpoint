@@ -25,15 +25,19 @@ fn voice_setup_body(
           mono_ink("\{clamped}%", 12.0, k.secondary, testid="voice-setup-pct"),
         ]),
         // A graphite fill in a shallow groove.
-        @UiNative.hstack(height=4.0, class="bg-[\{k.rule}1F] rounded-[2px]", [
-          @UiNative.vstack(
-            width=fill_w,
-            height=4.0,
-            class="bg-[\{k.primary}] rounded-[2px]",
-            [],
-          ),
-          @UiNative.spacer(grow=true),
-        ]),
+        @UiNative.hstack(
+          height=4.0,
+          class="bg-[\{k.rule.set_alpha(0x1F).to_hex()}] rounded-[2px]",
+          [
+            @UiNative.vstack(
+              width=fill_w,
+              height=4.0,
+              class="bg-[\{k.primary.to_hex()}] rounded-[2px]",
+              [],
+            ),
+            @UiNative.spacer(grow=true),
+          ],
+        ),
         ink_text(
           "One-time setup · starts recording automatically",
           11.5,
@@ -180,7 +184,7 @@ fn capsule_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       ink_text(
         capsule_label(quote),
         12.5,
-        k.act + "CC",
+        k.act.set_alpha(0xCC),
         weight=Medium,
         flex_shrink=1.0,
         testid="capsule-label",
@@ -244,7 +248,7 @@ fn voice_setup_card_view(
           role=Mono,
           font_size=10.5,
           flex_shrink=1.0,
-          class="text-[\{k.tertiary}] font-mono",
+          class="text-[\{k.tertiary.to_hex()}] font-mono",
           testid="excerpt-text",
         ),
         @UiNative.spacer(grow=true),

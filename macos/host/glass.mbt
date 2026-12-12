@@ -25,71 +25,53 @@
 /// clear tints are denser to stand in for it.
 
 ///|
-/// One sRGB colour with alpha, each channel 0 … 1.
-type Rgba = (Double, Double, Double, Double)
+using @Colors {type Rgba}
 
 ///|
-/// `#RRGGBB` (as the `@ui` inks are written) at `alpha`.
-fn hex_rgba(hex : String, alpha : Double) -> Rgba {
-  let digit = fn(c : Char) -> Int32 {
-    let n = c.to_int()
-    if n >= '0'.to_int() && n <= '9'.to_int() {
-      n - '0'.to_int()
-    } else if n >= 'a'.to_int() && n <= 'f'.to_int() {
-      n - 'a'.to_int() + 10
-    } else if n >= 'A'.to_int() && n <= 'F'.to_int() {
-      n - 'A'.to_int() + 10
-    } else {
-      0
-    }
-  }
-  let cs : Array[Char] = []
-  for c in hex {
-    if c != '#' {
-      cs.push(c)
-    }
-  }
-  guard cs.length() >= 6 else { return (0.0, 0.0, 0.0, alpha) }
-  let ch = fn(i : Int32) {
-    (digit(cs[i]) * 16 + digit(cs[i + 1])).to_double() / 255.0
-  }
-  (ch(0), ch(2), ch(4), alpha)
-}
-
-///|
-/// An `@ui` ink as an `NSColor`.
-fn ink_color(hex : String, alpha~ : Double = 1.0) -> @AppKit.NSColor {
-  let (r, g, b, a) = hex_rgba(hex, alpha)
-  @AppKit.NSColor::color_with_srgb_red(r, green=g, blue=b, alpha=a)
+fn ns_color(c : Rgba) -> @AppKit.NSColor {
+  @AppKit.NSColor::color_with_srgb_red(c.r, green=c.g, blue=c.b, alpha=c.a)
 }
 
 ///|
 fn cg_rgba(c : Rgba) -> @CoreGraphics.CGColor {
-  let (r, g, b, a) = c
-  @AppKit.NSColor::color_with_srgb_red(r, green=g, blue=b, alpha=a).cg_color()
+  ns_color(c).cg_color()
 }
 
 ///|
-/// The light theme's warm shadow, as `Rgba` at `alpha`.
+/// An `@ui` ink as an `NSColor`.
+fn ink_color(ink : @Colors.Color, alpha~ : Double = 1.0) -> @AppKit.NSColor {
+  ns_color(ink.to_rgba().with_alpha(alpha))
+}
+
+///|
+fn set_gradient(
+  layer : @QuartzCore.CAGradientLayer,
+  colors : ArrayView[Rgba],
+) -> Unit {
+  layer.set_colors_rgba(colors.map(c => (c.r, c.g, c.b, c.a))[:])
+}
+
+///|
+/// The theme's shadow at `alpha`.
+fn theme_shade(theme : @ui.Theme, alpha : Double) -> Rgba {
+  theme.inks().shade.to_rgba().with_alpha(alpha)
+}
+
+///|
+/// The light theme's warm shadow at `alpha`.
 fn shade(alpha : Double) -> Rgba {
-  hex_rgba(@ui.Theme::Light.inks().shade, alpha)
+  theme_shade(Light, alpha)
 }
 
 ///|
 /// The dark theme's shadow and grooves.
 fn black(alpha : Double) -> Rgba {
-  (0.0, 0.0, 0.0, alpha)
-}
-
-///|
-/// The theme's shadow, as `Rgba` at `alpha`.
-fn theme_shade(theme : @ui.Theme, alpha : Double) -> Rgba {
-  hex_rgba(theme.inks().shade, alpha)
+  @Colors.rgba_black.with_alpha(alpha)
 }
 
 ///|
 fn white(alpha : Double) -> Rgba {
-  (1.0, 1.0, 1.0, alpha)
+  @Colors.rgba_white.with_alpha(alpha)
 }
 
 ///|
@@ -137,9 +119,9 @@ priv struct Finish {
 ///|
 let ceramic_finish : Finish = {
   fill: [
-    hex_rgba("#FCFAF6", 1.0),
-    hex_rgba("#F3F0E9", 1.0),
-    hex_rgba("#ECE8DF", 1.0),
+    Rgba::from_u24(0xFCFAF6),
+    Rgba::from_u24(0xF3F0E9),
+    Rgba::from_u24(0xECE8DF),
   ],
   fill_stops: [0.0, 0.46, 1.0],
   sheen: [],
@@ -147,7 +129,7 @@ let ceramic_finish : Finish = {
   shine: 0.0,
   pool: 0.0,
   band_w: 3.5,
-  band: hex_rgba("#F8F6F0", 1.0),
+  band: Rgba::from_u24(0xF8F6F0),
   groove: shade(0.2),
   edge_light: 1.0,
   glint: 0.9,
@@ -165,7 +147,7 @@ let ceramic_finish : Finish = {
 
 ///|
 /// Smoked glass tint: dark and warm.
-let smoke_tint : Rgba = (52.0 / 255.0, 47.0 / 255.0, 44.0 / 255.0, 0.66)
+let smoke_tint : Rgba = Rgba::from_u24(0x342F2C, alpha=0.66)
 
 ///|
 let smoke_finish : Finish = {
@@ -176,7 +158,7 @@ let smoke_finish : Finish = {
   shine: 0.6,
   pool: 0.22,
   band_w: 2.0,
-  band: (16.0 / 255.0, 12.0 / 255.0, 10.0 / 255.0, 0.32),
+  band: Rgba::from_u24(0x100C0A, alpha=0.32),
   groove: white(0.0),
   edge_light: 0.44,
   glint: 0.0,
@@ -195,7 +177,7 @@ let smoke_finish : Finish = {
 
 ///|
 /// Clear glass tint: a light frosted warm grey.
-let clear_tint : Rgba = (196.0 / 255.0, 190.0 / 255.0, 180.0 / 255.0, 0.55)
+let clear_tint : Rgba = Rgba::from_u24(0xC4BEB4, alpha=0.55)
 
 ///|
 let clear_finish : Finish = {
@@ -226,7 +208,7 @@ let clear_finish : Finish = {
 /// Raised key face; its 1 pt top light and darker bottom edge are set per
 /// height (see `GlassView::fit_sheen`).
 let key_finish : Finish = {
-  fill: [hex_rgba("#FEFDFA", 1.0), hex_rgba("#EBE7DE", 1.0)],
+  fill: [Rgba::from_u24(0xFEFDFA), Rgba::from_u24(0xEBE7DE)],
   fill_stops: [0.0, 1.0],
   sheen: [],
   sheen_stops: [],
@@ -239,7 +221,7 @@ let key_finish : Finish = {
   glint: 0.0,
   rim_w: 0.5,
   rim: shade(0.28),
-  rim_lit: hex_rgba(@ui.Theme::Light.inks().primary, 0.55),
+  rim_lit: @ui.Theme::Light.inks().primary.to_rgba().with_alpha(0.55),
   shadow: shade(1.0),
   shadow_opacity: 0.3,
   shadow_radius: 1.2,
@@ -253,7 +235,7 @@ let key_finish : Finish = {
 /// Recessed well; its inner top shadow is set per height, and its "shadow"
 /// is the light ledge below it.
 let well_finish : Finish = {
-  fill: [hex_rgba("#E5E0D6", 1.0), hex_rgba("#E5E0D6", 1.0)],
+  fill: [Rgba::from_u24(0xE5E0D6), Rgba::from_u24(0xE5E0D6)],
   fill_stops: [0.0, 1.0],
   sheen: [],
   sheen_stops: [],
@@ -266,7 +248,7 @@ let well_finish : Finish = {
   glint: 0.0,
   rim_w: 0.5,
   rim: shade(0.16),
-  rim_lit: hex_rgba(@ui.Theme::Light.inks().primary, 0.5),
+  rim_lit: @ui.Theme::Light.inks().primary.to_rgba().with_alpha(0.5),
   shadow: white(1.0),
   shadow_opacity: 0.9,
   shadow_radius: 0.0,
@@ -279,17 +261,17 @@ let well_finish : Finish = {
 ///|
 /// The crimson sphere, centre outwards from a highlight up and to the left.
 let sphere_colors : FixedArray[Rgba] = [
-  hex_rgba("#FFA3B3", 1.0),
-  hex_rgba("#F23659", 1.0),
-  hex_rgba("#D81642", 1.0),
-  hex_rgba("#A30D2F", 1.0),
+  Rgba::from_u24(0xFFA3B3),
+  Rgba::from_u24(0xF23659),
+  Rgba::from_u24(0xD81642),
+  Rgba::from_u24(0xA30D2F),
 ]
 
 ///|
 let sphere_stops : FixedArray[Double] = [0.0, 0.3, 0.66, 1.0]
 
 ///|
-let sphere_rim : Rgba = (120.0 / 255.0, 0.0, 28.0 / 255.0, 0.5)
+let sphere_rim : Rgba = Rgba::from_u24(0x78001C, alpha=0.5)
 
 ///|
 let sphere_finish : Finish = {
@@ -307,7 +289,7 @@ let sphere_finish : Finish = {
   rim_w: 0.5,
   rim: sphere_rim,
   rim_lit: sphere_rim,
-  shadow: (110.0 / 255.0, 0.0, 24.0 / 255.0, 1.0),
+  shadow: Rgba::from_u24(0x6E0018),
   shadow_opacity: 0.45,
   shadow_radius: 1.5,
   shadow_y: -1.0,
@@ -319,7 +301,7 @@ let sphere_finish : Finish = {
 ///|
 /// Light theme's acting glass: a pale warm frost under a white sheen, so the
 /// open microphone and action pills stay light with graphite type.
-let frost_tint : Rgba = (250.0 / 255.0, 248.0 / 255.0, 243.0 / 255.0, 0.74)
+let frost_tint : Rgba = Rgba::from_u24(0xFAF8F3, alpha=0.74)
 
 ///|
 let frost_finish : Finish = {
@@ -351,9 +333,9 @@ let frost_finish : Finish = {
 /// raised lip, a black engraved groove and a faint light along the top.
 let dark_ceramic_finish : Finish = {
   fill: [
-    hex_rgba("#3A3734", 1.0),
-    hex_rgba("#312F2C", 1.0),
-    hex_rgba("#2A2826", 1.0),
+    Rgba::from_u24(0x3A3734),
+    Rgba::from_u24(0x312F2C),
+    Rgba::from_u24(0x2A2826),
   ],
   fill_stops: [0.0, 0.46, 1.0],
   sheen: [],
@@ -361,7 +343,7 @@ let dark_ceramic_finish : Finish = {
   shine: 0.0,
   pool: 0.0,
   band_w: 3.5,
-  band: hex_rgba("#3F3C38", 1.0),
+  band: Rgba::from_u24(0x3F3C38),
   groove: black(0.42),
   edge_light: 0.16,
   glint: 0.07,
@@ -379,7 +361,7 @@ let dark_ceramic_finish : Finish = {
 
 ///|
 /// Dark theme's clear glass: a lighter smoke, still dark, with bone type.
-let dark_clear_tint : Rgba = (88.0 / 255.0, 83.0 / 255.0, 78.0 / 255.0, 0.62)
+let dark_clear_tint : Rgba = Rgba::from_u24(0x58534E, alpha=0.62)
 
 ///|
 let dark_clear_finish : Finish = {
@@ -393,7 +375,7 @@ let dark_clear_finish : Finish = {
 /// Dark raised key: cast from the charcoal, lit along its top.
 let dark_key_finish : Finish = {
   ..key_finish,
-  fill: [hex_rgba("#4A4743", 1.0), hex_rgba("#3C3A36", 1.0)],
+  fill: [Rgba::from_u24(0x4A4743), Rgba::from_u24(0x3C3A36)],
   rim: black(0.6),
   rim_lit: white(0.5),
   shadow: black(1.0),
@@ -404,7 +386,7 @@ let dark_key_finish : Finish = {
 /// Dark recessed well; its ledge below catches a faint light.
 let dark_well_finish : Finish = {
   ..well_finish,
-  fill: [hex_rgba("#242220", 1.0), hex_rgba("#242220", 1.0)],
+  fill: [Rgba::from_u24(0x242220), Rgba::from_u24(0x242220)],
   rim: black(0.5),
   rim_lit: white(0.45),
   shadow: white(1.0),
@@ -441,7 +423,7 @@ fn ceramic_plate(theme : @ui.Theme) -> (FixedArray[Rgba], FixedArray[Double]) {
 /// the top left, with a dark crimson rim.
 fn style_sphere(layer : @QuartzCore.CAGradientLayer, d : Double) -> Unit {
   layer.set_type(@QuartzCore.k_ca_gradient_layer_radial().unwrap_or("radial"))
-  layer.set_colors_rgba(sphere_colors[:])
+  set_gradient(layer, sphere_colors[:])
   layer.set_location_stops(sphere_stops[:])
   // Layer space is y-up: the highlight sits 36% in, 30% down.
   layer.set_start_point(@CoreFoundation.CGPoint::new(0.36, 0.7))
@@ -465,7 +447,7 @@ priv struct TopRing {
 fn TopRing::new() -> TopRing {
   let ring = @QuartzCore.CALayer::new()
   let mask = @QuartzCore.CAGradientLayer::new()
-  mask.set_colors_rgba([(0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0)][:])
+  set_gradient(mask, [black(1.0), black(0.0)][:])
   mask.set_start_point(@CoreFoundation.CGPoint::new(0.5, 1.0))
   mask.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
   ring.set_mask(Some(mask.as_calayer()))
@@ -728,17 +710,8 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
   if self.glass is Some(g) {
     g.as_nsview().set_hidden(!f.system)
     if @AppKit.NSGlassEffectView::set_tint_color_available() {
-      let (r, gr, b, _) = f.fill[0]
-      g.set_tint_color(
-        Some(
-          @AppKit.NSColor::color_with_srgb_red(
-            r,
-            green=gr,
-            blue=b,
-            alpha=if dark { 0.6 } else { 0.35 },
-          ),
-        ),
-      ) catch {
+      let tint = f.fill[0].with_alpha(if dark { 0.6 } else { 0.35 })
+      g.set_tint_color(Some(ns_color(tint))) catch {
         _ => ()
       }
     }
@@ -749,7 +722,11 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
   @QuartzCore.CATransaction::without_actions(fn() {
     // Offscreen there is no blur to hold text back: the tint is denser.
     let fill_colors = f.fill.map(fn(c) {
-      (c.0, c.1, c.2, if self.live { c.3 } else { c.3.max(f.offscreen_alpha) })
+      if self.live {
+        c
+      } else {
+        c.with_alpha(c.a.max(f.offscreen_alpha))
+      }
     })
     if self.material is Sphere {
       style_sphere(self.fill, self.w.min(self.h))
@@ -757,7 +734,7 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
       self.fill.set_type(
         @QuartzCore.k_ca_gradient_layer_axial().unwrap_or("axial"),
       )
-      self.fill.set_colors_rgba(fill_colors[:])
+      set_gradient(self.fill, fill_colors[:])
       self.fill.set_location_stops(f.fill_stops[:])
       self.fill.set_start_point(@CoreFoundation.CGPoint::new(0.5, 1.0))
       self.fill.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
@@ -768,14 +745,13 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
     .set_opacity(if f.system { self.opacity } else { 1.0 })
     self.band.set_border_color(Some(cg_rgba(f.band)))
     self.groove.set_border_color(Some(cg_rgba(f.groove)))
-    self.groove.set_hidden(f.groove.3 <= 0.0)
+    self.groove.set_hidden(f.groove.a <= 0.0)
     self.band.set_hidden(f.band_w <= 0.0)
-    let (sr, sg, sb, _) = f.shadow
     if self.root.layer() is Some(layer) {
       layer.set_shadow(
-        r=sr,
-        g=sg,
-        b=sb,
+        r=f.shadow.r,
+        g=f.shadow.g,
+        b=f.shadow.b,
         a=1.0,
         opacity=if self.shadow_on { f.shadow_opacity } else { 0.0 },
         offset_x=0.0,
@@ -827,7 +803,7 @@ fn GlassView::fit_sheen(self : GlassView) -> Unit {
           0.24
         },
       )
-      ([s, (s.0, s.1, s.2, 0.0)], [0.0, (3.0 / h).min(0.6)])
+      ([s, s.with_alpha(0.0)], [0.0, (3.0 / h).min(0.6)])
     }
     _ =>
       (Array::from_fixed_array(f.sheen), Array::from_fixed_array(f.sheen_stops))
@@ -835,7 +811,7 @@ fn GlassView::fit_sheen(self : GlassView) -> Unit {
   @QuartzCore.CATransaction::without_actions(fn() {
     self.sheen.as_calayer().set_hidden(colors.is_empty())
     if !colors.is_empty() {
-      self.sheen.set_colors_rgba(colors[:])
+      set_gradient(self.sheen, colors[:])
       self.sheen.set_location_stops(stops[:])
     }
   })
@@ -864,7 +840,7 @@ fn GlassView::fit_gloss(self : GlassView, f : Finish) -> Unit {
     l.set_frame(@CoreFoundation.CGRect::new(side, y, lw, height))
     l.set_corner_radius(height * 0.5)
     fit_corner_curve(l, lw, height, height * 0.5)
-    layer.set_colors_rgba(colors[:])
+    set_gradient(layer, colors[:])
     layer.set_location_stops(stops[:])
   }
   // Layer space is y-up: the streak hangs from the top edge.

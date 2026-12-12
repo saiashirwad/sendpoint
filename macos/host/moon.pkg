@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/double",
   "moonbitlang/core/math",
   "texoport/sendpoint/core",
+  "opraying/colors/Colors",
   "texoport/sendpoint/ui",
   "texoport/sendpoint/macos/sys",
   "opraying/ui-native/UiNative",
@@ -16,5 +17,10 @@ import {
   "opraying/objc2/CoreGraphics",
   "opraying/objc2/AppKit",
 }
+
+import {
+  "opraying/colors/ColorsBlend",
+  "opraying/colors/ColorsDesign",
+} for "wbtest"
 
 supported_targets = "native"

@@ -36,7 +36,7 @@ fn slip_item(
             font_size=10.0,
             flex_shrink=1.0,
             max_width=@core.slip_text_width,
-            class="text-[10px] text-[\{k.tertiary}] font-mono",
+            class="text-[10px] text-[\{k.tertiary.to_hex()}] font-mono",
             testid="slip-quote-\{idx}",
           ),
         ],
@@ -51,7 +51,7 @@ fn slip_item(
       placeholder="(empty note)",
       width=@core.slip_text_width,
       height=body_h,
-      class="text-[12.5px] font-normal text-[\{k.primary}]",
+      class="text-[12.5px] font-normal text-[\{k.primary.to_hex()}]",
       testid="slip-body-\{idx}",
     ),
   )

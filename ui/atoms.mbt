@@ -6,7 +6,7 @@
 fn ink_text(
   text : String,
   size : Double,
-  ink : String,
+  ink : Color,
   weight~ : @UiNative.FontWeight = Regular,
   grow~ : Bool = false,
   flex_shrink? : Double,
@@ -18,7 +18,7 @@ fn ink_text(
     weight~,
     grow~,
     flex_shrink?,
-    class="text-[\{ink}]",
+    class="text-[\{ink.to_hex()}]",
     testid?,
   )
 }
@@ -28,14 +28,14 @@ fn ink_text(
 fn mono_ink(
   text : String,
   size : Double,
-  ink : String,
+  ink : Color,
   testid? : String,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   @UiNative.label(
     text,
     role=Mono,
     font_size=size,
-    class="text-[\{ink}] font-mono font-medium",
+    class="text-[\{ink.to_hex()}] font-mono font-medium",
     testid?,
   )
 }
@@ -122,7 +122,7 @@ let key_h : Double = 20.0
 fn keycap(
   text : String,
   theme~ : Theme,
-  ink? : String,
+  ink? : Color,
   size~ : Double = 11.5,
   material~ : Material = Key,
   lit~ : Bool = false,

@@ -1,5 +1,6 @@
 import {
   "texoport/sendpoint/core",
+  "opraying/colors/Colors",
   "opraying/ui/Ui",
   "opraying/ui-native/UiNative",
 }
