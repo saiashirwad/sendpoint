@@ -601,12 +601,17 @@ pub fn PassageUnderline::set(
   self.state = Some(state)
   if moved {
     self.anchor = anchor
-    self.screen = visible_frame_at(
-      match anchor {
-        Under(line) => @CoreFoundation.CGPoint::new(line.x, line.y)
-        Floor => @AppKit.NSEvent::mouse_location()
-      },
-    )
+    // Offscreen anchors and floor tabs must stay on the synthetic display.
+    self.screen = if !self.live {
+      { x: -30000.0, y: -30000.0, w: 1440.0, h: 900.0, }
+    } else {
+      visible_frame_at(
+        match anchor {
+          Under(line) => @CoreFoundation.CGPoint::new(line.x, line.y)
+          Floor => @AppKit.NSEvent::mouse_location()
+        },
+      )
+    }
   }
   let changed = view.apply_state(state, shimmer=!reduce_motion)
   if changed || moved {

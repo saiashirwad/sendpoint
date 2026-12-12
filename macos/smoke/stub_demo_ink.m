@@ -172,7 +172,12 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
       snprintf(path, sizeof(path), "%s/%s", dir_utf8, names[i]);
       CGImageRef img = sp_load_cgimage(path);
       if (img != NULL) {
-        CGFloat w = (CGFloat)CGImageGetWidth(img);
+        if (CGImageGetWidth(img) > 2000 || CGImageGetHeight(img) > 2000) {
+          fprintf(stderr, "Oversized capture: %s\n", path);
+          CGImageRelease(img);
+          continue;
+        }
+        CGFloat w = MIN(620, CGImageGetWidth(img) * 0.5);
         if (w > colW) colW = w;
         imgs[count] = img;
         labels[count] = names[i];
@@ -181,13 +186,18 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
     }
 
     if (count > 0) {
-      const CGFloat pad = 48.0;
-      const CGFloat labelH = 34.0;
+      const CGFloat pad = 20.0;
+      const CGFloat labelH = 28.0;
       for (size_t c = 0; c < cols; c++) colY[c] = pad;
       for (size_t i = 0; i < count; i++) {
-        size_t c = i % cols;
+        size_t c = 0;
+        for (size_t j = 1; j < cols; ++j)
+          if (colY[j] < colY[c]) c = j;
         CGFloat w = (CGFloat)CGImageGetWidth(imgs[i]);
         CGFloat h = (CGFloat)CGImageGetHeight(imgs[i]);
+        CGFloat scale = MIN(0.5, colW / w);
+        w *= scale;
+        h *= scale;
         CGFloat x = pad + (CGFloat)c * (colW + pad);
         CGFloat y = colY[c];
         rects[i] = CGRectMake(x, y + labelH, w, h);
@@ -203,14 +213,14 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
       size_t totalH = (size_t)maxY;
       CGContextRef ctx = sp_bitmap_ctx(NULL, totalW, totalH);
       if (ctx != NULL) {
-        CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
+        CGContextSetRGBFillColor(ctx, 0.24, 0.25, 0.27, 1.0);
         CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
         NSGraphicsContext *nsCtx =
             [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
         [NSGraphicsContext saveGraphicsState];
         [NSGraphicsContext setCurrentContext:nsCtx];
         NSDictionary *attrs = sp_mono_attrs(
-            22.0, NSFontWeightSemibold, [NSColor colorWithWhite:0.72 alpha:1.0]);
+            16.0, NSFontWeightSemibold, [NSColor colorWithWhite:0.88 alpha:1.0]);
         NSString *prefix =
             strip_prefix ? [NSString stringWithUTF8String:strip_prefix] : nil;
         for (size_t i = 0; i < count; i++) {
@@ -249,58 +259,30 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
   }
 }
 
-void mbt_sp_compose_all_screens(const char *dir_utf8) {
-  if (dir_utf8 == NULL || dir_utf8[0] == '\0') return;
+// Discover the captures produced by this run. The catalog checks completeness.
+static void sp_sheet_for_prefix(const char *dir, NSString *prefix, const char *out) {
+  if (!dir || !*dir) return;
   @autoreleasepool {
-    static const char *const kNames[] = {
-      "card-empty.png",
-      "card-drafting.png",
-      "card-note-two-lines.png",
-      "card-note-pointer.png",
-      "card-recording.png",
-      "card-transcribing.png",
-      "card-voice-preview.png",
-      "card-voice-setup.png",
-      "card-line-recording.png",
-      "card-line-transcribing.png",
-      "card-line-nothing-heard.png",
-      "card-line-voice-setup.png",
-      "card-voice-setup-note.png",
-      "card-voice-preview-note.png",
-      "card-element-ring.png",
-      "card-element-voice.png",
-      "card-tally.png",
-      "card-tally-undo.png",
-      "card-tally-slips.png",
-      "card-tally-slips-editing.png",
-      "card-notice.png",
-      "card-settings.png",
-      "card-settings-recording.png",
-    };
-    sp_compose_sheet(dir_utf8, kNames, sizeof(kNames) / sizeof(kNames[0]),
-                     "card-", "all-screens.png", 2, 1140.0);
+    NSArray *files = [[NSFileManager defaultManager]
+        contentsOfDirectoryAtPath:[NSString stringWithUTF8String:dir] error:NULL];
+    const char **names = calloc(files.count, sizeof(*names));
+    if (!names) return;
+    size_t n = 0;
+    for (NSString *file in [files sortedArrayUsingSelector:@selector(compare:)]) {
+      if ([file hasPrefix:prefix] && [file hasSuffix:@".png"])
+        names[n++] = file.UTF8String;
+    }
+    sp_compose_sheet(dir, names, n, prefix.UTF8String, out, 3, 0);
+    free(names);
   }
 }
 
-void mbt_sp_compose_all_states(const char *dir_utf8) {
-  if (dir_utf8 == NULL || dir_utf8[0] == '\0') return;
-  static const char *const kStateNames[] = {
-    "state-01-note-beside-passage.png",
-    "state-02-voice-recording.png",
-    "state-03-voice-transcribing.png",
-    "state-04-voice-transcript.png",
-    "state-05-edge-tally.png",
-    "state-06-slips.png",
-    "state-07-tally-undo.png",
-    "state-08-pointer-note.png",
-    "state-09-fallback-voice-pill.png",
-    "state-10-voice-download.png",
-    "state-11-mic-denied.png",
-    "state-12-settings.png",
-  };
-  sp_compose_sheet(dir_utf8, kStateNames,
-                   sizeof(kStateNames) / sizeof(kStateNames[0]), NULL,
-                   "all-states.png", 2, 1360.0);
+void mbt_sp_compose_all_screens(const char *dir) {
+  sp_sheet_for_prefix(dir, @"card-", "all-screens.png");
+}
+
+void mbt_sp_compose_all_states(const char *dir) {
+  sp_sheet_for_prefix(dir, @"state-", "all-states.png");
 }
 
 static uint8_t *sp_copy_rgba(CGImageRef img, size_t *out_w, size_t *out_h) {
@@ -365,23 +347,26 @@ static CGImageRef sp_render_compare_pair(NSString *name, CGImageRef baseImg,
   const CGFloat gap = 28.0;
   const CGFloat titleH = 34.0;
   const CGFloat subH = 26.0;
-  CGFloat maxH = (CGFloat)(bh > ch ? bh : ch);
-  size_t totalW = (size_t)(pad + (CGFloat)bw + gap + (CGFloat)cw + pad);
+  // A malformed historical baseline must never allocate another enormous sheet.
+  CGFloat bs = MIN(1.0, 1360.0 / MAX(bw, bh));
+  CGFloat cs = MIN(1.0, 1360.0 / MAX(cw, ch));
+  CGFloat maxH = ceil(MAX(bh * bs, ch * cs));
+  size_t totalW = (size_t)(pad + ceil(bw * bs) + gap + ceil(cw * cs) + pad);
   size_t totalH = (size_t)(pad + titleH + subH + maxH + pad);
   if (totalW < 420) totalW = 420;
 
   CGContextRef ctx = sp_bitmap_ctx(NULL, totalW, totalH);
   if (ctx == NULL) return NULL;
 
-  CGContextSetRGBFillColor(ctx, 0.06, 0.06, 0.07, 1.0);
+  CGContextSetRGBFillColor(ctx, 0.24, 0.25, 0.27, 1.0);
   CGContextFillRect(ctx, CGRectMake(0, 0, totalW, totalH));
 
   CGFloat imgTop = pad + titleH + subH;
-  CGRect baseRect = CGRectMake(pad, (CGFloat)totalH - imgTop - (CGFloat)bh,
-                               (CGFloat)bw, (CGFloat)bh);
-  CGRect currRect = CGRectMake(pad + (CGFloat)bw + gap,
-                               (CGFloat)totalH - imgTop - (CGFloat)ch,
-                               (CGFloat)cw, (CGFloat)ch);
+  CGRect baseRect = CGRectMake(pad, (CGFloat)totalH - imgTop - ceil(bh * bs),
+                               ceil(bw * bs), ceil(bh * bs));
+  CGRect currRect = CGRectMake(pad + ceil(bw * bs) + gap,
+                               (CGFloat)totalH - imgTop - ceil(ch * cs),
+                               ceil(cw * cs), ceil(ch * cs));
   CGContextDrawImage(ctx, baseRect, baseImg);
   CGContextDrawImage(ctx, currRect, currImg);
 
@@ -426,7 +411,7 @@ static CGImageRef sp_render_compare_pair(NSString *name, CGImageRef baseImg,
 
   CGFloat subY = (CGFloat)totalH - (pad + titleH) - 20.0;
   [@"baseline" drawAtPoint:NSMakePoint(pad, subY) withAttributes:baseLblAttrs];
-  [@"current" drawAtPoint:NSMakePoint(pad + (CGFloat)bw + gap, subY)
+  [@"current" drawAtPoint:NSMakePoint(pad + ceil(bw * bs) + gap, subY)
       withAttributes:currLblAttrs];
 
   [NSGraphicsContext restoreGraphicsState];
@@ -490,6 +475,7 @@ int32_t mbt_sp_compare_shots(const char *baseline_utf8,
     NSMutableArray<NSString *> *changedLines = [NSMutableArray array];
     NSMutableArray<NSString *> *newNames = [NSMutableArray array];
     NSMutableArray<NSString *> *missingNames = [NSMutableArray array];
+    NSMutableDictionary *pixels = [NSMutableDictionary dictionary];
     size_t unchanged = 0;
 
     size_t cap = sorted.count > 0 ? sorted.count : 1;
@@ -519,6 +505,7 @@ int32_t mbt_sp_compare_shots(const char *baseline_utf8,
       }
       size_t bw = 0, bh = 0, cw = 0, ch = 0;
       size_t diff_px = sp_diff_pixels(bi, ci, &bw, &bh, &cw, &ch);
+      pixels[name] = @(diff_px);
       if (bw == cw && bh == ch && diff_px == 0) {
         unchanged++;
       } else {
@@ -582,6 +569,10 @@ int32_t mbt_sp_compare_shots(const char *baseline_utf8,
       free(pairImgs);
     }
 
+    NSData *report = [NSJSONSerialization dataWithJSONObject:pixels
+        options:NSJSONWritingSortedKeys error:NULL];
+    if (![report writeToFile:[outDir stringByAppendingPathComponent:@"pixels.json"]
+                  atomically:YES]) return 1;
     printf("Shot comparison: %zu changed, %zu new, %zu missing (%zu unchanged)\n",
            (size_t)changedLines.count, (size_t)newNames.count,
            (size_t)missingNames.count, unchanged);

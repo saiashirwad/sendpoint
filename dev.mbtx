@@ -296,6 +296,7 @@ async fn cmd_audio_eval(sections : Array[String]) -> Unit {
 
 ///|
 async fn cmd_check() -> Unit {
+  sh("node", ["--test", "tools/preview/build.test.mjs"])
   ensure_vendor()
   let mac = mbt_env("macos")
   let js = mbt_env("js")
@@ -409,11 +410,17 @@ async fn cmd_smoke(app : String) -> Unit {
 
 ///|
 async fn cmd_shots(sub : String) -> Unit {
-  let shots_dir = ".build/shots"
+  let quick = sub == "light" || sub == "dark"
+  let shots_dir = if quick { ".build/preview" } else { ".build/shots" }
+  let viewer = ["tools/preview/build.mjs", shots_dir, sub]
+  if sub == "view" {
+    sh("node", viewer)
+    return
+  }
   let baseline_dir = ".build/shots-baseline"
   let compare_dir = ".build/shots-compare"
-  if sub != "" && sub != "baseline" && sub != "compare" {
-    fail("unknown shots subcommand '\{sub}' (expected baseline|compare)")
+  if !quick && sub != "" && sub != "baseline" && sub != "compare" {
+    fail("unknown shots subcommand '\{sub}' (expected baseline|compare|light|dark|view)")
   }
   if sub == "compare" && !@fs.exists(baseline_dir) {
     fail("no baseline in \{baseline_dir}/; run 'moon run dev.mbtx shots baseline' first")
@@ -421,12 +428,18 @@ async fn cmd_shots(sub : String) -> Unit {
   let bin = build_smoke()
   @fs.remove(shots_dir, recursive=true, allow_missing=true)
   @fs.mkdir(shots_dir, recursive=true, allow_existing=true)
-  sh(bin, ["--ui-smoke", "--screenshot", shots_dir])
-  sh(bin, ["--state-shots", shots_dir])
-  // The same shots in Dark Mode, side by side in their own folder.
   let dark_dir = "\{shots_dir}/dark"
-  sh(bin, ["--ui-smoke", "--screenshot", dark_dir, "--theme", "dark"])
-  sh(bin, ["--state-shots", dark_dir, "--theme", "dark"])
+  if sub != "dark" {
+    sh(bin, ["--ui-smoke", "--screenshot", shots_dir])
+    sh(bin, ["--state-shots", shots_dir])
+  }
+  if sub != "light" {
+    sh(bin, ["--ui-smoke", "--screenshot", dark_dir, "--theme", "dark"])
+    sh(bin, ["--state-shots", dark_dir, "--theme", "dark"])
+  }
+  if sub != "compare" {
+    sh("node", viewer)
+  }
   if sub == "baseline" {
     @fs.remove(baseline_dir, recursive=true, allow_missing=true)
     sh("cp", ["-R", shots_dir, baseline_dir])
@@ -446,6 +459,7 @@ async fn cmd_shots(sub : String) -> Unit {
     } else {
       println("No dark baseline yet; dark shots are in \{dark_dir}/")
     }
+    sh("node", viewer)
   }
 }
 

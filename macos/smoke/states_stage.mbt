@@ -42,6 +42,7 @@ struct StatesModel {
   dim_doc : Bool
   card : @core.World?
   card_beside : Bool
+  canvas_height : Double
   card_frame : @core.PanelFrame
   slips : (@core.World, @core.SlipsLayout)?
   hovered_slip : Int32?
@@ -161,7 +162,7 @@ fn states_view(m : StatesModel) -> @Ui.ViewNode[StatesMsg, @Ui.NoEnv] {
         card_world,
         beside_passage=m.card_beside,
         frame=m.card_frame,
-        canvas_h=states_h,
+        canvas_h=m.canvas_height,
         alpha=1.0,
         fn(_msg) { StatesMsg::Ui },
       ),
@@ -251,6 +252,7 @@ fn run_states_stage(
     dim_doc: false,
     card: None,
     card_beside: false,
+    canvas_height: states_h,
     card_frame: zero_frame,
     slips: None,
     hovered_slip: None,
@@ -372,9 +374,11 @@ fn run_states_stage(
         stage_card_frame(
           w,
           passage=if beside { Some(passage_bounds) } else { None },
-          screen=viewport,
+          screen={ ..viewport, h: m.canvas_height - states_header_h, },
           note_text_h=note_text_h.val,
-          fallback_y=fn(ch) { custom_y.unwrap_or((viewport.h - ch) * 0.5) },
+          fallback_y=fn(ch) {
+            custom_y.unwrap_or((m.canvas_height - states_header_h - ch) * 0.5)
+          },
         )
       }
       let f0 = compute()
@@ -700,7 +704,16 @@ fn run_states_stage(
     )
     snap("state-11-mic-denied", "Microphone denied", 1.5)
 
-    // 12. Settings
+    // Keep the film canvas fixed. Stills can grow to fit the full card.
+    let settings_height = if mode is Shots(_) {
+      win.set_frame(
+        @CoreFoundation.CGRect::new(-30000.0, -30000.0, states_w, 620.0),
+        display=true,
+      )
+      620.0
+    } else {
+      states_h
+    }
     let w_settings : @core.World = {
       ..base,
       mode: @core.Drafting(
@@ -711,7 +724,13 @@ fn run_states_stage(
     }
     ignore(
       render_card_state(
-        { ..blank, title: "Settings", step_label: step_tag(12), dim_doc: true, },
+        {
+          ..blank,
+          canvas_height: settings_height,
+          title: "Settings",
+          step_label: step_tag(12),
+          dim_doc: true,
+        },
         w_settings,
         false,
         None,

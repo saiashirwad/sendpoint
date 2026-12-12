@@ -96,7 +96,7 @@ In a fresh clone or worktree, bootstrap vendored dependencies first with `moon r
 
 Workflow for any UI change (all offscreen, never steals focus):
 
-1. **Before editing:** run `moon run dev.mbtx shots baseline` and read `.build/shots/all-states.png` (12 states in context) and `.build/shots/all-screens.png` (26 isolated components).
+1. **Before editing:** run `moon run dev.mbtx shots baseline` and read `.build/shots/all-states.png` (12 states in context) and `.build/shots/all-screens.png` (27 isolated components).
 2. **After editing:** run `moon run dev.mbtx shots compare` and read the changed side-by-side pairs in `.build/shots-compare/` (or `.build/shots-compare/all-changes.png`).
 3. **Motion only:** run `moon run dev.mbtx film [all|demo|states]` only when animation timing or transitions matter.
 
@@ -113,7 +113,7 @@ The **voice tab under the selected text** (`state-02-voice-recording`, `card-lin
 | Fallback voice capsule, preview & setup (no usable bounds / mic denied) | `state-09-fallback-voice-pill`, `state-11-mic-denied`, `card-recording`, `card-transcribing`, `card-voice-preview`, `card-voice-setup` | `ui/view_capture.mbt`, `macos/host/panels.mbt` | `PassageTie::uses_underline`, `approx_underline_usable`, `Pin::rest` |
 | Notice pill | `card-notice` | `ui/view_toast.mbt`, `macos/host/panels.mbt` | `Pin::rest`, `shake_offset` |
 | Element ring & chip (point notes) | `card-element-ring`, `card-element-voice` | `macos/host/ring.mbt` (`ElementRing`), `macos/host/underline.mbt` | `element_anchor`, `ElementAnchor::chip`, `approx_underline_usable` (via `element_tab_line`) |
-| Settings & shortcut recorder | `state-12-settings`, `card-settings`, `card-settings-recording` | `ui/view_settings.mbt`, `macos/host/panels.mbt` | `Pin::rest`, `plan_transition` |
+| Settings & shortcut recorder | `state-12-settings`, `card-settings`, `card-settings-recording`, `card-settings-appearance` | `ui/view_settings.mbt`, `macos/host/panels.mbt` | `Pin::rest`, `plan_transition` |
 
 ## Verification Commands (`dev.mbtx`)
 
@@ -121,9 +121,10 @@ The **voice tab under the selected text** (`state-02-voice-recording`, `card-lin
 
 - **`moon run dev.mbtx check`**: Runs `moon fmt --check`, MoonBit static checks & tests (native & js for `core` and `ui`, native for `macos/host` and `macos/store`), and `.mbti` drift check (the last gate fails while `.mbti` edits are uncommitted; that one failure is expected).
 - **`moon run dev.mbtx build [release|debug]`**: Builds the production bundle (`dist/Sendpoint.app`), bundling native binaries, dylibs, frameworks, and resources.
-- **`moon run dev.mbtx shots [baseline|compare]`**: Renders offscreen Retina PNG screenshots into `.build/shots/` (and the same set in Dark Mode into `.build/shots/dark/`, via the smoke runner's `--theme dark`; `compare` diffs both) — 26 isolated component shots + `all-screens.png`, and 12 in-context state shots (`state-01-note-beside-passage.png` .. `state-12-settings.png`) + `all-states.png`:
-  - In-context states (`macos/smoke/states_stage.mbt`): `state-01-note-beside-passage.png`, `state-02-voice-recording.png`, `state-03-voice-transcribing.png`, `state-04-voice-transcript.png`, `state-05-edge-tally.png`, `state-06-slips.png`, `state-07-tally-undo.png`, `state-08-pointer-note.png`, `state-09-fallback-voice-pill.png`, `state-10-voice-download.png`, `state-11-mic-denied.png`, `state-12-settings.png`
-  - Isolated components: `card-empty.png`, `card-drafting.png`, `card-note-two-lines.png`, `card-note-pointer.png`, `card-recording.png`, `card-transcribing.png`, `card-voice-preview.png`, `card-voice-setup.png`, `card-notice.png`, `card-line-recording.png`, `card-line-transcribing.png`, `card-line-nothing-heard.png`, `card-line-voice-setup.png`, `card-dictate-recording.png`, `card-dictate-paused.png`, `card-dictate-transcribing.png`, `card-voice-setup-note.png`, `card-voice-preview-note.png`, `card-element-ring.png`, `card-element-voice.png`, `card-tally.png`, `card-tally-undo.png`, `card-tally-slips.png`, `card-tally-slips-editing.png`, `card-settings.png`, `card-settings-recording.png`
+- **`moon run dev.mbtx shots [baseline|compare|light|dark|view]`**: Renders offscreen Retina PNG screenshots into `.build/shots/` (and the same set in Dark Mode into `.build/shots/dark/`, via the smoke runner's `--theme dark`; `compare` diffs both) — 27 isolated component shots + `all-screens.png`, and 12 in-context state shots (`state-01-note-beside-passage.png` .. `state-12-settings.png`) + `all-states.png`:
+  - The authoritative list is `tools/preview/catalog.mjs`. Register a new fixture there, including its source and any next states. See [the preview guide](tools/preview/README.md). Each run validates both the catalog and the captures.
+  - Read `.build/shots/manifest.json` for per-theme paths, dimensions, transitions and comparison results. Open `.build/shots/index.html` manually to inspect an individual view, or read the PNGs directly. Agents must keep the user's focus undisturbed.
+  - `shots light` or `shots dark` captures a single theme in `.build/preview/`. `shots view` rebuilds the full viewer from existing captures without compiling or running the app.
   - `shots baseline` saves `.build/shots/` to `.build/shots-baseline/`; `shots compare` re-renders, reports changed/new/missing shots, and writes labelled side-by-side pairs plus `all-changes.png` to `.build/shots-compare/`.
 - **`moon run dev.mbtx smoke`**: Executes app validation checks (`--bridge-check`, `--integration-smoke`, `--ui-smoke`).
 - **`macos/smoke` probe flags** (`_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe`):

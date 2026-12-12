@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sendpoint · Previews</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #262422;
+      background: #faf9f6;
+      font:
+        14px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        system-ui,
+        sans-serif;
+    }
+    button,
+    input,
+    select,
+    a {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select,
+    a {
+      cursor: pointer;
+    }
+    button,
+    a {
+      background: transparent;
+      border: 0;
+      border-radius: 7px;
+      padding: 6px 10px;
+      text-decoration: none;
+    }
+    button:hover,
+    a:hover {
+      background: #eae7e1;
+    }
+    :focus-visible {
+      outline: 2px solid #b6323e;
+    }
+    button[aria-pressed='true'] {
+      background: #fff;
+      box-shadow: 0 1px 3px #24150426;
+      font-weight: 600;
+    }
+    header,
+    section,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 16px 22px;
+      border-bottom: 1px solid #dedbd5;
+      justify-content: space-between;
+    }
+    strong {
+      font-size: 16px;
+      letter-spacing: -0.4px;
+    }
+    .dot {
+      background: radial-gradient(
+        circle at 36% 25%,
+        #fc8584,
+        #bf1830 50%,
+        #841326
+      );
+      display: inline-block;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      margin-right: 9px;
+      box-shadow: 0 1px 2px #5e14234a;
+    }
+    small,
+    .muted,
+    footer {
+      color: #6b6560;
+      font-size: 12px;
+    }
+    .chips {
+      display: flex;
+      gap: 2px;
+      border-radius: 9px;
+      background: #ece9e4;
+      padding: 3px;
+      font-size: 13px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      min-height: calc(100vh - 72px);
+    }
+    aside {
+      background: #f3f1ec;
+      padding: 16px 12px;
+      border-right: 1px solid #dedbd5;
+    }
+    input,
+    select {
+      width: 100%;
+      background: #fffefa;
+      border: 1px solid #d8d4cf;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+    nav {
+      max-height: calc(100vh - 196px);
+      overflow: auto;
+      padding: 3px;
+    }
+    nav button {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      text-align: left;
+      gap: 8px;
+      font-size: 13px;
+    }
+    nav button[aria-current='true'] {
+      background: #e9deda;
+      color: #8c2431;
+      font-weight: 600;
+    }
+    nav small {
+      margin-left: auto;
+    }
+    h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #726a63;
+      margin: 16px 9px 5px;
+    }
+    article {
+      padding: 26px clamp(16px, 3vw, 48px);
+      min-width: 0;
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: clamp(21px, 2.4vw, 30px);
+      letter-spacing: -0.9px;
+      line-height: 1.2;
+      margin: 3px 0 0;
+    }
+    section {
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    #stage {
+      border: 1px solid #d7d3cd;
+      border-radius: 12px;
+      background:
+        radial-gradient(#a09b932e 1px, transparent 1px) 0 0/16px 16px,
+        #e8e5e0;
+      overflow: auto;
+      max-height: 68vh;
+    }
+    #stage.dark {
+      background-color: #494949;
+      border-color: #383838;
+    }
+    figure {
+      margin: 0;
+      min-height: 300px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    figcaption {
+      font:
+        12px ui-monospace,
+        monospace;
+      background: #faf9f6;
+      padding: 4px 9px;
+      border-radius: 5px;
+    }
+    img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+    #stage:not(.zoom) img {
+      width: auto;
+      max-height: calc(68vh - 86px);
+    }
+    #stage.both:not(.zoom) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #stage.both figure {
+      min-width: 0;
+    }
+    #stage.zoom figure {
+      width: max-content;
+      min-width: 100%;
+    }
+    #stage.zoom img {
+      max-width: none;
+    }
+    footer {
+      justify-content: space-between;
+      padding: 8px 0;
+      overflow-wrap: anywhere;
+    }
+    code {
+      font:
+        12px/1.6 ui-monospace,
+        monospace;
+      overflow-wrap: anywhere;
+    }
+    #paths {
+      border-top: 1px solid #dedbd5;
+      margin-top: 14px;
+      padding-top: 14px;
+    }
+    #paths h3 {
+      margin: 5px 0 9px;
+    }
+    #paths button {
+      border: 1px solid #d9d5cf;
+      background: #fffefa;
+      text-align: left;
+    }
+    #paths button:hover {
+      border-color: #a97a72;
+    }
+    #paths b {
+      color: #9d2939;
+      font-weight: 500;
+    }
+    #paths .row {
+      margin-bottom: 18px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 760px) {
+      #stage.both:not(.zoom) {
+        display: block;
+      }
+      main {
+        display: block;
+      }
+      aside {
+        border-right: none;
+        border-bottom: 1px solid #dedbd5;
+        padding: 10px 14px;
+      }
+      input,
+      select {
+        width: 49%;
+        margin: 0;
+      }
+      select {
+        float: right;
+      }
+      nav {
+        display: flex;
+        overflow: auto;
+        gap: 4px;
+        margin-top: 7px;
+      }
+      nav h3 {
+        display: none;
+      }
+      nav button {
+        flex: none;
+        width: auto;
+        white-space: nowrap;
+      }
+      article {
+        padding: 16px;
+      }
+      figure {
+        padding: 10px;
+        min-height: 180px;
+      }
+      header {
+        padding: 12px 16px;
+      }
+    }
+  </style>
+  <header>
+    <div class="row">
+      <strong><i class="dot"></i>Sendpoint</strong
+      ><span class="muted">/ &nbsp; Previews</span>
+    </div>
+    <div class="chips" id="themes"></div>
+  </header>
+  <main>
+    <aside>
+      <input
+        type="search"
+        placeholder="Find a view or file"
+        aria-label="Search previews"
+      />
+      <select aria-label="Filter previews"></select>
+      <nav aria-label="Views"></nav>
+    </aside>
+    <article>
+      <p id="empty" hidden>No matching previews. <button>Show all</button></p>
+      <div id="detail">
+        <section>
+          <div>
+            <small id="group"></small>
+            <h1></h1>
+          </div>
+          <div class="row">
+            <div class="chips" id="versions"></div>
+            <div class="chips" id="scale"></div>
+          </div>
+        </section>
+        <div id="stage"></div>
+        <footer>
+          <code id="id"></code><span id="stats"></span
+          ><a id="raw" target="_blank" rel="noopener">Open PNG ↗</a>
+        </footer>
+        <div id="paths"></div>
+        <footer>
+          <span id="source"></span><span>← → Browse &nbsp; / Search</span>
+        </footer>
+      </div>
+    </article>
+  </main>
+  <script type="application/json" id="manifest">
+    /*MANIFEST*/
+  </script>
+  <script>
+    const data = JSON.parse(document.querySelector('#manifest').textContent)
+    const $ = (s) => document.querySelector(s)
+    const search = $('input'),
+      filter = $('select'),
+      nav = $('nav'),
+      stage = $('#stage')
+    const views = data.views,
+      byId = new Map(views.map((v) => [v.id, v]))
+    let theme = data.themes[0],
+      version = 'Current',
+      zoom = false,
+      results = []
+    let id = location.hash.slice(1) || 'state-02-voice-recording'
+    function add(parent, tag, text, click) {
+      const el = document.createElement(tag)
+      if (text) el.textContent = text
+      if (click) el.onclick = click
+      parent.append(el)
+      return el
+    }
+    function choices(selector, items, active, change) {
+      const parent = $(selector)
+      parent.replaceChildren()
+      for (const label of items) {
+        const button = add(parent, 'button', label, () => {
+          change(label)
+          render()
+        })
+        button.setAttribute('aria-pressed', label === active)
+      }
+    }
+    const changed = (v) =>
+      ['new', 'missing', 'changed'].includes(v.variants[theme]?.status)
+    function go(next, reset = false) {
+      if (reset) {
+        search.value = ''
+        filter.value = 'All'
+      }
+      id = next
+      version = 'Current'
+      if (location.hash !== '#' + id) location.hash = id
+      render()
+      nav
+        .querySelector('[aria-current=true]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    function links(label, pairs) {
+      if (!pairs.length) return
+      add($('#paths'), 'h3', label)
+      const row = add($('#paths'), 'div')
+      row.className = 'row'
+      for (const [event, target] of pairs) {
+        const button = add(row, 'button', null, () => go(target.id, true))
+        if (event) add(button, 'b', event + ' → ')
+        add(button, 'span', target.title)
+        button.title = target.id
+      }
+    }
+    function render() {
+      choices(
+        '#themes',
+        data.themes.map((t) => (t === 'light' ? 'Light' : 'Dark')),
+        theme === 'dark' ? 'Dark' : 'Light',
+        (x) => (theme = x.toLowerCase()),
+      )
+      const selected = filter.value || 'All'
+      filter.replaceChildren()
+      const groups = {
+        All: views,
+        Scenes: views.filter((v) => v.kind === 'Scene'),
+        Components: views.filter((v) => v.kind === 'Component'),
+      }
+      if (data.compare) groups.Changes = views.filter(changed)
+      for (const [name, list] of Object.entries(groups))
+        add(filter, 'option', name + ' · ' + list.length).value = name
+      filter.value = selected
+      const q = search.value.trim().toLowerCase()
+      results = groups[selected].filter(
+        (v) =>
+          v.variants[theme] &&
+          [
+            v.title,
+            v.group,
+            v.id,
+            v.source,
+            v.fixture,
+            ...Object.keys(v.actions),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+      )
+      nav.replaceChildren()
+      $('#empty').hidden = !!results.length
+      $('#detail').hidden = !results.length
+      if (!results.length) return
+      if (!results.some((v) => v.id === id)) id = results[0].id
+      if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id)
+      let last
+      for (const v of results) {
+        if (last !== v.group) add(nav, 'h3', (last = v.group))
+        const button = add(nav, 'button', v.title, () => go(v.id))
+        button.setAttribute('aria-current', v.id === id)
+        button.title = v.id
+        if (changed(v)) add(button, 'small', v.variants[theme].status)
+      }
+      const v = byId.get(id),
+        variant = v.variants[theme]
+      const { current, before, status, changedPixels } = variant
+      $('#group').textContent = v.kind + ' / ' + v.group
+      $('h1').textContent = v.title
+      $('#id').textContent = id
+      $('#source').textContent = [v.source, v.fixture]
+        .filter(Boolean)
+        .join(' · ')
+      $('#stats').textContent = [
+        status,
+        changedPixels ? changedPixels.toLocaleString() + ' px changed' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      if (!current) version = 'Baseline'
+      else if (!before) version = 'Current'
+      $('#versions').hidden = !before || !current
+      choices(
+        '#versions',
+        ['Current', 'Baseline', 'Both'],
+        version,
+        (x) => (version = x),
+      )
+      choices(
+        '#scale',
+        ['Fit', '1:1'],
+        zoom ? '1:1' : 'Fit',
+        (x) => (zoom = x === '1:1'),
+      )
+      stage.className =
+        (zoom ? 'zoom ' : '') + (version === 'Both' ? 'both ' : '') + theme
+      stage.replaceChildren()
+      for (const [label, img] of [
+        ['Baseline', before],
+        ['Current', current],
+      ]) {
+        if (!img || (version !== 'Both' && label !== version)) continue
+        const figure = add(stage, 'figure')
+        if (version === 'Both') add(figure, 'figcaption', label)
+        const el = add(figure, 'img')
+        Object.assign(el, {
+          src: img.path,
+          alt: v.title + ' · ' + theme + ' · ' + label,
+          width: img.width,
+          height: img.height,
+          loading: 'lazy',
+        })
+        $('#raw').href = img.path
+        $('#raw').textContent =
+          img.width + ' × ' + img.height + ' · ' + label + ' PNG ↗'
+      }
+      stage.scrollTo(0, 0)
+      $('#paths').replaceChildren()
+      links(
+        'Next states',
+        Object.entries(v.actions).map(([event, to]) => [event, byId.get(to)]),
+      )
+      const incoming = views.filter((w) =>
+        Object.values(w.actions).includes(id),
+      )
+      links(
+        'Arrive from',
+        incoming.map((w) => ['', w]),
+      )
+      links(
+        'Also in ' + v.group,
+        views
+          .filter(
+            (w) =>
+              w.group === v.group &&
+              w.id !== id &&
+              !incoming.includes(w) &&
+              !Object.values(v.actions).includes(w.id),
+          )
+          .map((w) => ['', w]),
+      )
+    }
+    search.oninput = filter.onchange = render
+    $('#empty button').onclick = () => go(id, true)
+    window.onhashchange = () => {
+      if (location.hash.slice(1) !== id) go(location.hash.slice(1), true)
+    }
+    window.onkeydown = (e) => {
+      if (
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.target.matches('input,select')
+      )
+        return
+      if (e.key === '/') {
+        e.preventDefault()
+        search.focus()
+        return
+      }
+      if (!results.length || !['ArrowLeft', 'ArrowRight'].includes(e.key))
+        return
+      e.preventDefault()
+      const index = results.findIndex((v) => v.id === id)
+      go(
+        results[
+          (index + (e.key === 'ArrowLeft' ? -1 : 1) + results.length) %
+            results.length
+        ].id,
+      )
+    }
+    render()
+  </script>
+</html>
