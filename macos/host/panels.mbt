@@ -960,17 +960,17 @@ fn Panels::step_tweens(self : Panels, now_s : Double) -> Unit {
   while !self.tweens.is_empty() {
     let t = self.tweens[0]
     let elapsed = (now_s - self.tween_start_s) * 1000.0
-    if elapsed < t.duration_ms {
+    if elapsed < t.duration_ms() {
       let (f, a) = t.sample(elapsed.max(0.0))
       self.apply_card(f, a)
       return
     }
     if self.tweens.length() > 1 {
-      self.tween_start_s += t.duration_ms / 1000.0
+      self.tween_start_s += t.curve.total()
       ignore(self.tweens.remove(0))
       continue
     }
-    let (f, a) = t.sample(t.duration_ms)
+    let (f, a) = t.sample(t.duration_ms())
     self.apply_card(f, a)
     self.tweens.clear()
     self.finish_tweens()
@@ -2205,15 +2205,12 @@ pub fn Panels::measure_motion_cost(
 ) -> (Double, Double, Double) {
   let rest = self.resting_card()
   let small = rest.bottom_anchored(rest.w * 0.6, rest.h * 0.5)
-  let tween : @core.Tween = {
-    from: small,
-    to: rest,
-    from_alpha: 1.0,
-    to_alpha: 1.0,
-    duration_ms: 260.0,
-    curve: EaseOut,
-    shake: false,
-  }
+  let tween = @core.plan_transition(
+      Morph,
+      current=small,
+      current_alpha=1.0,
+      target=rest,
+    )[0]
   let t0 = @QuartzCore.ca_current_media_time()
   for i in 0..<frames {
     let (f, a) = tween.sample(260.0 * i.to_double() / frames.to_double())

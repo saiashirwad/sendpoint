@@ -1262,7 +1262,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
 
     // 2. Select item 1
     play(0.45, t => {
-      let e = @core.ease_out(t)
+      let e = @core.ease_out.at(t)
       set_sel(q1_start, (q1_len.to_double() * e).round().to_int())
       cam.point_xy(@core.lerp(q1_x0, q1_x1, e), q1_y)
     })
@@ -1305,7 +1305,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     // 6. Select item 2 and type a note (⌃⌘N) directly under the passage
     cam.point_xy(q2_x0, q2_y)
     play(0.45, t => {
-      let e = @core.ease_out(t)
+      let e = @core.ease_out.at(t)
       set_sel(q2_start, (q2_len.to_double() * e).round().to_int())
       cam.point_xy(@core.lerp(q2_x0, q2_x1, e), q2_y)
     })

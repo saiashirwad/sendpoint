@@ -9,6 +9,7 @@ import {
   "opraying/ui@0.5.3",
   "opraying/reactive@0.1.4",
   "opraying/taffy@0.3.9",
+  "opraying/motion@0.3.6",
   "opraying/objc2@0.9.3",
   "saiashirwad/film@0.1.0",
 }

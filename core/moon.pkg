@@ -1,4 +1,6 @@
 import {
+  "opraying/motion/MotionCore",
+  "opraying/motion/MotionCurve",
   "opraying/speech/SpeechCore" @speech,
   "opraying/speech/SpeechText" @text,
   "moonbitlang/core/encoding/utf8",

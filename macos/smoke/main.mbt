@@ -1637,15 +1637,12 @@ fn run_frame_pacing(app : @AppKit.NSApplication) -> Unit {
       }
       // A 260ms ease-out tween sampled on these stamps: biggest per-frame
       // jump in progress (smaller = smoother; ideal is the first frame).
-      let tween : @core.Tween = {
-        from: { x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
-        to: { x: 0.0, y: 0.0, w: 460.0, h: 400.0, },
-        from_alpha: 1.0,
-        to_alpha: 1.0,
-        duration_ms: 260.0,
-        curve: EaseOut,
-        shake: false,
-      }
+      let tween = @core.plan_transition(
+          Morph,
+          current={ x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
+          current_alpha=1.0,
+          target={ x: 0.0, y: 0.0, w: 460.0, h: 400.0, },
+        )[0]
       let t0 = stamps[0]
       let mut prev = 148.0
       let mut max_step = 0.0

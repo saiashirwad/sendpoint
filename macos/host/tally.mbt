@@ -740,7 +740,7 @@ pub fn TallyView::update(
     for i in 0..<self.ticks.length() {
       let layer = self.ticks[i]
       if i == last_idx && !is_undo && pop_t < 1.0 {
-        let e = @core.ease_out(pop_t)
+        let e = @core.ease_out.at(pop_t)
         let scale = @core.lerp(@core.tally_pop_scale, 1.0, e)
         let b = layer.bounds()
         layer.set_bounds(

@@ -12,16 +12,14 @@ fn draft_mode() -> @core.Mode {
 }
 
 ///|
-test "easing curves pin their endpoints and shape" {
-  for f in [@core.ease_out, @core.ease_in] {
-    assert_true(near(f(0.0), 0.0))
-    assert_true(near(f(1.0), 1.0))
-    assert_true(near(f(-1.0), 0.0))
-    assert_true(near(f(2.0), 1.0))
+test "easing curves are exactly cubic and clamp outside 0..1" {
+  for i in -10..<=110 {
+    let t = i.to_double() / 100.0
+    let c = t.max(0.0).min(1.0)
+    let u = 1.0 - c
+    assert_true(near(@core.ease_out.at(t), 1.0 - u * u * u))
+    assert_true(near(@core.ease_in.at(t), c * c * c))
   }
-  // ease-out starts fast, ease-in starts slow
-  assert_true(@core.ease_out(0.25) > 0.25)
-  assert_true(@core.ease_in(0.25) < 0.25)
 }
 
 ///|
@@ -272,8 +270,8 @@ test "plans follow the beat timings" {
   )
   assert_eq(summon.length(), 1)
   assert_eq(summon[0].from.y, 34.0)
-  assert_eq(summon[0].duration_ms, 220.0)
-  assert_eq(summon[0].curve, @core.EaseOut)
+  assert_eq(summon[0].duration_ms(), 220.0)
+  assert_true(near(summon[0].sample(110.0).1, 0.875))
   let (f0, a0) = summon[0].sample(0.0)
   assert_eq(f0.y, 34.0)
   assert_true(near(a0, 0.0))
@@ -289,8 +287,8 @@ test "plans follow the beat timings" {
   )
   assert_eq(dismiss[0].to.y, 38.0)
   assert_eq(dismiss[0].to_alpha, 0.0)
-  assert_eq(dismiss[0].curve, @core.EaseIn)
-  assert_eq(dismiss[0].duration_ms, 160.0)
+  assert_true(near(dismiss[0].sample(80.0).1, 0.875))
+  assert_eq(dismiss[0].duration_ms(), 160.0)
 
   let collapse = @core.plan_transition(
     @core.CollapseToDeck,
@@ -299,7 +297,7 @@ test "plans follow the beat timings" {
     target=rest,
   )
   assert_eq(collapse[0].to, { x: 0.0, y: 44.0, w: 460.0, h: 8.0, })
-  assert_eq(collapse[0].duration_ms, 180.0)
+  assert_eq(collapse[0].duration_ms(), 180.0)
 
   let pill = rest.bottom_anchored(172.0, 36.0)
   let shake = @core.plan_transition(
@@ -331,7 +329,7 @@ test "reduce motion is an instant geometry change plus a fade" {
     assert_eq(plan[0].from, b)
     assert_eq(plan[0].to, b)
     assert_false(plan[0].shake)
-    assert_eq(plan[0].duration_ms, @core.reduced_fade_ms)
+    assert_eq(plan[0].duration_ms(), @core.reduced_fade_ms)
   }
   let out = @core.plan_transition(
     @core.CollapseToDeck,
@@ -356,26 +354,6 @@ test "noise gate flattens silence and rescales speech" {
   assert_true(near(@core.gate_level(1.0), 1.0))
   assert_true(near(@core.gate_level(0.6), 0.5))
   assert_true(near(@core.gate_level(0.5, floor=0.0), 0.5))
-}
-
-///|
-test "eased amplitude attacks fast, releases slower, frame-rate independent" {
-  let up = @core.ease_toward(0.0, 1.0, 60.0)
-  let down = 1.0 - @core.ease_toward(1.0, 0.0, 60.0)
-  assert_true(up > 0.6)
-  assert_true(down < 0.3)
-  assert_true(up > down)
-  // two 8ms steps == one 16ms step
-  let a = @core.ease_toward(@core.ease_toward(0.2, 0.9, 8.0), 0.9, 8.0)
-  let b = @core.ease_toward(0.2, 0.9, 16.0)
-  assert_true((a - b).abs() < 1.0e-9)
-  assert_true(near(@core.ease_toward(0.3, 0.8, 0.0), 0.3))
-  // settles
-  let mut v = 0.0
-  for _ in 0..<120 {
-    v = @core.ease_toward(v, 1.0, 16.0)
-  }
-  assert_true((v - 1.0).abs() < 1.0e-6)
 }
 
 ///|

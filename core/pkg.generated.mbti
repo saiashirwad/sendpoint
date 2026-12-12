@@ -3,6 +3,8 @@ package "texoport/sendpoint/core"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/motion/MotionCore",
+  "opraying/motion/MotionCurve",
   "opraying/speech/SpeechCore",
 }
 
@@ -25,11 +27,9 @@ pub let collapse_edge : Double
 
 pub fn compose(Array[Note]) -> String
 
-pub fn ease_in(Double) -> Double
+pub let ease_in : @MotionCore.Ease
 
-pub fn ease_out(Double) -> Double
-
-pub fn ease_toward(Double, Double, Double, attack_ms? : Double, release_ms? : Double) -> Double
+pub let ease_out : @MotionCore.Ease
 
 pub fn elapsed_label(Int32) -> String
 
@@ -361,14 +361,6 @@ pub(all) struct ConfigWarning {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum Curve {
-  Linear
-  EaseOut
-  EaseIn
-}
-pub fn Curve::at(Self, Double) -> Double
-
-#derive(Eq, @debug.Debug)
 pub(all) enum DictateInput {
   FlagsChanged(key_code~ : Int32, flags~ : Int64)
   KeyDown
@@ -684,10 +676,10 @@ pub(all) struct Tween {
   to : PanelFrame
   from_alpha : Double
   to_alpha : Double
-  duration_ms : Double
-  curve : Curve
+  curve : @MotionCurve.Curve
   shake : Bool
 }
+pub fn Tween::duration_ms(Self) -> Double
 pub fn Tween::sample(Self, Double) -> (PanelFrame, Double)
 
 #derive(Eq, @debug.Debug)

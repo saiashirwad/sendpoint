@@ -1,57 +1,28 @@
 ///|
-/// Pure motion math: easing curves, panel frame interpolation, the notice
-/// shake, and the transition classifier the macOS host turns into window
-/// tweens. Platform-free.
+/// Sendpoint's motion, on the pure core of `opraying/motion`: easing curves,
+/// panel frame interpolation, the notice shake, and the transition classifier
+/// the macOS host turns into window tweens. Platform-free.
 
 ///|
 /// Clamp `t` into `0.0..=1.0`.
 pub fn clamp01(t : Double) -> Double {
-  if t < 0.0 {
-    0.0
-  } else if t > 1.0 {
-    1.0
-  } else {
-    t
-  }
+  @MotionCore.clamp(t, 0.0, 1.0)
 }
 
 ///|
-/// Cubic ease-out: starts fast, decelerates (entrances).
-pub fn ease_out(t : Double) -> Double {
-  let u = 1.0 - clamp01(t)
-  1.0 - u * u * u
-}
+/// Cubic ease-out: starts fast, decelerates (entrances). With its handles a
+/// third and two thirds along, a Bézier's x is its own parameter, so this is
+/// exactly `1 - (1 - t)^3`; `Ease::OutCubic` is the CSS approximation.
+pub let ease_out : @MotionCore.Ease = Bezier(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0)
 
 ///|
-/// Cubic ease-in: starts slow, accelerates (exits).
-pub fn ease_in(t : Double) -> Double {
-  let t = clamp01(t)
-  t * t * t
-}
+/// Cubic ease-in, exactly `t^3`: starts slow, accelerates (exits).
+pub let ease_in : @MotionCore.Ease = Bezier(1.0 / 3.0, 0.0, 2.0 / 3.0, 0.0)
 
 ///|
 /// Linear interpolation from `a` to `b`.
 pub fn lerp(a : Double, b : Double, t : Double) -> Double {
-  a + (b - a) * t
-}
-
-///|
-/// Timing curve of one tween.
-#derive(Eq, Debug)
-pub(all) enum Curve {
-  Linear
-  EaseOut
-  EaseIn
-}
-
-///|
-/// Eased progress at normalised time `t`.
-pub fn Curve::at(self : Curve, t : Double) -> Double {
-  match self {
-    Linear => clamp01(t)
-    EaseOut => ease_out(t)
-    EaseIn => ease_in(t)
-  }
+  @MotionCore.mix(Num(a), Num(b), t).num()
 }
 
 ///|
@@ -211,19 +182,22 @@ pub fn card_by_passage(
 pub let shake_ms : Double = 360.0
 
 ///|
-let shake_keys : Array[Double] = [0.0, -4.0, 4.0, -3.0, 2.0, 0.0]
+/// Evenly spaced over `shake_ms`, linear in between.
+let shake_keys : Array[@MotionCore.Key] = {
+  let xs = [0.0, -4.0, 4.0, -3.0, 2.0, 0.0]
+  let step = shake_ms / (xs.length() - 1).to_double()
+  xs.mapi((i, x) => {
+    at: i.to_double() * step,
+    value: Set(Num(x)),
+    ease: Linear,
+  })
+}
 
 ///|
 /// Horizontal offset of the one-shot notice shake at `ms` into it: linear
 /// through -4, +4, -3, +2 and back to 0 over `shake_ms`.
 pub fn shake_offset(ms : Double) -> Double {
-  if ms <= 0.0 || ms >= shake_ms {
-    return 0.0
-  }
-  let segments = (shake_keys.length() - 1).to_double()
-  let pos = ms / shake_ms * segments
-  let i = pos.floor().to_int()
-  lerp(shake_keys[i], shake_keys[i + 1], pos - i.to_double())
+  @MotionCore.sample_keys(Position, shake_keys, ms, Num(0.0)).num()
 }
 
 ///|
@@ -311,28 +285,28 @@ pub fn classify_transition(
 }
 
 ///|
-/// One window tween: frame and alpha from/to over `duration_ms`. With
-/// `shake`, the frame holds still and wobbles horizontally instead.
+/// One window tween: frame and alpha from/to along `curve`. With `shake`,
+/// the frame holds still and wobbles horizontally instead.
 #derive(Eq, Debug)
 pub(all) struct Tween {
   from : PanelFrame
   to : PanelFrame
   from_alpha : Double
   to_alpha : Double
-  duration_ms : Double
-  curve : Curve
+  curve : @MotionCurve.Curve
   shake : Bool
+}
+
+///|
+/// When the tween has landed, on the clock `sample` takes.
+pub fn Tween::duration_ms(self : Tween) -> Double {
+  self.curve.total() * 1000.0
 }
 
 ///|
 /// Frame and alpha `elapsed_ms` into the tween (clamped to its end).
 pub fn Tween::sample(self : Tween, elapsed_ms : Double) -> (PanelFrame, Double) {
-  let t = if self.duration_ms <= 0.0 {
-    1.0
-  } else {
-    clamp01(elapsed_ms / self.duration_ms)
-  }
-  let p = self.curve.at(t)
+  let p = self.curve.progress(elapsed_ms / 1000.0)
   let frame = PanelFrame::lerp(self.from, self.to, p)
   let frame = if self.shake {
     frame.offset(shake_offset(elapsed_ms), 0.0)
@@ -367,14 +341,13 @@ pub fn plan_transition(
     a0 : Double,
     a1 : Double,
     ms : Double,
-    curve : Curve,
+    ease : @MotionCore.Ease,
   ) => {
     from,
     to,
     from_alpha: a0,
     to_alpha: a1,
-    duration_ms: ms,
-    curve,
+    curve: @MotionCurve.Curve::timing(ms / 1000.0, ease~),
     shake: false,
   }
   if reduce_motion {
@@ -389,11 +362,11 @@ pub fn plan_transition(
   match transition {
     Stay => []
     Summon =>
-      [tween(target.offset(0.0, -10.0), target, 0.0, 1.0, 220.0, EaseOut)]
-    Morph => [tween(current, target, current_alpha, 1.0, 260.0, EaseOut)]
+      [tween(target.offset(0.0, -10.0), target, 0.0, 1.0, 220.0, ease_out)]
+    Morph => [tween(current, target, current_alpha, 1.0, 260.0, ease_out)]
     ShakeThenMorph =>
       [
-        tween(current, target, current_alpha, 1.0, 260.0, EaseOut),
+        tween(current, target, current_alpha, 1.0, 260.0, ease_out),
         { ..tween(target, target, 1.0, 1.0, shake_ms, Linear), shake: true, },
       ]
     Dismiss =>
@@ -404,12 +377,12 @@ pub fn plan_transition(
           current_alpha,
           0.0,
           160.0,
-          EaseIn,
+          ease_in,
         ),
       ]
     CollapseToDeck => {
       let edge = PanelFrame::bottom_anchored(current, current.w, collapse_edge)
-      [tween(current, edge, current_alpha, 0.0, 180.0, EaseIn)]
+      [tween(current, edge, current_alpha, 0.0, 180.0, ease_in)]
     }
   }
 }
@@ -429,24 +402,6 @@ pub fn gate_level(level : Double, floor~ : Double = speech_floor) -> Double {
   } else {
     clamp01((level - floor) / (1.0 - floor))
   }
-}
-
-///|
-/// Move `current` toward `target` over `dt_ms` with exponential easing:
-/// fast attack when rising, slower release when falling. Frame-rate
-/// independent (two half steps equal one full step).
-pub fn ease_toward(
-  current : Double,
-  target : Double,
-  dt_ms : Double,
-  attack_ms~ : Double = 60.0,
-  release_ms~ : Double = 180.0,
-) -> Double {
-  if dt_ms <= 0.0 {
-    return current
-  }
-  let tau = if target > current { attack_ms } else { release_ms }
-  current + (target - current) * (1.0 - @math.exp(-dt_ms / tau))
 }
 
 ///|
