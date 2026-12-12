@@ -3,20 +3,17 @@ import {
   "opraying/speech/SpeechDetection" @detect,
   "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/string",
   "opraying/objc2/AppKit",
   "opraying/objc2/ApplicationServices",
-  "opraying/objc2/CoreFoundation",
   "opraying/objc2/CoreGraphics",
   "opraying/objc2/CoreText",
   "opraying/objc2/Foundation",
   "opraying/objc2/Objc2Runtime",
-  "opraying/objc2/QuartzCore",
   "texoport/sendpoint/core",
 }
 
 supported_targets = "native"
 
 options(
-  "native-stub": [ "speech_lock.c", "stub_element.m" ],
+  "native-stub": [ "speech_lock.c" ],
 )

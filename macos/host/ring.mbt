@@ -68,7 +68,7 @@ pub fn element_at(
   y : Double,
   allow_enhanced_ui~ : Bool = true,
 ) -> @core.ElementAnchor? {
-  match @sys.sp_element_at(x, y, point_deadline_s, allow_enhanced_ui~) {
+  match @ax.element_at(x, y, deadline_s=point_deadline_s, allow_enhanced_ui~) {
     Some(hit) => @core.element_anchor(app=hit.app, hit.chain)
     None => None
   }
@@ -102,11 +102,7 @@ pub fn element_tab_line(
   anchor : @core.ElementAnchor,
   screens~ : Array[@core.PanelFrame],
 ) -> @core.PanelFrame? {
-  guard @core.approx_selection_rects(Some(anchor.frame), None)
-    is Some((_, last)) else {
-    return None
-  }
-  let line = to_appkit_frame(last)
+  let line = to_appkit_frame(anchor.frame.approx_last_line())
   let usable = @core.approx_underline_usable(
     last_line=line,
     source_h=anchor.frame.h,

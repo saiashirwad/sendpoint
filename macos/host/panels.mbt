@@ -2302,7 +2302,7 @@ pub fn Panels::close(self : Panels) -> Unit {
   if self.rail is Some(rail) {
     rail.close()
   }
-  @sys.sp_restore_enhanced_ui()
+  @ax.restore_enhanced_ui()
   self.underline.close()
   self.ring.close()
   if self.aim_timer is Some(t) {

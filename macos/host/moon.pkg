@@ -3,6 +3,8 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/double",
   "moonbitlang/core/math",
+  "saiashirwad/ax/AxCore" @axcore,
+  "saiashirwad/ax/AxMacOS" @ax,
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
   "texoport/sendpoint/macos/sys",

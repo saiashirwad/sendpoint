@@ -7,9 +7,9 @@
 ///|
 pub struct SelectionRail {
   /// Selection bounding box and last-line rect (top-left origin) of the current note.
-  priv mut geometry : @sys.SelectionGeometry?
+  priv mut geometry : @axcore.SelectionGeometry?
   /// Retained Accessibility element captured with `geometry`, reused on follow refreshes.
-  priv mut target : @sys.SelectionTarget?
+  priv mut target : @ax.SelectionTarget?
   /// Whether `AXEnhancedUserInterface` opt-in is allowed by config.
   priv mut allow_enhanced_ui : Bool
   /// Media-time deadline while waiting for exact bounds after enabling
@@ -52,14 +52,14 @@ pub fn reset_rail_query_counts() -> Unit {
 
 ///|
 fn to_appkit_frame_with_h(
-  r : @core.AxRect,
+  r : @axcore.Rect,
   screen_h : Double,
 ) -> @core.PanelFrame {
   { x: r.x, y: screen_h - r.y - r.h, w: r.w, h: r.h, }
 }
 
 ///|
-fn to_appkit_frame(r : @core.AxRect) -> @core.PanelFrame {
+fn to_appkit_frame(r : @axcore.Rect) -> @core.PanelFrame {
   to_appkit_frame_with_h(r, primary_screen_height())
 }
 
@@ -72,20 +72,32 @@ fn SelectionRail::drop_target(self : SelectionRail) -> Unit {
 }
 
 ///|
+/// Read the frontmost app's selection afresh, keeping its AX element only when
+/// there is something to follow: geometry, or exact bounds on their way.
+/// Returns whether they are.
+fn SelectionRail::read_selection(
+  self : SelectionRail,
+) -> (@axcore.SelectionGeometry?, Bool) {
+  self.drop_target()
+  let found = @ax.selection(allow_enhanced_ui=self.allow_enhanced_ui)
+  self.target = found.target
+  if found.geometry is None && !found.awaiting_exact {
+    self.drop_target()
+  }
+  (found.geometry, found.awaiting_exact)
+}
+
+///|
 /// Snapshot the frontmost app's selection and retain its AX element for cheap
 /// follow refreshes; call before the card takes focus.
 pub fn SelectionRail::capture(
   self : SelectionRail,
   allow_enhanced_ui~ : Bool = true,
 ) -> Unit {
-  self.drop_target()
   self.allow_enhanced_ui = allow_enhanced_ui
   rail_capture_count.val += 1
-  let (geom, target, awaiting_exact) = @sys.sp_selection_capture(
-    allow_enhanced_ui~,
-  )
+  let (geom, awaiting_exact) = self.read_selection()
   self.geometry = geom
-  self.target = target
   self.awaiting_exact_until = if awaiting_exact {
     @QuartzCore.ca_current_media_time() + await_exact_window_s
   } else {
@@ -170,31 +182,18 @@ pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
   rail_refresh_count.val += 1
   let next = match self.target {
     Some(t) => {
-      let (rg, _, aborted) = t.refresh()
-      match rg {
-        Some(g) => Some(g)
-        None =>
-          if !aborted && awaiting && self.geometry is None {
-            // Still waiting for Chromium's debounce on a live element; avoid
-            // repeated full captures.
-            None
-          } else {
-            self.drop_target()
-            let (g, fresh_target, _) = @sys.sp_selection_capture(
-              allow_enhanced_ui=self.allow_enhanced_ui,
-            )
-            self.target = fresh_target
-            g
-          }
+      let again = t.refresh()
+      if again.geometry is Some(_) {
+        again.geometry
+      } else if !again.stopped && awaiting && self.geometry is None {
+        // Still waiting for Chromium's debounce on a live element; avoid
+        // repeated full captures.
+        None
+      } else {
+        self.read_selection().0
       }
     }
-    None => {
-      let (g, fresh_target, _) = @sys.sp_selection_capture(
-        allow_enhanced_ui=self.allow_enhanced_ui,
-      )
-      self.target = fresh_target
-      g
-    }
+    None => self.read_selection().0
   }
   match next {
     Some(g) => {

@@ -1,57 +1,5 @@
 ///|
-/// Tests for pure approximate selection geometry and `PassageTie` policy.
-
-///|
-test "approx_selection_rects handles single-line and multi-line element frames" {
-  // Single-line element (< 30 pt tall): bounds and last_line both equal frame.
-  let short_el : @core.AxRect = { x: 100.0, y: 200.0, w: 240.0, h: 21.0, }
-  assert_eq(
-    @core.approx_selection_rects(Some(short_el), Some(short_el)),
-    Some((short_el, short_el)),
-  )
-
-  // Tall element (>= 30 pt tall): last_line is a 20 pt strip at its bottom edge.
-  let tall_el : @core.AxRect = { x: 467.0, y: 232.0, w: 1061.0, h: 73.0, }
-  assert_eq(
-    @core.approx_selection_rects(Some(tall_el), Some(tall_el)),
-    Some((tall_el, { x: 467.0, y: 285.0, w: 1061.0, h: 20.0, })),
-  )
-
-  // Boundary at exactly 30 pt uses the 20 pt bottom strip.
-  let boundary : @core.AxRect = { x: 10.0, y: 50.0, w: 120.0, h: 30.0, }
-  assert_eq(boundary.approx_last_line(), {
-    x: 10.0,
-    y: 60.0,
-    w: 120.0,
-    h: 20.0,
-  })
-}
-
-///|
-test "approx_selection_rects unions distinct start and end element frames" {
-  let start_el : @core.AxRect = { x: 120.0, y: 100.0, w: 300.0, h: 22.0, }
-  let end_el : @core.AxRect = { x: 80.0, y: 180.0, w: 400.0, h: 48.0, }
-  assert_eq(
-    @core.approx_selection_rects(Some(start_el), Some(end_el)),
-    Some(
-      (
-        { x: 80.0, y: 100.0, w: 400.0, h: 128.0, },
-        { x: 80.0, y: 208.0, w: 400.0, h: 20.0, },
-      ),
-    ),
-  )
-
-  // Missing one endpoint falls back to the other; missing both returns None.
-  assert_eq(
-    @core.approx_selection_rects(Some(start_el), None),
-    Some((start_el, start_el)),
-  )
-  assert_eq(
-    @core.approx_selection_rects(None, Some(end_el)),
-    Some((end_el, { x: 80.0, y: 208.0, w: 400.0, h: 20.0, })),
-  )
-  assert_eq(@core.approx_selection_rects(None, None), None)
-}
+/// Tests for `PassageTie` and voice-tab placement policy.
 
 ///|
 test "PassageTie separates beside_passage (exact only) from uses_underline" {
