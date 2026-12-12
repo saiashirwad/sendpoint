@@ -16,13 +16,6 @@ let active_event_queue : Ref[@Objc2Runtime.MainThreadEventQueue?] = {
 }
 
 ///|
-let always_editable_bundle_ids : Array[String] = [
-  "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "org.alacritty",
-  "net.kovidgoyal.kitty", "com.github.wez.wezterm", "dev.warp.Warp-Stable", "com.microsoft.VSCode",
-  "com.todesktop.230313mzl4w4u92", "dev.zed.Zed",
-]
-
-///|
 fn init {
   match @Foundation.NSBundle::main_bundle().resource_path() {
     Some(res) => ignore(@CoreText.ct_register_fonts_in_dir("\{res}/Fonts"))
@@ -97,53 +90,10 @@ pub fn sp_ax_trusted(prompt : Bool) -> Bool {
 }
 
 ///|
-pub fn sp_ax_is_editable_focused() -> Bool {
-  if !@ApplicationServices.ax_check_process_trusted() {
-    return true
-  }
-  match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
-    Some(front) => {
-      match front.bundle_identifier() {
-        Some(bid) =>
-          for prefix in always_editable_bundle_ids {
-            if bid == prefix || bid.has_prefix(prefix) {
-              return true
-            }
-          }
-        None => ()
-      }
-      @ApplicationServices.ax_focused_element_is_editable(
-        pid=front.process_identifier(),
-        timeout_sec=0.1,
-      )
-    }
-    None => @ApplicationServices.ax_focused_element_is_editable(timeout_sec=0.1)
-  }
-}
-
-///|
 pub fn sp_selection_read() -> String? {
   @ApplicationServices.ax_focused_selection_or_empty(
     pid=frontmost_pid(),
     timeout_sec=0.1,
-  )
-}
-
-///|
-pub fn sp_held_modifiers() -> Bool {
-  let flags = @CoreGraphics.cg_held_modifiers()
-  flags.contains(@CoreGraphics.CGEventFlags::mask_control()) ||
-  flags.contains(@CoreGraphics.CGEventFlags::mask_alternate()) ||
-  flags.contains(@CoreGraphics.CGEventFlags::mask_shift())
-}
-
-///|
-pub fn sp_post_command_key(keycode : Int32) -> Unit {
-  ignore(
-    @CoreGraphics.cg_post_key_combo(
-      keycode.to_uint16(),
-      @CoreGraphics.CGEventFlags::mask_command(),
-    ),
   )
 }
 

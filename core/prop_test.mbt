@@ -118,7 +118,7 @@ test "prop: stack_json lossless round-trip" {
 ///|
 fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
   let id = @core.StackId::all()[pos_mod(n, @core.stack_count)]
-  match pos_mod(tag, 26) {
+  match pos_mod(tag, 28) {
     0 => @core.Capture(selection=text, aim=Off)
     1 => @core.SpeakDown(selection=text, now_ms=n.to_int64(), aim=Off)
     2 => @core.Quoted(text)
@@ -144,6 +144,8 @@ fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
     22 => @core.EditVoicePreview
     23 => @core.DiscardVoicePreview
     24 => @core.MeterTick(0.5)
+    25 => @core.PasteSent(pos_mod(n, 5))
+    26 => @core.PasteRefused(pos_mod(n, 5), FocusChanged)
     _ =>
       @core.VoiceChanged(if n % 2 == 0 { @core.Ready } else { @core.Preparing })
   }

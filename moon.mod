@@ -15,4 +15,5 @@ import {
   "opraying/motion@0.3.6",
   "opraying/objc2@0.9.3",
   "saiashirwad/film@0.1.0",
+  "saiashirwad/text-input@0.1.0",
 }

@@ -7,16 +7,18 @@ pub struct StatusMenu {
   priv tray : @AppKit.SystemTrayItem
   priv mut shown_key : String
   priv on_event : (@core.Event) -> Unit
+  priv on_paste : () -> Unit
   priv on_quit : () -> Unit
 }
 
 ///|
 pub fn StatusMenu::new(
   on_event~ : (@core.Event) -> Unit,
+  on_paste~ : () -> Unit,
   on_quit~ : () -> Unit,
 ) -> StatusMenu {
   let tray = @AppKit.SystemTrayItem::new(title="✎")
-  { tray, shown_key: "", on_event, on_quit, }
+  { tray, shown_key: "", on_event, on_paste, on_quit, }
 }
 
 ///|
@@ -84,11 +86,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
 
   let paste_item = self.tray.add_menu_item(
     "Paste \{world.active.name()}",
-    fn(_item) {
-      (self.on_event)(
-        @core.Paste(target_editable=@sys.sp_ax_is_editable_focused()),
-      )
-    },
+    fn(_item) { (self.on_paste)() },
     enabled=active_count > 0 && world.mode == Idle,
   )
   if world.record.config.key(Paste) is Some(shortcut) {

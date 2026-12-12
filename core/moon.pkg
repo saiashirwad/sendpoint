@@ -2,6 +2,7 @@ import {
   "opraying/motion/MotionCore",
   "opraying/motion/MotionCurve",
   "saiashirwad/hotkeys/Hotkeys" @hotkeys,
+  "saiashirwad/text-input/TextInput" @input,
   "opraying/speech/SpeechCore" @speech,
   "opraying/speech/SpeechText" @text,
   "moonbitlang/core/encoding/utf8",

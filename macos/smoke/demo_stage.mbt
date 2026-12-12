@@ -1354,7 +1354,7 @@ fn run_film_demo(app : @AppKit.NSApplication, out_base : String) -> Unit {
     )
     let mut exported = ""
     for eff in effects {
-      if eff is @core.PasteText(md) {
+      if eff is @core.PasteText(md, ..) {
         exported = md
       }
     }

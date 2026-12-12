@@ -12,9 +12,16 @@ pub(open) trait Host {
   /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
   fn mic_warm(Self, Bool) -> Unit
   fn reload_voice_model(Self, @core.VoiceModel) -> Unit
-  fn paste_text(Self, String) -> Unit
+  /// Insert text into the focused field, and report once what became of it.
+  fn paste_text(Self, String, (@input.Outcome) -> Unit) -> Unit
+  /// The same for dictated text, which only goes to the app that had focus at
+  /// the last `begin_dictation`.
+  fn type_text(Self, String, (@input.Outcome) -> Unit) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
+  /// Remember the focused app for `type_text`, and answer like
+  /// `is_editable_focused`.
+  fn begin_dictation(Self) -> Bool
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
@@ -27,16 +34,23 @@ pub struct LiveHost {
   priv timers : Timers
   priv mut speech_timer : @Foundation.NSTimer?
   priv mut emit : (@core.Event) -> Unit
+  priv focus : &@input.FocusContext
+  priv injector : @input.Injector
+  priv mut dictating : @input.Target?
 }
 
 ///|
 pub fn LiveHost::new(timers : Timers) -> LiveHost {
+  let focus = @mac_input.MacFocus::new(types_anywhere~)
   {
     panels: None,
     status_menu: None,
     timers,
     speech_timer: None,
     emit: fn(_) { () },
+    focus,
+    injector: @mac_input.injector(focus~),
+    dictating: None,
   }
 }
 
@@ -158,18 +172,48 @@ pub impl Host for LiveHost with fn reload_voice_model(self, model) {
 }
 
 ///|
-pub impl Host for LiveHost with fn paste_text(self, text) {
-  paste_text_with_restore(text, self.timers)
+pub impl Host for LiveHost with fn paste_text(self, text, on_done) {
+  self.injector.insert(text, on_done)
 }
 
 ///|
-pub impl Host for LiveHost with fn copy_text(_self, text) {
-  copy_text_to_clipboard(text)
+pub impl Host for LiveHost with fn type_text(self, text, on_done) {
+  self.injector.insert(text, into?=self.dictating, on_done)
 }
 
 ///|
-pub impl Host for LiveHost with fn is_editable_focused(_self) -> Bool {
-  @sys.sp_ax_is_editable_focused()
+pub impl Host for LiveHost with fn copy_text(self, text) {
+  self.injector.write(text, on_done=fn(ok) {
+    if !ok {
+      @sys.sp_eprintln("clipboard: copying the text failed")
+    }
+  })
+}
+
+///|
+pub impl Host for LiveHost with fn is_editable_focused(self) -> Bool {
+  takes_text(self.focus.focus())
+}
+
+///|
+pub impl Host for LiveHost with fn begin_dictation(self) -> Bool {
+  let focus = self.focus.focus()
+  self.dictating = Some(focus.target.any_field())
+  takes_text(focus)
+}
+
+///|
+/// Quote the focused app's selection by copying it, for apps that don't report
+/// it. ⌘C is sent before this returns, while the app still has the keyboard.
+pub fn LiveHost::copy_selection(
+  self : LiveHost,
+  on_quote : (String) -> Unit,
+) -> Unit {
+  self.injector.copy_selection(fn(copied) {
+    if copied is Text(text, _) {
+      on_quote(text)
+    }
+  })
 }
 
 ///|

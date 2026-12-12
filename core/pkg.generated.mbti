@@ -7,6 +7,7 @@ import {
   "opraying/motion/MotionCurve",
   "opraying/speech/SpeechCore",
   "saiashirwad/hotkeys/Hotkeys",
+  "saiashirwad/text-input/TextInput",
 }
 
 // Values
@@ -371,7 +372,8 @@ pub(all) enum Effect {
   MicStop(take~ : Int32, cuts~ : Array[Int32])
   MicCancel
   ReloadVoiceModel(@SpeechCore.VoiceModel)
-  PasteText(String)
+  PasteText(String, paste~ : Int32)
+  TypeText(String)
   CopyText(String)
   Save
   SaveConfig
@@ -425,6 +427,9 @@ pub(all) enum Event {
   DetachNoteExcerpt(index~ : Int32)
   DeleteNote(index~ : Int32)
   Paste(target_editable~ : Bool)
+  PasteSent(Int32)
+  PasteRefused(Int32, @TextInput.Refusal)
+  TypeRefused(String, @TextInput.Refusal)
   UndoPaste
   Clear
   Configure(Config)
@@ -634,6 +639,7 @@ pub(all) struct Undo {
   stack : StackId
   notes : Array[Note]
   cleared : Bool
+  sending : Int32?
 }
 
 #derive(Eq, @debug.Debug)

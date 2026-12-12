@@ -8,8 +8,6 @@ import {
 }
 
 // Values
-pub fn sp_ax_is_editable_focused() -> Bool
-
 pub fn sp_ax_trusted(Bool) -> Bool
 
 pub fn sp_element_at(Double, Double, Double, allow_enhanced_ui? : Bool, pid? : Int32) -> ElementHit?
@@ -22,15 +20,11 @@ pub fn sp_exit(Int32) -> Unit
 
 pub fn sp_frontmost_pid() -> Int32
 
-pub fn sp_held_modifiers() -> Bool
-
 pub fn sp_keys_bind(FixedArray[@Hotkeys.Shortcut?]) -> Unit
 
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
 pub fn sp_own_pid() -> Int32
-
-pub fn sp_post_command_key(Int32) -> Unit
 
 pub fn sp_restore_enhanced_ui() -> Unit
 

@@ -3,6 +3,7 @@ members = [
   "./vendor/mbt-speech",
   "./vendor/mbt-hotkeys",
   "./vendor/mbt-hotkeys/HotkeysMacOS",
+  "./vendor/mbt-text-input",
   "./vendor/mbt-ui-native",
   "./vendor/mbt-ui",
   "./vendor/mbt-ui-host",

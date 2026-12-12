@@ -26,9 +26,11 @@ fn main {
   )
   live.set_panels(panels)
 
-  let status_menu = @host.StatusMenu::new(on_event=fn(ev) { ctrl.send(ev) }, on_quit=fn() {
-    app.terminate()
-  })
+  let status_menu = @host.StatusMenu::new(
+    on_event=fn(ev) { ctrl.send(ev) },
+    on_paste=fn() { ctrl.paste() },
+    on_quit=fn() { app.terminate() },
+  )
   live.set_status_menu(status_menu)
 
   @sys.sp_on_native_event(fn(ev) {
@@ -38,13 +40,7 @@ fn main {
           action,
           down,
           fn() { @sys.sp_selection_read() },
-          fn() {
-            @host.copy_selection_fallback(
-              0.3,
-              fn(q) { ctrl.send(@core.Quoted(q)) },
-              timers,
-            )
-          },
+          fn() { live.copy_selection(fn(q) { ctrl.send(@core.Quoted(q)) }) },
           point=fn() {
             @host.element_at_pointer(
               allow_enhanced_ui=ctrl.world.record.config.browser_enhanced_accessibility,
