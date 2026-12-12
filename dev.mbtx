@@ -9,7 +9,7 @@ import {
 
 ///|
 /// Sendpoint automation:
-///   moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]
+///   moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|audio-eval|package> [args...]
 
 ///|
 let app_name = "Sendpoint"
@@ -226,6 +226,72 @@ async fn cmd_fetch_vendor() -> Unit {
     ])
     @fs.write_text(sherpa_stamp, sherpa_version, create_mode=CreateOrTruncate)
   }
+}
+
+///|
+let silero_v4_url = "https://github.com/snakers4/silero-vad/raw/v4.0/files/silero_vad.onnx"
+
+///|
+let silero_v4_sha256 = "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28"
+
+///|
+/// Compare the shipped audio code with candidate libraries (tools/audio-eval).
+/// Candidates stay under .build/: the app does not depend on them. Opens no
+/// microphone, plays nothing, shows no window.
+async fn cmd_audio_eval(sections : Array[String]) -> Unit {
+  ensure_vendor()
+  let deps = ".build/audio-eval/deps"
+  @fs.mkdir(deps, recursive=true, allow_existing=true)
+  for pin in ([
+    ("opraying/mbt-webaudio", "642461f5ef7b79b68213887233053cc4475503e4"),
+    ("wangguanghua2099/moon-silero-vad", "3c3e4cf165f56635e8ec96b50339b18cd6f0b58a"),
+    ("yzy726/MoonSRC", "2471c55cd0f30bc6c2dcb3fbac6148bc4c3e6895"),
+  ] : Array[(String, String)]) {
+    let name = pin.0.split("/").collect()[1]
+    git_pin("\{deps}/\{name}", "https://github.com/\{pin.0}.git", pin.1)
+  }
+  // Only the platform-free packages are compared. The backends would pull in
+  // four platform binding modules.
+  let web = "\{deps}/mbt-webaudio"
+  for dir in [
+    "WebAudioApple", "WebAudioLinux", "WebAudioWin32", "WebAudioAndroid",
+    "WebAudioBrowser", "tests", "examples",
+  ] {
+    @fs.remove("\{web}/\{dir}", recursive=true, allow_missing=true)
+  }
+  let web_mod = @fs.read_text("\{web}/moon.mod")
+  let kept = web_mod
+    .split("\n")
+    .filter(fn(l) { !l.trim().has_prefix("\"opraying/") })
+    .map(fn(l) { l.to_owned() })
+    .collect()
+    .join("\n")
+  @fs.write_text("\{web}/moon.mod", kept, create_mode=CreateOrTruncate)
+
+  let model = "\{deps}/silero_vad_v4.onnx"
+  if !@fs.exists(model) {
+    sh("curl", ["-fsSL", "-o", model, silero_v4_url])
+  }
+  if !out("shasum", ["-a", "256", model]).has_prefix(silero_v4_sha256) {
+    fail("\{model} is not the pinned Silero v4.0 model")
+  }
+
+  let tool = "tools/audio-eval"
+  // Finds tool/compat/windows.h for moon-silero-vad's Windows-only C.
+  let env = Map([("CPATH", @fs.realpath("\{tool}/compat"))])
+  sh("moon", ["test", "--target", "native", "."], extra_env=env, cwd=tool)
+  sh("moon", ["build", "--target", "native", "--release", "."], extra_env=env, cwd=tool)
+  // A partial run never replaces the full results.
+  let results = if sections.is_empty() {
+    "\{tool}/RESULTS.md"
+  } else {
+    ".build/audio-eval/partial.md"
+  }
+  sh(
+    "\{tool}/_build/native/release/build/texoport/sendpoint_audio_eval/sendpoint_audio_eval.exe",
+    [results, ..sections],
+  )
+  println("Wrote \{results}; every transcript is in .build/audio-eval/transcripts.tsv")
 }
 
 ///|
@@ -473,7 +539,7 @@ async fn cmd_package(raw_version : String) -> Unit {
 async fn main {
   let args = @env.args()
   guard args.length() >= 2 else {
-    fail("usage: moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]")
+    fail("usage: moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|audio-eval|package> [args...]")
     return
   }
   match args[1] {
@@ -485,6 +551,7 @@ async fn main {
     "install" => cmd_install()
     "uninstall" => cmd_uninstall()
     "fetch-vendor" => cmd_fetch_vendor()
+    "audio-eval" => cmd_audio_eval(args[2:].to_owned())
     "package" => {
       guard args.length() >= 3 else {
         fail("usage: moon run dev.mbtx package VERSION")
