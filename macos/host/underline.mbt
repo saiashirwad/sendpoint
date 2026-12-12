@@ -782,25 +782,9 @@ pub fn PassageUnderline::capture_png(
     return false
   }
   if self.view is Some(view) && view.ink.layer() is Some(layer) {
-    // Captures skip running animations: show the tab at rest.
-    layer.remove_all_animations()
-    layer.set_opacity(1.0)
+    settle_layer(layer)
   }
-  content.layout_subtree_if_needed()
-  let bounds = content.bounds()
-  guard content.bitmap_image_rep_for_caching_display_in_rect(bounds)
-    is Some(rep) else {
-    return false
-  }
-  content.cache_display_in_rect(bounds, to_bitmap_image_rep=rep)
-  guard rep.representation_using_type(
-      @AppKit.NSBitmapImageFileType::png(),
-      properties=@Foundation.NSDictionary::new(),
-    )
-    is Some(png) else {
-    return false
-  }
-  png.write_to_file(path, atomically=true)
+  view_bitmap(content) is Some(rep) && write_png(rep, path)
 }
 
 ///|

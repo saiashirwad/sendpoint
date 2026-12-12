@@ -1519,21 +1519,13 @@ pub fn EdgeTally::capture_png(self : EdgeTally, path : String) -> Bool {
   }
   if self.view is Some(view) {
     if view.root.layer() is Some(layer) {
-      layer.remove_all_animations()
-      layer.set_opacity(1.0)
+      settle_layer(layer)
     }
     for t in view.ticks {
-      t.remove_all_animations()
-      t.set_opacity(1.0)
+      settle_layer(t)
     }
   }
-  content.layout_subtree_if_needed()
-  let bounds = content.bounds()
-  guard content.bitmap_image_rep_for_caching_display_in_rect(bounds)
-    is Some(rep) else {
-    return false
-  }
-  content.cache_display_in_rect(bounds, to_bitmap_image_rep=rep)
+  guard view_bitmap(content) is Some(rep) else { return false }
 
   if self.slips_shown &&
     self.slips_win is Some(slips_win) &&
@@ -1542,14 +1534,10 @@ pub fn EdgeTally::capture_png(self : EdgeTally, path : String) -> Bool {
       ignore(slips_win.make_first_responder(None))
     }
     if self.slips_root_view is Some(rv) && rv.layer() is Some(layer) {
-      layer.remove_all_animations()
-      layer.set_opacity(1.0)
+      settle_layer(layer)
     }
-    slips_content.layout_subtree_if_needed()
-    let sb = slips_content.bounds()
-    if slips_content.bitmap_image_rep_for_caching_display_in_rect(sb)
-      is Some(slips_rep) {
-      slips_content.cache_display_in_rect(sb, to_bitmap_image_rep=slips_rep)
+    if view_bitmap(slips_content) is Some(slips_rep) {
+      let sb = slips_content.bounds()
       let wf = win.frame()
       let sf = slips_win.frame()
       let dst = @CoreFoundation.CGRect::new(
@@ -1577,15 +1565,7 @@ pub fn EdgeTally::capture_png(self : EdgeTally, path : String) -> Bool {
       }
     }
   }
-
-  guard rep.representation_using_type(
-      @AppKit.NSBitmapImageFileType::png(),
-      properties=@Foundation.NSDictionary::new(),
-    )
-    is Some(png) else {
-    return false
-  }
-  png.write_to_file(path, atomically=true)
+  write_png(rep, path)
 }
 
 ///|

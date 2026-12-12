@@ -447,24 +447,9 @@ pub fn ElementRing::stage(
 pub fn ElementRing::capture_png(self : ElementRing, path : String) -> Bool {
   guard self.parts is Some(p) else { return false }
   if p.ink.layer() is Some(layer) {
-    layer.remove_all_animations()
-    layer.set_opacity(1.0)
+    settle_layer(layer)
   }
-  p.content.layout_subtree_if_needed()
-  let bounds = p.content.bounds()
-  guard p.content.bitmap_image_rep_for_caching_display_in_rect(bounds)
-    is Some(rep) else {
-    return false
-  }
-  p.content.cache_display_in_rect(bounds, to_bitmap_image_rep=rep)
-  guard rep.representation_using_type(
-      @AppKit.NSBitmapImageFileType::png(),
-      properties=@Foundation.NSDictionary::new(),
-    )
-    is Some(png) else {
-    return false
-  }
-  png.write_to_file(path, atomically=true)
+  view_bitmap(p.content) is Some(rep) && write_png(rep, path)
 }
 
 ///|
