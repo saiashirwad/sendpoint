@@ -1,24 +1,165 @@
 ///|
 /// Slim escape-hatch menu bar item: active stack switcher, Paste, Undo Paste,
-/// and native Settings.
+/// Settings, and the preferences and history controls the Settings card does
+/// not hold.
 
 ///|
 pub struct StatusMenu {
   priv tray : @AppKit.SystemTrayItem
   priv mut shown_key : String
+  /// The submenus' items, kept until the next rebuild.
+  priv submenu_subs : Array[@Objc2Runtime.Subscription]
+  /// What could not be imported or read at launch.
+  priv problems : Array[@store.Problem]
   priv on_event : (@core.Event) -> Unit
   priv on_paste : () -> Unit
+  priv on_dialog : (MenuDialog) -> Unit
   priv on_quit : () -> Unit
 }
 
 ///|
+/// A dialog the menu asks for. The app opens it once the menu's own action is
+/// over, since the menu may be rebuilt while the dialog is up.
+pub(all) enum MenuDialog {
+  EditReplacements
+  ConfirmDeleteHistory
+}
+
+///|
 pub fn StatusMenu::new(
+  problems~ : Array[@store.Problem],
   on_event~ : (@core.Event) -> Unit,
   on_paste~ : () -> Unit,
+  on_dialog~ : (MenuDialog) -> Unit,
   on_quit~ : () -> Unit,
 ) -> StatusMenu {
   let tray = @AppKit.SystemTrayItem::new(title="✎")
-  { tray, shown_key: "", on_event, on_paste, on_quit, }
+  {
+    tray,
+    shown_key: "",
+    submenu_subs: [],
+    problems,
+    on_event,
+    on_dialog,
+    on_paste,
+    on_quit,
+  }
+}
+
+///|
+/// The settings the Settings card has no row for.
+pub fn preferences_menu(
+  config : @core.Config,
+  on_event~ : (@core.Event) -> Unit,
+  on_dialog~ : (MenuDialog) -> Unit,
+  subs~ : Array[@Objc2Runtime.Subscription],
+) -> @AppKit.NSMenu {
+  let menu = @AppKit.NSMenu::new_popup()
+  add_toggle(
+    menu,
+    config,
+    KeepMicWarm,
+    "Keep Microphone Ready Between Takes",
+    "Each take then starts with the sound from just before the key went down.",
+    on_event~,
+    subs~,
+  )
+  add_toggle(
+    menu,
+    config,
+    RemoveFillers,
+    "Remove Filler Words",
+    "Leaves um and uh out of English transcripts.",
+    on_event~,
+    subs~,
+  )
+  add_toggle(
+    menu,
+    config,
+    BrowserAccessibility,
+    "Find Exact Positions in Browsers",
+    "Turns on a browser's accessibility mode when it doesn't say where the selected text is.",
+    on_event~,
+    subs~,
+  )
+  menu.add_separator()
+  subs.push(
+    menu.add_action_item("Edit Replacements…", _ => {
+      on_dialog(EditReplacements)
+    }),
+  )
+  menu
+}
+
+///|
+/// Transcription history: whether it is kept, and deleting it.
+pub fn history_menu(
+  config : @core.Config,
+  on_event~ : (@core.Event) -> Unit,
+  on_dialog~ : (MenuDialog) -> Unit,
+  subs~ : Array[@Objc2Runtime.Subscription],
+) -> @AppKit.NSMenu {
+  let menu = @AppKit.NSMenu::new_popup()
+  add_toggle(
+    menu,
+    config,
+    KeepHistory,
+    "Keep Transcription History",
+    "Saves the text of everything you speak, dictation included, on this Mac only. Never audio.",
+    on_event~,
+    subs~,
+  )
+  menu.add_separator()
+  subs.push(
+    menu.add_action_item("Delete History…", _ => {
+      on_dialog(ConfirmDeleteHistory)
+    }),
+  )
+  menu
+}
+
+///|
+fn add_toggle(
+  menu : @AppKit.NSMenu,
+  config : @core.Config,
+  toggle : @core.Toggle,
+  title : String,
+  help : String,
+  on_event~ : (@core.Event) -> Unit,
+  subs~ : Array[@Objc2Runtime.Subscription],
+) -> Unit {
+  let on = config.toggle(toggle)
+  subs.push(
+    menu.add_action_item(
+      title,
+      _ => on_event(@core.SetToggle(toggle, !on)),
+      checked=on,
+    ),
+  )
+  if menu.item_with_title(title) is Some(item) {
+    item.set_tool_tip(Some(@Foundation.NSString::of(help)))
+  }
+}
+
+///|
+fn StatusMenu::add_submenu(
+  self : StatusMenu,
+  title : String,
+  submenu : @AppKit.NSMenu,
+) -> Unit {
+  let item = @AppKit.NSMenuItem::alloc().init_with_title(
+    title,
+    action=None,
+    key_equivalent="",
+  )
+  item.set_submenu(Some(submenu))
+  self.tray.ensure_menu().add_item(item)
+}
+
+///|
+/// A line the menu only shows.
+fn StatusMenu::add_warning(self : StatusMenu, text : String) -> Unit {
+  ignore(self.tray.add_menu_item("⚠︎ \{text}", _ => (), enabled=false))
 }
 
 ///|
@@ -42,7 +183,13 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   } else {
     "✎"
   }
-  self.tray.set_title(title)
+  self.tray.set_title(
+    if world.storage_problem is Some(_) {
+      "\{title} ⚠︎"
+    } else {
+      title
+    },
+  )
 
   let ax_trusted = @sys.sp_ax_trusted(false)
   let has_undo = world.undo is Some(_)
@@ -61,13 +208,31 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
       None => key_buf.write_string("none,")
     }
   }
+  let config = world.record.config
+  key_buf.write_string(
+    "|\{config.keep_mic_warm}\{config.remove_fillers}\{config.browser_enhanced_accessibility}\{config.keep_history}|\{world.storage_problem.unwrap_or("")}",
+  )
   let next_key = key_buf.to_string()
   guard next_key != self.shown_key else { return }
   self.shown_key = next_key
 
   self.tray.clear_menu()
+  for sub in self.submenu_subs {
+    sub.cancel()
+  }
+  self.submenu_subs.clear()
   let menu = self.tray.ensure_menu()
   menu.set_autoenables_items(false)
+
+  if world.storage_problem is Some(reason) {
+    self.add_warning("Not saving: \{reason}")
+  }
+  for problem in self.problems {
+    self.add_warning(problem.notice)
+  }
+  if world.storage_problem is Some(_) || !self.problems.is_empty() {
+    self.tray.add_separator()
+  }
 
   let review_label = if active_count == 1 {
     "Review 1 note…"
@@ -131,6 +296,24 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
       "Settings…",
       fn(_item) { (self.on_event)(@core.ToggleSettings) },
       key_equivalent=",",
+    ),
+  )
+  self.add_submenu(
+    "More Settings",
+    preferences_menu(
+      config,
+      on_event=self.on_event,
+      on_dialog=self.on_dialog,
+      subs=self.submenu_subs,
+    ),
+  )
+  self.add_submenu(
+    "History",
+    history_menu(
+      config,
+      on_event=self.on_event,
+      on_dialog=self.on_dialog,
+      subs=self.submenu_subs,
     ),
   )
 

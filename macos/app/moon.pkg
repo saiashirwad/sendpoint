@@ -4,6 +4,7 @@ import {
   "texoport/sendpoint/core",
   "texoport/sendpoint/macos/sys",
   "texoport/sendpoint/macos/host",
+  "texoport/sendpoint/macos/store",
   "opraying/objc2/AppKit",
 }
 

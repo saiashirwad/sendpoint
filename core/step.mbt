@@ -55,7 +55,7 @@ fn draft_to_note(draft : Draft) -> Note {
     Element(el) => Element(el)
     Free | Seeking => Free
   }
-  Note::new(anchor~, body=trimmed(draft.body))
+  Note::new(id=draft.note_id, anchor~, body=trimmed(draft.body))
 }
 
 ///|
@@ -66,8 +66,7 @@ fn perform_paste(
 ) -> (World, Array[Effect]) {
   guard !w.sending() else { return (w, []) }
   let (w1, committed) = match draft_opt {
-    Some(d) if d.has_content() =>
-      (w.with_active_stack(fn(s) { s.push_note(draft_to_note(d)) }), true)
+    Some(d) if d.has_content() => (w.keep_notes([draft_to_note(d)]), true)
     _ => (w, false)
   }
   let cur = w1.active_stack()
@@ -112,6 +111,15 @@ fn perform_paste(
 /// Whether a paste is on its way to the app.
 fn World::sending(self : World) -> Bool {
   self.undo is Some({ sending: Some(_), .. })
+}
+
+///|
+/// Preserve pending notes if another save runs before paste delivery.
+pub fn World::persisted_stacks(self : World) -> FixedArray[Stack] {
+  guard self.undo is Some(undo) && undo.sending is Some(_) else {
+    return self.record.stacks
+  }
+  put_back(self, undo).record.stacks
 }
 
 ///|
@@ -198,12 +206,9 @@ fn handle_final(
   let preview = fn(notes : Array[Note]) {
     let first = w.active_stack().notes.length()
     let next_seq = w.toast_seq + 1
-    let next_w = w.with_active_stack(fn(s) {
-      Stack::with_notes(s.notes + notes)
-    })
     (
       {
-        ..next_w,
+        ..w.keep_notes(notes),
         toast_seq: next_seq,
         mode: VoicePreview(
           stack=w.active,
@@ -418,7 +423,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
             Element(el) => Target::Element(el)
             Free => Target::Free
           }
-          let draft = Draft::new(target~, body=note.body)
+          let draft = Draft::new(target~, body=note.body, note_id=note.id)
           Some(
             (
               {
@@ -533,7 +538,7 @@ fn step_drafting(
     Commit => {
       let has_content = draft.has_content()
       let next_w = if has_content {
-        w.with_active_stack(fn(s) { s.push_note(draft_to_note(draft)) })
+        w.keep_notes([draft_to_note(draft)])
       } else {
         w
       }
@@ -905,18 +910,6 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       effs.push(CopyText(text))
       (next_w, effs)
     }
-    Configure(cfg) => {
-      let keys_changed = cfg.keys != w.record.config.keys
-      let model_changed = cfg.voice_model != w.record.config.voice_model
-      let effs : Array[Effect] = []
-      if keys_changed {
-        effs.push(BindKeys)
-      }
-      if model_changed && w.voice != NotLoaded {
-        effs.push(ReloadVoiceModel(cfg.voice_model))
-      }
-      ({ ..w, record: { ..w.record, config: cfg, }, }, effs)
-    }
     SetShortcut(action, shortcut) => {
       let config = w.record.config.set(action, shortcut)
       guard config.keys != w.record.config.keys else { return (w, []) }
@@ -956,6 +949,18 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
         [ReloadVoiceModel(model), SaveConfig],
       )
     }
+    SetToggle(toggle, on) => {
+      guard on != w.record.config.toggle(toggle) else { return (w, []) }
+      let config = w.record.config.with_toggle(toggle, on)
+      ({ ..w, record: { ..w.record, config, }, }, [SaveConfig])
+    }
+    SetReplacements(replacements) => {
+      guard replacements != w.record.config.replacements else { return (w, []) }
+      let config = w.record.config.with_replacements(replacements)
+      ({ ..w, record: { ..w.record, config, }, }, [SaveConfig])
+    }
+    DeleteHistory => (w, [DeleteHistory])
+    StorageChanged(problem) => ({ ..w, storage_problem: problem, }, [])
     ShowNotice(message) => {
       // Only where nothing is open to lose: a resting card, or Settings
       // over an empty draft (where config changes are made).
@@ -1011,8 +1016,9 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
       _ => None
     }
   }
-  match mode_result {
+  let (next_w, effects) = match mode_result {
     Some(res) => res
     None => step_shared(w, event)
   }
+  (next_w, effects + history_effects(w, event, next_w))
 }

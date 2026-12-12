@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint/macos/store"
+
+import {
+  "moonbitlang/core/debug",
+  "texoport/sendpoint/core",
+}
+
+// Values
+pub fn database_path(String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror StoreError {
+  NotOpen
+  Directory(String)
+  Sqlite(String)
+  NewerVersion(Int32)
+  NotOurs
+}
+pub impl Show for StoreError
+
+// Types and methods
+pub struct Opened {
+  store : Store
+  record : @core.Record
+  next_note : Int64
+  first_run : Bool
+  failure : StoreError?
+  problems : Array[Problem]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Problem {
+  notice : String
+  detail : String
+}
+
+pub struct Store {
+  // private fields
+}
+pub fn Store::close(Self) -> Unit
+pub fn Store::delete_history(Self) -> Unit raise StoreError
+pub fn Store::log_notes(Self, @core.NoteEvent, Array[Int64], app~ : String, now~ : Int64) -> Unit raise StoreError
+pub fn Store::log_take(Self, @core.TakeRecord, started_at~ : Int64, duration_ms~ : Int64, app~ : String) -> Unit raise StoreError
+pub fn Store::open(data_dir~ : String, config_path~ : String, defaults~ : @core.Config, now~ : Int64) -> Opened
+pub fn Store::save_config(Self, @core.Config) -> Unit raise StoreError
+pub fn Store::save_notes(Self, FixedArray[@core.Stack], now~ : Int64) -> Unit raise StoreError
+
+// Type aliases
+
+// Traits

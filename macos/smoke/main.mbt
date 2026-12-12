@@ -103,6 +103,11 @@ impl @host.Host for MockHost with fn begin_dictation(self) -> Bool {
 }
 
 ///|
+impl @host.Host for MockHost with fn front_app(_self) -> String {
+  "Safari"
+}
+
+///|
 impl @host.Host for MockHost with fn bind_keys(self, _keys) {
   self.bound = true
 }
@@ -132,6 +137,46 @@ fn smoke_require(cond : Bool, root : String, message : String) -> Unit {
 }
 
 ///|
+/// Open the smoke database as a new launch would.
+fn smoke_open(root : String) -> @store.Opened {
+  @store.Store::open(
+    data_dir="\{root}/notes",
+    config_path="\{root}/config.toml",
+    defaults=@core.Config::default(),
+    now=@host.now_ms(),
+  )
+}
+
+///|
+/// The queues and settings a new launch would load.
+fn stored(root : String) -> @core.Record {
+  let opened = smoke_open(root)
+  opened.store.close()
+  opened.record
+}
+
+///|
+/// One text column of a query on the smoke database, opened read-only as an
+/// agent would while the app has it open.
+fn smoke_query(root : String, sql : String) -> Array[String] {
+  let out : Array[String] = []
+  try {
+    let db = @Sqlite3.Database::open_readonly(
+      @store.database_path("\{root}/notes"),
+    )
+    defer db.close()
+    let statement = db.prepare(sql)
+    defer statement.finalize()
+    while statement.step() {
+      out.push(statement.column_text(0))
+    }
+  } catch {
+    err => smoke_require(false, root, "query failed: \{err}")
+  }
+  out
+}
+
+///|
 fn run_integration_smoke(args : Array[String]) -> Unit {
   if args.length() != 2 || args[1] != "--integration-smoke" {
     @sys.sp_eprintln("Invalid integration smoke arguments")
@@ -155,48 +200,54 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     }
   }
 
-  let seed_notes : Array[@core.Note] = [
-    @core.Note::new(anchor=Passage("Seed quote"), body="Seed body"),
-  ]
-  @host.write_text_atomic(
-    @host.stack_path(data_dir, sid(0)),
-    @core.stack_json(seed_notes),
-  ) catch {
-    err => smoke_require(false, root, "seed stack write: \{err}")
-  }
-
-  let initial_config =
+  // Files from before the database, to be imported.
+  let old_stack =
+    #|{"version":1,"notes":[{"anchor":{"passage":"Seed quote"},"body":"Seed body"}]}
+    #|
+  let old_config =
     #|[keys]
     #|note = ""
     #|[voice]
     #|model = "parakeet-unified-en-0.6b-int8"
     #|
-  @host.write_text_atomic(config_path, initial_config) catch {
-    err => smoke_require(false, root, "initial config write: \{err}")
+  for
+    file in [("\{data_dir}/stack-1.json", old_stack), (config_path, old_config)] {
+    @host.write_text_atomic(file.0, file.1) catch {
+      err => smoke_require(false, root, "old file write: \{err}")
+    }
   }
 
   let mock = MockHost::new()
-  let ctrl = @host.AppController::new(data_dir~, config_path~, host=mock)
+  let opened = smoke_open(root)
+  let ctrl = @host.AppController::new(opened, host=mock)
+  ctrl.report(opened)
   let selection_val : Ref[String?] = { val: Some("Selected passage"), }
 
-  // 1. Launch load (notes)
+  // 1. Launch imports the old files and says nothing when all is well
   smoke_require(
-    ctrl.world.stack(sid(0)).notes == seed_notes,
+    ctrl.world.stack(sid(0)).notes ==
+    [@core.Note::new(id=1L, anchor=Passage("Seed quote"), body="Seed body")] &&
+    ctrl.world.mode == Idle &&
+    ctrl.world.storage_problem is None,
     root,
-    "launch load notes",
+    "launch imports the old notes",
   )
 
-  // 2. Startup config load
-  ignore(ctrl.load_config_once())
-  smoke_require(mock.bound, root, "startup config load and key binding")
+  // 2. Startup settings
+  smoke_require(
+    ctrl.world.record.config.key(Note) is None &&
+    ctrl.world.record.config.key(Speak) is Some(_) &&
+    !ctrl.world.record.config.keep_history,
+    root,
+    "launch imports the old settings, with history off",
+  )
 
   // 3. Typing note persists to disk
   ctrl.on_key(Note, true, fn() { selection_val.val }, fn() { () })
   ctrl.send(@core.Edit("Typed note"))
   ctrl.send(@core.Commit)
   smoke_require(
-    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
-    ctrl.world.stack(sid(0)).notes,
+    stored(root).stacks[0].notes == ctrl.world.stack(sid(0)).notes,
     root,
     "typed note persisted",
   )
@@ -277,7 +328,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.on_key(Paste, true, fn() { selection_val.val }, fn() { () })
   smoke_require(
     mock.pasted == [expected_paste] &&
-    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.is_empty() &&
+    stored(root).stacks[0].notes.is_empty() &&
     ctrl.world.undo is Some(_),
     root,
     "paste with archive and persisted clear",
@@ -295,7 +346,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(
     ctrl.world.stack(sid(0)).notes.length() == 2 &&
     ctrl.world.mode is @core.Notice(_, ..) &&
-    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.length() == 2 &&
+    stored(root).stacks[0].notes.length() == 2 &&
     mock.copied == [expected_paste, expected_paste],
     root,
     "refused paste keeps the notes",
@@ -345,9 +396,10 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.Final(take=take1, heard=true, ["Spoken note"]))
   smoke_require(
-    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes ==
+    stored(root).stacks[0].notes ==
     [
       @core.Note::new(
+        id=3L,
         anchor=Passage("Fallback speech quote"),
         body="Spoken note",
       ),
@@ -362,6 +414,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.stack(sid(0)).notes ==
     [
       @core.Note::new(
+        id=3L,
         anchor=Passage("Fallback speech quote"),
         body="Spoken note fixed",
       ),
@@ -437,7 +490,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.Final(take=take3, heard=true, ["Rename this"]))
   smoke_require(
-    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.last() is Some(n) &&
+    stored(root).stacks[0].notes.last() is Some(n) &&
     n.element() == Some(aimed) &&
     n.body == "Rename this",
     root,
@@ -445,7 +498,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.Cancel)
 
-  // 8. Native Settings: SetShortcut + SetVoiceModel write config.toml directly
+  // 8. Native Settings: SetShortcut + SetVoiceModel are stored
   let expected_note_opt : @core.Shortcut? = Some(
     @core.Shortcut::parse("ctrl+cmd+n"),
   ) catch {
@@ -453,34 +506,199 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   }
   ctrl.send(@core.SetVoiceModel(Qwen3))
   ctrl.send(@core.SetShortcut(@core.Note, expected_note_opt))
-  let (saved_cfg, _) = @core.parse_config(
-    @host.read_text_file(config_path).unwrap_or(""),
-  )
+  let saved_cfg = stored(root).config
   smoke_require(
+    mock.bound &&
     mock.reloaded_models == [Qwen3] &&
     saved_cfg.voice_model == Qwen3 &&
     saved_cfg.key(Note) == expected_note_opt,
     root,
-    "native settings saved to config.toml",
+    "native settings saved",
+  )
+  smoke_require(
+    @host.read_text_file(config_path) == Some(old_config) &&
+    @host.read_text_file("\{data_dir}/stack-1.json") == Some(old_stack),
+    root,
+    "the old files are never written",
   )
 
-  // A config.toml changed on disk is never overwritten by a settings save.
-  let edited_config = @host.read_text_file(config_path).unwrap_or("") +
-    "# edited by hand\n"
-  @host.write_text_atomic(config_path, edited_config) catch {
-    err => smoke_require(false, root, "external config write: \{err}")
+  // 9. The menu bar's settings and history items, without showing a menu
+  // (their actions go through the shared application).
+  ignore(
+    @AppKit.ns_app().set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
+  let dialogs : Array[@host.MenuDialog] = []
+  let press = (menu : (@core.Config) -> @AppKit.NSMenu, title : String) => {
+    let built = menu(ctrl.world.record.config)
+    let index = built.index_of_item_with_title(title)
+    smoke_require(index >= 0L, root, "menu item \{title}")
+    built.perform_action_for_item_at_index(index)
   }
-  ctrl.send(@core.SetShortcut(@core.Clear, expected_note_opt))
+  let subs = []
+  let preferences = config => {
+    @host.preferences_menu(
+      config,
+      on_event=ev => ctrl.send(ev),
+      on_dialog=d => dialogs.push(d),
+      subs~,
+    )
+  }
+  let history = config => {
+    @host.history_menu(
+      config,
+      on_event=ev => ctrl.send(ev),
+      on_dialog=d => dialogs.push(d),
+      subs~,
+    )
+  }
+  press(preferences, "Keep Microphone Ready Between Takes")
+  press(preferences, "Remove Filler Words")
+  press(preferences, "Find Exact Positions in Browsers")
+  press(preferences, "Edit Replacements…")
+  press(history, "Delete History…")
   smoke_require(
-    @host.read_text_file(config_path) == Some(edited_config),
+    dialogs is [EditReplacements, ConfirmDeleteHistory],
     root,
-    "settings save leaves a config changed on disk alone",
+    "menu dialogs asked for",
+  )
+  let (alert, text_view) = @host.replacements_alert("teh = the", problem=None)
+  smoke_require(
+    text_view.as_nstext().string() == "teh = the" && alert.buttons().len() == 2,
+    root,
+    "replacements editor holds the text",
+  )
+  ctrl.send(@core.SetReplacements([("teh", "the")]))
+  let toggled = stored(root).config
+  smoke_require(
+    !toggled.keep_mic_warm &&
+    !toggled.remove_fillers &&
+    !toggled.browser_enhanced_accessibility &&
+    toggled.replacements == [("teh", "the")],
+    root,
+    "menu bar settings saved",
+  )
+
+  // 10. History: nothing until it is turned on, text kept while it is, gone
+  // when deleted
+  let count_history = "SELECT (SELECT count(*) FROM takes) || '/' || (SELECT count(*) FROM take_parts) || '/' || (SELECT count(*) FROM note_events)"
+  smoke_require(
+    smoke_query(root, count_history) == ["0/0/0"],
+    root,
+    "no history while it is off",
+  )
+  press(history, "Keep Transcription History")
+  ctrl.send(@core.VoiceChanged(@core.Ready))
+  selection_val.val = Some("A passage")
+  ctrl.on_key(Speak, true, fn() { selection_val.val }, fn() { () }, ts_ms=1L)
+  ctrl.on_key(Speak, false, fn() { selection_val.val }, fn() { () }, ts_ms=900L)
+  ctrl.send(@core.Final(take=ctrl.world.take, heard=true, ["teh point"]))
+  ctrl.on_key(Paste, true, fn() { selection_val.val }, fn() { () })
+  smoke_require(
+    smoke_query(
+      root, "SELECT t.app || '|' || t.dest || '|' || t.outcome || '|' || p.quote || '|' || p.raw || '|' || p.final || '|' || group_concat(e.kind || ':' || e.app, ',' ORDER BY e.id) FROM takes t JOIN take_parts p ON p.take_id = t.id JOIN note_events e USING (note_id)",
+    ) ==
+    [
+      "Safari|queue|kept|A passage|teh point|the point|created:Safari,pasted:Safari",
+    ],
+    root,
+    "a take is kept with its passage, raw and final text, and its note's fate",
+  )
+  ctrl.send(@core.Cancel)
+  mock.paste_outcome = NotSent(FocusChanged, Untouched)
+  ctrl.send(@core.DictateDown(now_ms=1000L, target_editable=true))
+  ctrl.send(@core.DictateUp(now_ms=1900L))
+  ctrl.send(@core.Final(take=ctrl.world.take, heard=true, ["redirected"]))
+  smoke_require(
+    smoke_query(root, "SELECT outcome FROM takes WHERE dest='dictation'") ==
+    ["copied"] &&
+    mock.copied.last() == Some("redirected"),
+    root,
+    "refused dictation records the clipboard fallback",
+  )
+  ctrl.send(@core.Cancel)
+  press(history, "Keep Transcription History")
+  ctrl.send(@core.Capture(selection="", aim=Off))
+  ctrl.send(@core.Edit("after"))
+  ctrl.send(@core.Commit)
+  smoke_require(
+    smoke_query(root, "SELECT count(*) FROM takes") == ["2"] &&
+    smoke_query(root, "SELECT count(*) FROM note_events WHERE kind = 'created'") ==
+    ["1"],
+    root,
+    "turning history off keeps what is there and adds nothing",
+  )
+  ctrl.send(@core.DeleteHistory)
+  smoke_require(
+    smoke_query(root, count_history) == ["0/0/0"] &&
+    ctrl.world.mode is Notice("History deleted", ..) &&
+    stored(root).stacks[0].notes.map(n => n.body) == ["after"],
+    root,
+    "deleting history leaves the queues",
+  )
+
+  // 11. A write that fails is shown, and the next success writes it all
+  let blocker = @Sqlite3.Database::open(@store.database_path(data_dir)) catch {
+    err => {
+      smoke_require(false, root, "second connection: \{err}")
+      return
+    }
+  }
+  let lock = (sql : String) => {
+    blocker.exec(sql) catch {
+      err => smoke_require(false, root, "\{sql}: \{err}")
+    }
+  }
+  lock("BEGIN IMMEDIATE")
+  ctrl.send(@core.EditNote(index=0, body="unsaved"))
+  smoke_require(
+    ctrl.world.storage_problem is Some(_) &&
+    ctrl.world.mode is Notice(_, ..) &&
+    ctrl.world.stack(sid(0)).notes[0].body == "unsaved",
+    root,
+    "a failed save is shown and keeps the note",
+  )
+  lock("ROLLBACK")
+  blocker.close()
+  ctrl.send(@core.SetAppearance(Dark))
+  smoke_require(
+    ctrl.world.storage_problem is None &&
+    stored(root).stacks[0].notes.map(n => n.body) == ["unsaved"] &&
+    stored(root).config.appearance == Dark,
+    root,
+    "the next write that works saves what could not be",
+  )
+
+  // 12. A damaged database is left alone, and the app says so
+  let bad_root = "\{root}/bad"
+  let bad_db = @store.database_path("\{bad_root}/notes")
+  @host.write_text_atomic(bad_db, "not a database") catch {
+    err => smoke_require(false, root, "damaged database: \{err}")
+  }
+  let bad = smoke_open(bad_root)
+  let bad_ctrl = @host.AppController::new(bad, host=MockHost::new())
+  bad_ctrl.report(bad)
+  smoke_require(
+    bad_ctrl.world.mode is Notice(_, ..) &&
+    bad_ctrl.world.storage_problem is Some(_),
+    root,
+    "a database that cannot be opened is shown at launch",
+  )
+  bad_ctrl.send(@core.Capture(selection="", aim=Off))
+  bad_ctrl.send(@core.Edit("in memory"))
+  bad_ctrl.send(@core.Commit)
+  smoke_require(
+    bad_ctrl.world.stack(sid(0)).notes.length() == 1 &&
+    @host.read_text_file(bad_db) == Some("not a database"),
+    root,
+    "a damaged database is never written over",
   )
 
   smoke_require(mock.renders > 10, root, "renders occurred")
   @host.rm_rf(root)
   println(
-    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings)",
+    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings, import, history, storage failures)",
   )
   @sys.sp_exit(0)
 }
@@ -2246,7 +2464,7 @@ fn with_preview(
 ) -> @core.World {
   let index = w.active_stack().notes.length()
   {
-    ..w.with_active_stack(fn(s) { s.push_note(note) }),
+    ..w.keep_notes([note]),
     mode: @core.VoicePreview(stack=w.active, index~, preview_id~),
   }
 }

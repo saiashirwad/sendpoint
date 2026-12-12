@@ -1,5 +1,6 @@
 ///|
-/// Snapshot tests for Sendpoint config and markdown parsers.
+/// Shortcut parsing, and the readers for the files imported from before the
+/// database. The sample files are what that version wrote.
 
 ///|
 test "Shortcut::parse valid and invalid inputs" {
@@ -31,19 +32,9 @@ test "Shortcut::parse valid and invalid inputs" {
 }
 
 ///|
-test "format_config and parse_config round-trip" {
-  let opt_space = try! @core.Shortcut::parse("opt+space")
-  let cfg = @core.Config::default()
-    .set(Speak, Some(opt_space))
-    .with_voice_model(Qwen3)
-    .with_browser_enhanced_accessibility(false)
-    .with_keep_mic_warm(false)
-    .with_remove_fillers(false)
-    .with_replacements([("git hub", "GitHub"), ("say \"hi\" = x", "hi")])
-  let formatted = @core.format_config(cfg)
-  inspect(
-    formatted,
-    content=(
+test "parse_config reads a whole config.toml" {
+  let (parsed, warnings) = @core.parse_config(
+    (
       #|[keys]
       #|note = "ctrl+cmd+n"
       #|speak = "opt+space"
@@ -70,9 +61,19 @@ test "format_config and parse_config round-trip" {
       #|
     ),
   )
-  let (parsed, warnings) = @core.parse_config(formatted)
-  assert_eq(parsed, cfg)
+  let opt_space = try! @core.Shortcut::parse("opt+space")
+  assert_eq(
+    parsed,
+    @core.Config::default()
+    .set(Speak, Some(opt_space))
+    .with_voice_model(Qwen3)
+    .with_toggle(BrowserAccessibility, false)
+    .with_toggle(KeepMicWarm, false)
+    .with_toggle(RemoveFillers, false)
+    .with_replacements([("git hub", "GitHub"), ("say \"hi\" = x", "hi")]),
+  )
   assert_true(warnings.is_empty())
+  assert_false(parsed.keep_history)
 }
 
 ///|
@@ -202,69 +203,69 @@ test "parse_config reports warnings for bad lines and lets the newest duplicate 
 }
 
 ///|
-test "stack_json round-trips passages, free notes and awkward text" {
-  let notes : Array[@core.Note] = [
-    @core.Note::new(
-      anchor=Passage("line one\n\n  indented"),
-      body="thought\n\nsecond paragraph",
-    ),
-    @core.Note::new(body="Check alignment"),
-    @core.Note::new(anchor=Passage("just a quote")),
-    @core.Note::new(body="---\n\\---\n_No notes yet._\n> not a quote \"q\" \\"),
-    @core.Note::new(anchor=Passage("real quote"), body="---"),
-  ]
-  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
-}
-
-///|
-test "stack_json layout" {
-  inspect(
-    @core.stack_json([]),
-    content=(
-      #|{
-      #|  "version": 1,
-      #|  "notes": []
-      #|}
-      #|
-    ),
-  )
-  inspect(
-    @core.stack_json([
-      @core.Note::new(anchor=Passage("q"), body="b"),
-      @core.Note::new(body="free"),
-    ]),
-    content=(
-      #|{
-      #|  "version": 1,
-      #|  "notes": [
-      #|    {
-      #|      "anchor": {
-      #|        "passage": "q"
-      #|      },
-      #|      "body": "b"
-      #|    },
-      #|    {
-      #|      "anchor": "free",
-      #|      "body": "free"
-      #|    }
-      #|  ]
-      #|}
-      #|
-    ),
-  )
-}
-
-///|
-test "stack_json: a passage that looks like an element stays a passage" {
-  let notes : Array[@core.Note] = [
-    @core.Note::new(
-      anchor=Passage(
-        "Element: Helium · button \"Share\"\napp: x\nrole: button",
+test "parse_stack_json reads a whole stack file" {
+  let text =
+    #|{
+    #|  "version": 1,
+    #|  "notes": [
+    #|    {
+    #|      "anchor": {
+    #|        "passage": "line one\n\n  indented"
+    #|      },
+    #|      "body": "thought\n\n> \"q\" \\"
+    #|    },
+    #|    {
+    #|      "anchor": "free",
+    #|      "body": "free"
+    #|    },
+    #|    {
+    #|      "anchor": {
+    #|        "element": {
+    #|          "app": "Helium",
+    #|          "role": "button",
+    #|          "label": "Share",
+    #|          "window": "Repo",
+    #|          "help": "",
+    #|          "page": "https://example.com",
+    #|          "link": "",
+    #|          "file": "",
+    #|          "dom": "#share",
+    #|          "frame": [
+    #|            1.5,
+    #|            2,
+    #|            30,
+    #|            12.25
+    #|          ]
+    #|        }
+    #|      },
+    #|      "body": ""
+    #|    }
+    #|  ]
+    #|}
+    #|
+  let share : @core.ElementAnchor = {
+    app: "Helium",
+    role: "button",
+    label: "Share",
+    window: "Repo",
+    help: "",
+    page: "https://example.com",
+    link: "",
+    file: "",
+    dom: "#share",
+    frame: { x: 1.5, y: 2.0, w: 30.0, h: 12.25, },
+  }
+  assert_eq(
+    @core.parse_stack_json(text),
+    Ok([
+      @core.Note::new(
+        anchor=Passage("line one\n\n  indented"),
+        body="thought\n\n> \"q\" \\",
       ),
-      body="body",
-    ),
-  ]
-  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
+      @core.Note::new(body="free"),
+      @core.Note::new(anchor=Element(share)),
+    ]),
+  )
 }
 
 ///|
@@ -325,8 +326,6 @@ test "dictate key: defaults to right option, empty turns it off, unknown warns" 
   )
   assert_eq(left.dictate, Some(RightOption))
   assert_eq(left_warnings.length(), 1)
-  let (back, _) = @core.parse_config(@core.format_config(off))
-  assert_eq(back.dictate, None)
 }
 
 ///|
@@ -391,13 +390,4 @@ test "Config::set is newest wins and names the action it displaced" {
   assert_eq(warnings, [
     { line: 3, message: "shortcut cmd+e moved to 'clear'; cleared on 'speak'", },
   ])
-}
-
-///|
-test "a written config parses back without warnings" {
-  let sc = @core.Shortcut::parse("cmd+e")
-  let cfg = @core.Config::default().set(Note, Some(sc)).set(Speak, None)
-  let (back, warnings) = @core.parse_config(@core.format_config(cfg))
-  assert_eq(warnings, [])
-  assert_eq(back.keys, cfg.keys)
 }

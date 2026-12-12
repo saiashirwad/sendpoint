@@ -38,6 +38,16 @@ pub fn sp_frontmost_pid() -> Int32 {
 }
 
 ///|
+/// The name of the app in front, or "" when that is Sendpoint or unknown.
+pub fn sp_frontmost_name() -> String {
+  match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
+    Some(app) if app.process_identifier() != sp_own_pid() =>
+      app.localized_name().map(n => n.to_string()).unwrap_or("")
+    _ => ""
+  }
+}
+
+///|
 pub fn sp_own_pid() -> Int32 {
   @Foundation.NSProcessInfo::process_info().process_identifier()
 }

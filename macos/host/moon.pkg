@@ -12,6 +12,7 @@ import {
   "texoport/sendpoint/core",
   "opraying/colors/Colors",
   "texoport/sendpoint/ui",
+  "texoport/sendpoint/macos/store",
   "texoport/sendpoint/macos/sys",
   "opraying/ui-native/UiNative",
   "opraying/ui-native/UiNativeReconciler",

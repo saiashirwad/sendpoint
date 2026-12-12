@@ -136,9 +136,7 @@ test "card_app unified panel headless tests" {
   )
 
   let world_preview : @core.World = {
-    ..world_empty.with_active_stack(fn(s) {
-      s.push_note(@core.Note::new(body="Spoken preview text"))
-    }),
+    ..world_empty.keep_notes([@core.Note::new(body="Spoken preview text")]),
     mode: VoicePreview(
       stack=sid(0),
       index=world_empty.stack(sid(0)).notes.length(),
@@ -445,7 +443,7 @@ test "beside a passage, preview and voice setup are the note" {
     body="Ship it on Friday",
   )
   let preview : @core.World = {
-    ..base.with_active_stack(fn(s) { s.push_note(note) }),
+    ..base.keep_notes([note]),
     mode: VoicePreview(
       stack=@core.StackId::from_int(0).unwrap(),
       index=0,

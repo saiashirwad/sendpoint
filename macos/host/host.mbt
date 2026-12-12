@@ -22,6 +22,8 @@ pub(open) trait Host {
   /// Remember the focused app for `type_text`, and answer like
   /// `is_editable_focused`.
   fn begin_dictation(Self) -> Bool
+  /// The name of the app in front, for the history; "" when unknown.
+  fn front_app(Self) -> String
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
@@ -214,6 +216,11 @@ pub fn LiveHost::copy_selection(
       on_quote(text)
     }
   })
+}
+
+///|
+pub impl Host for LiveHost with fn front_app(_self) -> String {
+  @sys.sp_frontmost_name()
 }
 
 ///|

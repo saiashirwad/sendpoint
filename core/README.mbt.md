@@ -1,7 +1,7 @@
 # Sendpoint Core
 
-Pure, platform-free state machine, configuration parser, and JSON stack
-storage for Sendpoint.
+Pure, platform-free state machine, settings, and the column forms of notes
+and settings for Sendpoint. The database itself is `macos/store`.
 
 ## Quick start
 
@@ -14,35 +14,36 @@ test "capture, edit, and commit a note" {
   let (w3, fx) = @core.step(w2, @core.Commit)
   assert_eq(w3.mode, @core.Idle)
   assert_eq(w3.active_stack().notes, [
-    @core.Note::new(anchor=Passage("let x = 1"), body="Check invariant"),
+    @core.Note::new(id=1L, anchor=Passage("let x = 1"), body="Check invariant"),
   ])
   assert_eq(fx, [@core.Save])
 }
 ```
 
-## Typed shortcuts and config
+## Typed shortcuts and settings
 
 ```mbt check
 ///|
-test "parse shortcut and round-trip config" {
+test "parse a shortcut and round-trip the settings rows" {
   let sc = @core.Shortcut::parse("ctrl+cmd+n")
   assert_eq(sc.label(), "⌃⌘N")
   assert_eq(sc.format(), "ctrl+cmd+n")
-  let cfg = @core.Config::default()
-  let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
-  assert_eq(parsed, cfg)
-  assert_true(warnings.is_empty())
+  let cfg = @core.Config::default().with_toggle(RemoveFillers, false)
+  let mut back = @core.Config::default()
+  for row in cfg.rows() {
+    back = back.with_row(row.0, row.1).unwrap()
+  }
+  assert_eq(back, cfg)
 }
 ```
 
-## Stack storage (JSON)
+## Note columns
 
 ```mbt check
 ///|
-test "stack JSON round-trip" {
-  let notes : Array[@core.Note] = [
-    @core.Note::new(anchor=Passage("quoted line"), body="---\n_No notes yet._"),
-  ]
-  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
+test "an anchor and its columns" {
+  let anchor : @core.Anchor = Passage("quoted line")
+  assert_eq(anchor.columns().kind, "passage")
+  assert_eq(anchor.columns().anchor(), Some(anchor))
 }
 ```

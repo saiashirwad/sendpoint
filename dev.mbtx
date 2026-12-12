@@ -19,7 +19,7 @@ let bundle_id = "app.sendpoint"
 
 ///|
 let moon_pkgs : Array[String] = [
-  "core", "ui", "macos/sys", "macos/host", "macos/app", "macos/smoke",
+  "core", "ui", "macos/store", "macos/sys", "macos/host", "macos/app", "macos/smoke",
 ]
 
 ///|
@@ -52,7 +52,7 @@ async fn sh(
   extra_env? : Map[String, String],
   cwd? : StringView,
 ) -> Unit {
-  let _ = @process.run(prog, args, extra_env?, cwd?, stdout=Inherit, stderr=Inherit)
+  let _ = @process.run(prog, args, extra_env?, cwd?, stdout=Inherit, stderr=Inherit, accepted_exit_code=fn(code) { code == 0 })
 }
 
 ///|
@@ -239,7 +239,7 @@ async fn cmd_check() -> Unit {
     group.spawn_bg(async fn() {
       sh("moon", ["fmt", "--check", ..pkgs])
       sh("moon", ["check", "--deny-warn", "--target", "native", ..pkgs], extra_env=mac)
-      sh("moon", ["test", "--target", "native", "core", "ui", "macos/host"], extra_env=mac)
+      sh("moon", ["test", "--target", "native", "core", "ui", "macos/host", "macos/store"], extra_env=mac)
       sh("moon", ["check", "--deny-warn", "--target", "js", "core", "ui"], extra_env=js)
       sh("moon", ["test", "--target", "js", "core", "ui"], extra_env=js)
       sh("moon", ["info", "--target", "native", ..pkgs], extra_env=mac)

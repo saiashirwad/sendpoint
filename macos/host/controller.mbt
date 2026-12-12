@@ -2,17 +2,19 @@
 /// Sendpoint application controller generic over `Host`.
 
 ///|
+/// The take being spoken, as its history row needs it.
+priv struct TakeClock {
+  started_at : Int64
+  mut stopped_at : Int64?
+  app : String
+}
+
+///|
 pub struct AppController[H] {
   mut world : @core.World
-  data_dir : String
-  config_path : String
-  /// What each stack file held when we last read or wrote it. `None`: the
-  /// file could not be read as a stack nor moved aside, so it is never saved
-  /// over.
-  stack_files : FixedArray[String?]
-  /// What config.toml held when we last read or wrote it (`None`: no file).
-  /// A save finding anything else on disk leaves the file alone.
-  mut config_text : String?
+  priv store : @store.Store
+  priv mut clock : TakeClock
+  priv mut history_epoch : Int32
   host : H
 }
 
@@ -22,136 +24,74 @@ pub fn now_ms() -> Int64 {
 }
 
 ///|
-pub fn stack_path(data_dir : String, id : @core.StackId) -> String {
-  "\{data_dir}/stack-\{id.index() + 1}.json"
-}
-
-///|
-pub fn[H] AppController::stack_path_in(
-  self : AppController[H],
-  id : @core.StackId,
-) -> String {
-  stack_path(self.data_dir, id)
-}
-
-///|
-pub fn load_world_from_disk(
-  data_dir : String,
-) -> (@core.World, FixedArray[String?]) {
-  let stack_files = FixedArray::make(@core.stack_count, Some(""))
-  let mut world = @core.World::default()
-  for id in @core.StackId::all() {
-    let path = stack_path(data_dir, id)
-    if read_text_file(path) is Some(text) {
-      stack_files[id.index()] = Some(text)
-      match @core.parse_stack_json(text) {
-        Ok(notes) => world = world.with_stack(id, fn(_) { { notes, } })
-        Err(warning) => {
-          // The slot starts empty and the next save would overwrite the file:
-          // move it aside byte for byte first (never over an existing file).
-          let bad = "\{path}.bad-\{now_ms() / 1000L}"
-          try move_file(path, bad) catch {
-            err => {
-              // Leave it untouched and never save over it.
-              stack_files[id.index()] = None
-              @sys.sp_eprintln(
-                "\{path}: \{warning}; could not move it to \{bad} (\{err}); leaving it alone and not saving this stack",
-              )
-            }
-          } noraise {
-            _ => {
-              stack_files[id.index()] = Some("")
-              @sys.sp_eprintln(
-                "\{path}: \{warning}; moved to \{bad}, starting empty",
-              )
-            }
-          }
-        }
-      }
-    }
-  }
-  (world, stack_files)
-}
-
-///|
 pub fn[H] AppController::new(
-  data_dir~ : String,
-  config_path~ : String,
+  opened : @store.Opened,
   host~ : H,
 ) -> AppController[H] {
-  let (world, stack_files) = load_world_from_disk(data_dir)
-  { world, data_dir, config_path, stack_files, config_text: None, host, }
+  let world : @core.World = {
+    ..@core.World::default(),
+    record: opened.record,
+    next_note: opened.next_note,
+  }
+  let clock = { started_at: 0L, stopped_at: None, app: "", }
+  { world, store: opened.store, clock, history_epoch: 0, host, }
 }
 
 ///|
-pub fn[H : Host] AppController::load_config_once(
+/// Say what went wrong opening the database or importing the old files: the
+/// details on stderr, one line as a notice (the menu bar keeps them all).
+pub fn[H : Host] AppController::report(
   self : AppController[H],
-  default_voice_model~ : @core.VoiceModel? = None,
+  opened : @store.Opened,
+) -> Unit {
+  for problem in opened.problems {
+    @sys.sp_eprintln("storage: \{problem.detail}")
+  }
+  if opened.failure is Some(failure) {
+    @sys.sp_eprintln("storage: \{failure}; nothing is saved this run")
+    self.send(@core.StorageChanged(Some("\{failure}")))
+    self.send(@core.ShowNotice("Nothing is being saved: \{failure}"))
+  } else if opened.problems is [first, .. rest] {
+    let more = if rest.is_empty() { "" } else { " (+\{rest.length()})" }
+    self.send(@core.ShowNotice(first.notice + more))
+  }
+}
+
+///|
+/// Do one write and say whether it worked. A failure is never silent: it is
+/// on stderr, in a notice, and in the menu bar until a write succeeds. What
+/// was not written stays in the world, so the next success writes it too.
+fn[H : Host] AppController::storing(
+  self : AppController[H],
+  write : () -> Unit raise @store.StoreError,
 ) -> Bool {
-  match read_text_file(self.config_path) {
-    None => {
-      if default_voice_model is Some(model) {
-        let cfg = self.world.record.config.with_voice_model(model)
-        if cfg != self.world.record.config {
-          self.send(@core.Configure(cfg))
-        }
-      }
-      let text = @core.format_config(self.world.record.config)
-      try write_text_atomic(self.config_path, text) catch {
-        err => @sys.sp_eprintln("config write failed: \{err}")
-      } noraise {
-        _ => self.config_text = Some(text)
-      }
-      true
+  try {
+    write()
+    if self.world.storage_problem is Some(_) {
+      self.store.save_config(self.world.record.config)
+      self.store.save_notes(self.world.persisted_stacks(), now=now_ms())
     }
-    Some(text) => {
-      self.config_text = Some(text)
-      let (cfg, warnings) = @core.parse_config(text)
-      for w in warnings {
-        @sys.sp_eprintln("config.toml:\{w.line}: \{w.message}")
+  } catch {
+    err => {
+      // A database that never opened has already said why.
+      let reason = match (err, self.world.storage_problem) {
+        (NotOpen, Some(reason)) => reason
+        _ => "\{err}"
       }
-      if cfg != self.world.record.config {
-        self.send(@core.Configure(cfg))
+      @sys.sp_eprintln("storage: write failed: \{reason}")
+      self.send(@core.StorageChanged(Some(reason)))
+      // The paste toast holds the way back (⌘Z); leave it up.
+      if !(self.world.mode is PasteToast(..)) {
+        self.send(@core.ShowNotice("Not saved: \{reason}"))
       }
       false
     }
-  }
-}
-
-///|
-/// Write the settings to config.toml, unless the file no longer holds what we
-/// read or wrote (edited by hand, or by another copy): then it is left alone
-/// and a notice asks for a restart.
-pub fn[H : Host] AppController::save_config(self : AppController[H]) -> Unit {
-  if read_text_file(self.config_path) != self.config_text {
-    let message = "config.toml changed on disk; restart to load it"
-    @sys.sp_eprintln("config save skipped: \{message}")
-    self.send(@core.ShowNotice(message))
-    return
-  }
-  let text = @core.format_config(self.world.record.config)
-  try write_text_atomic(self.config_path, text) catch {
-    err => @sys.sp_eprintln("config save failed: \{err}")
   } noraise {
-    _ => self.config_text = Some(text)
-  }
-}
-
-///|
-/// Persist any dirty stacks to disk. Only marks a stack as saved after
-/// `write_text_atomic` succeeds, preventing lost edits on I/O errors.
-pub fn[H] AppController::save_stacks(self : AppController[H]) -> Unit {
-  for id in @core.StackId::all() {
-    let idx = id.index()
-    let stack = self.world.stack(id)
-    let path = self.stack_path_in(id)
-    let doc = @core.stack_json(stack.notes)
-    if self.stack_files[idx] is Some(saved) && doc != saved {
-      try write_text_atomic(path, doc) catch {
-        err => @sys.sp_eprintln("stack save failed (\{path}): \{err}")
-      } noraise {
-        _ => self.stack_files[idx] = Some(doc)
+    _ => {
+      if self.world.storage_problem is Some(_) {
+        self.send(@core.StorageChanged(None))
       }
+      true
     }
   }
 }
@@ -167,8 +107,19 @@ pub fn[H : Host] AppController::perform_effect(
   effect : @core.Effect,
 ) -> Unit {
   match effect {
-    MicStart(take~) => self.host.mic_start(take)
-    MicStop(take~, cuts~) => self.host.mic_stop(take, cuts)
+    MicStart(take~) => {
+      let app = if self.world.record.config.keep_history {
+        self.host.front_app()
+      } else {
+        ""
+      }
+      self.clock = { started_at: now_ms(), stopped_at: None, app, }
+      self.host.mic_start(take)
+    }
+    MicStop(take~, cuts~) => {
+      self.clock.stopped_at = Some(now_ms())
+      self.host.mic_stop(take, cuts)
+    }
     MicCancel => self.host.mic_cancel()
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
     PasteText(text, paste~) =>
@@ -187,8 +138,35 @@ pub fn[H : Host] AppController::perform_effect(
         }
       })
     CopyText(text) => self.host.copy_text(text)
-    Save => self.save_stacks()
-    SaveConfig => self.save_config()
+    Save =>
+      ignore(
+        self.storing(() => {
+          self.store.save_notes(self.world.persisted_stacks(), now=now_ms())
+        }),
+      )
+    SaveConfig =>
+      ignore(
+        self.storing(() => self.store.save_config(self.world.record.config)),
+      )
+    LogTake(record) => {
+      let { started_at, stopped_at, app, } = self.clock
+      let duration_ms = stopped_at.unwrap_or(now_ms()) - started_at
+      ignore(
+        self.storing(() => {
+          self.store.log_take(record, started_at~, duration_ms~, app~)
+        }),
+      )
+    }
+    LogNotes(event, ids) => {
+      let app = self.host.front_app()
+      ignore(
+        self.storing(() => self.store.log_notes(event, ids, app~, now=now_ms())),
+      )
+    }
+    DeleteHistory =>
+      if self.storing(() => self.store.delete_history()) {
+        self.send(@core.ShowNotice("History deleted"))
+      }
     BindKeys => {
       self.host.bind_keys(self.world.record.config.keys)
       self.render()
@@ -210,10 +188,41 @@ pub fn[H : Host] AppController::send(
   event : @core.Event,
 ) -> Unit {
   let (next_w, effects) = @core.step(self.world, event)
+  if event is DeleteHistory ||
+    (
+      !next_w.record.config.keep_history &&
+      self.world.record.config.keep_history
+    ) {
+    self.history_epoch += 1
+  }
   self.world = next_w
   self.render()
-  for eff in effects {
-    self.perform_effect(eff)
+  // A refusal redirects dictation to the clipboard. Record its actual
+  // destination only after delivery, using the clock for this take.
+  if effects is [TypeText(text), LogTake(record)] {
+    let epoch = self.history_epoch
+    let { started_at, stopped_at, app, } = self.clock
+    let duration_ms = stopped_at.unwrap_or(now_ms()) - started_at
+    self.host.type_text(text, fn(outcome) {
+      let delivered = match outcome {
+        NotSent(why, _) => {
+          self.send(TypeRefused(text, why))
+          { ..record, outcome: Copied, }
+        }
+        _ => record
+      }
+      if self.history_epoch == epoch && self.world.record.config.keep_history {
+        ignore(
+          self.storing(() => {
+            self.store.log_take(delivered, started_at~, duration_ms~, app~)
+          }),
+        )
+      }
+    })
+  } else {
+    for eff in effects {
+      self.perform_effect(eff)
+    }
   }
   self.host.mic_warm(self.world.wants_warm_mic())
 }
