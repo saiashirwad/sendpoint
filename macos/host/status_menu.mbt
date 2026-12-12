@@ -20,46 +20,6 @@ pub fn StatusMenu::new(
 }
 
 ///|
-fn shortcut_key_char(code : Int32) -> String {
-  match @core.Key::from_code(code) {
-    Some(key) if key.name.length() == 1 => key.name
-    _ => ""
-  }
-}
-
-///|
-fn apply_shortcut(item : @AppKit.NSMenuItem, sc_opt : @core.Shortcut?) -> Unit {
-  guard sc_opt is Some(sc) else { return }
-  let ch = shortcut_key_char(sc.code)
-  guard !ch.is_empty() else { return }
-  item.set_key_equivalent(ch)
-  let mut mask_opt : @Objc2Runtime.Bitflags[@AppKit.NSEventModifierFlags]? = None
-  let add_flag = fn(
-    flag : @Objc2Runtime.Bitflags[@AppKit.NSEventModifierFlags],
-  ) {
-    mask_opt = match mask_opt {
-      Some(m) => Some(m | flag)
-      None => Some(flag)
-    }
-  }
-  if sc.mods.contains(@core.Mods::cmd()) {
-    add_flag(@AppKit.NSEventModifierFlags::command())
-  }
-  if sc.mods.contains(@core.Mods::opt()) {
-    add_flag(@AppKit.NSEventModifierFlags::option())
-  }
-  if sc.mods.contains(@core.Mods::ctrl()) {
-    add_flag(@AppKit.NSEventModifierFlags::control())
-  }
-  if sc.mods.contains(@core.Mods::shift()) {
-    add_flag(@AppKit.NSEventModifierFlags::shift())
-  }
-  if mask_opt is Some(mask) {
-    item.set_key_equivalent_modifier_mask(mask)
-  }
-}
-
-///|
 pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   let active_stack = world.active_stack()
   let active_count = active_stack.notes.length()
@@ -131,7 +91,9 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     },
     enabled=active_count > 0 && world.mode == Idle,
   )
-  apply_shortcut(paste_item, world.record.config.key(Paste))
+  if world.record.config.key(Paste) is Some(shortcut) {
+    @hotkeys_macos.set_menu_shortcut(paste_item, shortcut)
+  }
 
   if world.undo is Some(undo) {
     let undo_label = if undo.cleared {

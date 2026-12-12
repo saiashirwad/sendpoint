@@ -1,4 +1,6 @@
 import {
+  "saiashirwad/hotkeys/Hotkeys" @hotkeys,
+  "saiashirwad/hotkeys-macos" @hotkeys_macos,
   "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/double",

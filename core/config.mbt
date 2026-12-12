@@ -67,36 +67,9 @@ pub fn Action::name(self : Action) -> String {
 
 ///|
 #derive(Eq, Debug)
-pub suberror ConfigError {
-  EmptyShortcut
-  UnknownKey(String)
-  UnknownModifier(String)
-  MissingPrimaryModifier
-}
-
-///|
-pub impl Show for ConfigError with fn output(self, logger) {
-  match self {
-    EmptyShortcut => logger.write_string("empty shortcut")
-    UnknownKey(k) => logger.write_string("unknown key '\{k}'")
-    UnknownModifier(m) => logger.write_string("unknown modifier '\{m}'")
-    MissingPrimaryModifier =>
-      logger.write_string("shortcut requires cmd, opt, or ctrl")
-  }
-}
-
-///|
-#derive(Eq, Debug)
 pub(all) struct ConfigWarning {
   line : Int32
   message : String
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) struct Shortcut {
-  code : Int32
-  mods : Mods
 }
 
 ///|
@@ -105,7 +78,7 @@ pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   /// `[keys] dictate`: modifier held alone to type speech into the focused
   /// app; `None` turns dictation off.
-  dictate : DictateKey?
+  dictate : ModifierKey?
   voice_model : VoiceModel
   /// Enable `AXEnhancedUserInterface` on Chromium-family browsers when exact
   /// selection bounds are unavailable, so notes can upgrade from approximate
@@ -125,6 +98,9 @@ pub(all) struct Config {
 
 ///|
 pub using @speech {type VoiceModel}
+
+///|
+pub using @hotkeys {type Key, type ModifierKey, type Mods, type Shortcut}
 
 ///|
 /// Light or dark: follow the system, or keep one regardless of it.
@@ -245,83 +221,6 @@ pub fn trimmed(s : String) -> String {
 }
 
 ///|
-/// Parse a shortcut string such as `"ctrl+cmd+n"` or `"⌘+⌥+return"`.
-///
-/// ```mbt check
-/// test {
-///   let sc = @core.Shortcut::parse("ctrl+cmd+n")
-///   inspect(sc.label(), content="⌃⌘N")
-/// }
-/// ```
-pub fn Shortcut::parse(text : StringView) -> Shortcut raise ConfigError {
-  let lower = text.trim().to_owned().to_lower()
-  guard !lower.is_empty() else { raise EmptyShortcut }
-  let parts : Array[StringView] = lower.split("+").collect()
-  guard parts.length() > 0 else { raise EmptyShortcut }
-  let last = parts[parts.length() - 1]
-  guard Key::from_name(last) is Some(key) else {
-    raise UnknownKey(last.to_owned())
-  }
-  let mut mods = Mods::empty()
-  for i in 0..<(parts.length() - 1) {
-    let part = parts[i]
-    match part {
-      "cmd" | "command" | "⌘" => mods = mods | Mods::cmd()
-      "opt" | "option" | "alt" | "⌥" => mods = mods | Mods::opt()
-      "ctrl" | "control" | "⌃" => mods = mods | Mods::ctrl()
-      "shift" | "⇧" => mods = mods | Mods::shift()
-      _ => raise UnknownModifier(part.to_owned())
-    }
-  }
-  guard mods.has_primary() else { raise MissingPrimaryModifier }
-  { code: key.code, mods, }
-}
-
-///|
-/// Format a shortcut using macOS glyph symbols (e.g. `"⌃⌘N"`).
-pub fn Shortcut::label(self : Shortcut) -> String {
-  let buf = StringBuilder()
-  if self.mods.contains(Mods::ctrl()) {
-    buf.write_string("⌃")
-  }
-  if self.mods.contains(Mods::opt()) {
-    buf.write_string("⌥")
-  }
-  if self.mods.contains(Mods::shift()) {
-    buf.write_string("⇧")
-  }
-  if self.mods.contains(Mods::cmd()) {
-    buf.write_string("⌘")
-  }
-  if Key::from_code(self.code) is Some(key) {
-    buf.write_string(key.label)
-  }
-  buf.to_string()
-}
-
-///|
-/// Format a shortcut in canonical TOML syntax (e.g. `"ctrl+cmd+n"`).
-pub fn Shortcut::to_toml(self : Shortcut) -> String {
-  let parts : Array[String] = []
-  if self.mods.contains(Mods::ctrl()) {
-    parts.push("ctrl")
-  }
-  if self.mods.contains(Mods::opt()) {
-    parts.push("opt")
-  }
-  if self.mods.contains(Mods::shift()) {
-    parts.push("shift")
-  }
-  if self.mods.contains(Mods::cmd()) {
-    parts.push("cmd")
-  }
-  if Key::from_code(self.code) is Some(key) {
-    parts.push(key.name)
-  }
-  parts.join("+")
-}
-
-///|
 fn escape_toml_string(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
@@ -343,7 +242,7 @@ pub fn format_config(cfg : Config) -> String {
   buf.write_string("[keys]\n")
   for action in Action::all() {
     let val = match cfg.key(action) {
-      Some(sc) => sc.to_toml()
+      Some(sc) => sc.format()
       None => ""
     }
     buf.write_string("\{action.name()} = \"\{val}\"\n")
@@ -515,7 +414,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
                 from_file.contains(other) {
                 warnings.push({
                   line: line_no,
-                  message: "shortcut \{sc.to_toml()} moved to '\{k}'; cleared on '\{other.name()}'",
+                  message: "shortcut \{sc.format()} moved to '\{k}'; cleared on '\{other.name()}'",
                 })
               }
               cfg = cfg.set(action, Some(sc))
@@ -528,9 +427,10 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
         if trimmed(val).is_empty() {
           cfg = { ..cfg, dictate: None, }
         } else {
-          match DictateKey::parse(val) {
-            Some(key) => cfg = { ..cfg, dictate: Some(key), }
-            None =>
+          match ModifierKey::parse(val) {
+            // Dictation is only offered on right ⌥.
+            Some(RightOption) => cfg = { ..cfg, dictate: Some(RightOption), }
+            _ =>
               warnings.push({
                 line: line_no,
                 message: "unknown dictate key '\{val}' (use \"right_option\" or \"\")",

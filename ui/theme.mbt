@@ -329,25 +329,3 @@ fn wrap_excerpt_lines(
   }
   lines
 }
-
-///|
-/// The keys of `sc`, one keycap each, in the order `Shortcut::label` writes
-/// them (⌃ ⌥ ⇧ ⌘, then the key).
-fn shortcut_keys(sc : @core.Shortcut) -> Array[String] {
-  let keys : Array[String] = []
-  for
-    pair in [
-      (@core.Mods::ctrl(), "⌃"),
-      (@core.Mods::opt(), "⌥"),
-      (@core.Mods::shift(), "⇧"),
-      (@core.Mods::cmd(), "⌘"),
-    ] {
-    if sc.mods.contains(pair.0) {
-      keys.push(pair.1)
-    }
-  }
-  if @core.Key::from_code(sc.code) is Some(key) {
-    keys.push(key.label)
-  }
-  keys
-}

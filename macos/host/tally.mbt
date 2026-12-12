@@ -1080,10 +1080,12 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
         @AppKit.NSEventModifierFlags::device_independent_flags_mask()
       let shift = @AppKit.NSEventModifierFlags::shift()
       let opt = @AppKit.NSEventModifierFlags::option()
-      if code == @sys.key_escape {
+      if code == @hotkeys.KEY_ESCAPE {
         self.end_slip_edit()
         None
-      } else if (code == @sys.key_return || code == @sys.key_kp_enter) &&
+      } else if (
+          code == @hotkeys.KEY_RETURN || code == @hotkeys.KEY_KEYPAD_ENTER
+        ) &&
         (flags & (shift | opt)).is_empty() {
         self.end_slip_edit()
         None

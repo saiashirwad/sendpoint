@@ -8,7 +8,7 @@ pub(all) enum NativeEvent {
 }
 
 ///|
-let active_hotkeys : Array[@AppKit.GlobalHotKey] = []
+let shortcuts : @hotkeys.Registry = @hotkeys_macos.registry()
 
 ///|
 let active_event_queue : Ref[@Objc2Runtime.MainThreadEventQueue?] = {
@@ -162,33 +162,24 @@ fn push_native_event(
 
 ///|
 pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
-  for hk in active_hotkeys {
-    hk.unregister()
-  }
-  active_hotkeys.clear()
+  shortcuts.clear()
   for action in @core.Action::all() {
-    let action_idx = action.index()
-    if action_idx < keys.length() {
-      match keys[action_idx] {
-        Some(sc) =>
-          match
-            @AppKit.GlobalHotKey::register(
-              sc.code.reinterpret_as_uint(),
-              sc.mods.bits().reinterpret_as_uint(),
-              fn() { push_native_event(1, action_idx, 1, "") },
-              on_release=fn() { push_native_event(1, action_idx, 0, "") },
-            ) {
-            Some(hk) => active_hotkeys.push(hk)
-            None =>
-              push_native_event(
-                2,
-                0,
-                0,
-                "\{action.name()} shortcut is taken by another app",
-              )
-          }
-        None => ()
-      }
+    let index = action.index()
+    guard index < keys.length() && keys[index] is Some(shortcut) else {
+      continue
+    }
+    if !shortcuts.register(
+        action.name(),
+        shortcut,
+        on_press=fn() { push_native_event(1, index, 1, "") },
+        on_release=fn() { push_native_event(1, index, 0, "") },
+      ) {
+      push_native_event(
+        2,
+        0,
+        0,
+        "\{action.name()} shortcut is taken by another app",
+      )
     }
   }
 }

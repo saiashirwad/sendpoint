@@ -5,6 +5,8 @@ supported_targets = "native+js"
 
 import {
   "opraying/speech@0.1.0",
+  "saiashirwad/hotkeys@0.1.0",
+  "saiashirwad/hotkeys-macos@0.1.0",
   "opraying/ui-native@0.11.0",
   "opraying/ui@0.5.3",
   "opraying/reactive@0.1.4",

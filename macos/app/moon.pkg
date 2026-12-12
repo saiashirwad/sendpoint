@@ -1,4 +1,5 @@
 import {
+  "saiashirwad/hotkeys-macos" @hotkeys_macos,
   "opraying/speech/SpeechMacOS" @speech,
   "texoport/sendpoint/core",
   "texoport/sendpoint/macos/sys",

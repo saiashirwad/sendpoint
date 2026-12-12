@@ -639,28 +639,35 @@ fn step_recording(
       ),
     )
   }
-  let release = fn(now_ms : Int64) {
-    if now_ms - down_ms >= hybrid_hold_threshold_ms {
-      stop()
+  let press = fn(input : @hotkeys.TapHoldInput) {
+    let state : @hotkeys.TapHold = if latched {
+      Latched
     } else {
-      Some(
-        (
-          {
-            ..w,
-            mode: Recording(draft, closed~, dest~, latched=true, down_ms~),
-          },
-          [],
-        ),
-      )
+      Held(since_ms=down_ms)
+    }
+    match state.step(input, hold_ms=hybrid_hold_threshold_ms) {
+      Continue => None
+      Latch =>
+        Some(
+          (
+            {
+              ..w,
+              mode: Recording(draft, closed~, dest~, latched=true, down_ms~),
+            },
+            [],
+          ),
+        )
+      Stop => stop()
+      Discard =>
+        Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     }
   }
   match event {
-    SpeakDown(..) if latched && !dictating => stop()
-    DictateDown(..) if latched && dictating => stop()
-    SpeakUp(now_ms~) if !latched && !dictating => release(now_ms)
-    DictateUp(now_ms~) if !latched && dictating => release(now_ms)
-    DictateAbort if !latched && dictating =>
-      Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    SpeakDown(..) if !dictating => press(Down)
+    DictateDown(..) if dictating => press(Down)
+    SpeakUp(now_ms~) if !dictating => press(Up(now_ms~))
+    DictateUp(now_ms~) if dictating => press(Up(now_ms~))
+    DictateAbort if dictating => press(Abort)
     SpeakStopNow => stop()
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
     Reselect(selection~, frame~) => {

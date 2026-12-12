@@ -168,27 +168,29 @@ pub fn NoteEditor::attach(
         Some(fr) => fr.as_object() == text_view.as_object()
         None => false
       }
-      if code == @sys.key_escape {
+      if code == @hotkeys.KEY_ESCAPE {
         emit(@ui.Core(@core.Cancel))
         None
       } else if flags == cmd &&
         (
-          code == @sys.key_1 ||
-          code == @sys.key_2 ||
-          code == @sys.key_3 ||
-          code == @sys.key_4
+          code == @hotkeys.KEY_1 ||
+          code == @hotkeys.KEY_2 ||
+          code == @hotkeys.KEY_3 ||
+          code == @hotkeys.KEY_4
         ) {
         let idx : Int32 = match code {
-          c if c == @sys.key_1 => 0
-          c if c == @sys.key_2 => 1
-          c if c == @sys.key_3 => 2
+          c if c == @hotkeys.KEY_1 => 0
+          c if c == @hotkeys.KEY_2 => 1
+          c if c == @hotkeys.KEY_3 => 2
           _ => 3
         }
         if @core.StackId::from_int(idx) is Some(id) {
           emit(@ui.Core(@core.Select(id)))
         }
         None
-      } else if (code == @sys.key_return || code == @sys.key_kp_enter) &&
+      } else if (
+          code == @hotkeys.KEY_RETURN || code == @hotkeys.KEY_KEYPAD_ENTER
+        ) &&
         is_editor_focused {
         if flags == shift {
           Some(ev)
@@ -198,10 +200,10 @@ pub fn NoteEditor::attach(
         } else {
           Some(ev)
         }
-      } else if code == @sys.key_up && flags == cmd {
+      } else if code == @hotkeys.KEY_UP && flags == cmd {
         emit(@ui.Core(@core.ToggleDrawer))
         None
-      } else if code == @sys.key_up &&
+      } else if code == @hotkeys.KEY_UP &&
         is_editor_focused &&
         text_view.as_nstext().string().is_empty() &&
         (flags & any_mod).is_empty() {
