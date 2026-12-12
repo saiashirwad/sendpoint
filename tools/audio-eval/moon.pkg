@@ -1,0 +1,30 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/math",
+  "opraying/speech/SpeechCore" @core,
+  "opraying/speech/SpeechDetection" @detect,
+  "opraying/speech/SpeechEval" @score,
+  "opraying/speech/SpeechSherpa" @sherpa,
+  "opraying/webaudio/WebAudio",
+  "opraying/webaudio/WebAudioPcm",
+  "wangguanghua2099/moon-silero-vad/core" @silero,
+  "wangguanghua2099/moon-silero-vad/windows" @scorer,
+  "Ag108/MoonSRC",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "native.m" ],
+  link: {
+    "native": {
+      "cc-link-flags": "-framework AVFoundation -framework Foundation -framework AudioToolbox -framework CoreAudio",
+    },
+  },
+)

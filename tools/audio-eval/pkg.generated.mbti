@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "texoport/sendpoint_audio_eval"
+
+// Values
+
+// Errors
+
+// Types and methods
+type Assets
+
+type Clip
+
+type Condition
+
+type Detector
+
+type Engine
+
+type Noise
+
+type Report
+
+type Resampler
+
+type Take
+
+type WavCase
+
+// Type aliases
+
+// Traits

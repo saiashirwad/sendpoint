@@ -1,0 +1,7 @@
+members = [
+  ".",
+  "../../vendor/mbt-speech",
+  "../../.build/audio-eval/deps/mbt-webaudio",
+  "../../.build/audio-eval/deps/moon-silero-vad",
+  "../../.build/audio-eval/deps/MoonSRC",
+]
