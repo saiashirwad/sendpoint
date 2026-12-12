@@ -15,6 +15,8 @@ pub(open) trait Host {
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
+  /// The name of the app in front, for the history; "" when unknown.
+  fn front_app(Self) -> String
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
@@ -170,6 +172,11 @@ pub impl Host for LiveHost with fn copy_text(_self, text) {
 ///|
 pub impl Host for LiveHost with fn is_editable_focused(_self) -> Bool {
   @sys.sp_ax_is_editable_focused()
+}
+
+///|
+pub impl Host for LiveHost with fn front_app(_self) -> String {
+  @sys.sp_frontmost_name()
 }
 
 ///|

@@ -7,7 +7,6 @@ pub suberror IoError {
   EmptyPath
   MkdirFailed(String)
   WriteFailed(String)
-  MoveFailed(String)
 }
 
 ///|
@@ -16,7 +15,6 @@ pub impl Show for IoError with fn output(self, logger) {
     EmptyPath => logger.write_string("empty path")
     MkdirFailed(p) => logger.write_string("failed to create directory '\{p}'")
     WriteFailed(p) => logger.write_string("failed to write file '\{p}'")
-    MoveFailed(p) => logger.write_string("failed to move file '\{p}'")
   }
 }
 
@@ -29,7 +27,8 @@ pub fn default_data_dir() -> String {
 }
 
 ///|
-pub fn default_config_path() -> String {
+/// Where Sendpoint kept its settings before the database, to import them.
+pub fn legacy_config_path() -> String {
   let env_dict = @Foundation.NSProcessInfo::process_info().environment()
   let xdg_opt = env_dict.object_for_key(
     @Foundation.NSString::of("XDG_CONFIG_HOME"),
@@ -120,16 +119,6 @@ pub fn rm_rf(path : String) -> Unit {
   let fm = @Foundation.NSFileManager::default_manager()
   fm.remove_item_at_path(path) catch {
     _ => ()
-  }
-}
-
-///|
-/// Move `path` to `to` byte for byte. Fails (and moves nothing) when `to`
-/// already exists.
-pub fn move_file(path : String, to : String) -> Unit raise IoError {
-  let fm = @Foundation.NSFileManager::default_manager()
-  fm.move_item_at_path(path, to_path=to) catch {
-    err => raise MoveFailed("\{err}")
   }
 }
 

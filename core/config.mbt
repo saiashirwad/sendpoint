@@ -18,8 +18,8 @@ pub(all) enum Action {
 }
 
 ///|
-/// The one table of global shortcuts: each action, its `[keys]` name and its
-/// default. Parsing, formatting, defaults and display all read it; an
+/// The one table of global shortcuts: each action, its name in stored settings
+/// and its default. Storage, defaults and display all read it; an
 /// action's position here is its index in `Config::keys`.
 let bindings : Array[(Action, String, Shortcut?)] = [
   (Note, "note", Some({ code: 45, mods: Mods::ctrl() | Mods::cmd(), })), // ⌃⌘N
@@ -60,7 +60,7 @@ pub fn Action::from_index(index : Int32) -> Action? {
 }
 
 ///|
-/// The `[keys]` name in the config file.
+/// The action's name in stored settings (`keys.<name>`).
 pub fn Action::name(self : Action) -> String {
   bindings[self.index()].1
 }
@@ -87,13 +87,6 @@ pub impl Show for ConfigError with fn output(self, logger) {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct ConfigWarning {
-  line : Int32
-  message : String
-}
-
-///|
-#derive(Eq, Debug)
 pub(all) struct Shortcut {
   code : Int32
   mods : Mods
@@ -103,7 +96,7 @@ pub(all) struct Shortcut {
 #derive(Eq, Debug)
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
-  /// `[keys] dictate`: modifier held alone to type speech into the focused
+  /// Modifier held alone to type speech into the focused
   /// app; `None` turns dictation off.
   dictate : DictateKey?
   voice_model : VoiceModel
@@ -116,11 +109,53 @@ pub(all) struct Config {
   keep_mic_warm : Bool
   /// Drop English hesitations ("um", "uh", ...) from voice transcripts.
   remove_fillers : Bool
-  /// `[replacements]`: `from` → `to`, applied to voice transcripts as whole
-  /// words ignoring case, in file order.
+  /// `from` → `to`, applied to voice transcripts as whole
+  /// words ignoring case, in order.
   replacements : FixedArray[(String, String)]
-  /// `[ui] appearance`: follow the system's light or dark mode, or keep one.
+  /// Follow the system's light or dark mode, or keep one.
   appearance : Appearance
+  /// Keep the text of every voice take, and what happened to each note, in
+  /// the database's history tables. Off until the user turns it on.
+  keep_history : Bool
+}
+
+///|
+/// The on/off settings, in the order the menu bar lists them.
+#derive(Eq, Debug)
+pub(all) enum Toggle {
+  KeepMicWarm
+  RemoveFillers
+  BrowserAccessibility
+  KeepHistory
+}
+
+///|
+/// Each on/off setting and its key in stored settings.
+let toggles : Array[(Toggle, String)] = [
+  (KeepMicWarm, "voice.keep_mic_warm"),
+  (RemoveFillers, "voice.remove_fillers"),
+  (BrowserAccessibility, "browser.enhanced_accessibility"),
+  (KeepHistory, "history.keep"),
+]
+
+///|
+pub fn Config::toggle(self : Config, toggle : Toggle) -> Bool {
+  match toggle {
+    KeepMicWarm => self.keep_mic_warm
+    RemoveFillers => self.remove_fillers
+    BrowserAccessibility => self.browser_enhanced_accessibility
+    KeepHistory => self.keep_history
+  }
+}
+
+///|
+pub fn Config::with_toggle(self : Config, toggle : Toggle, on : Bool) -> Config {
+  match toggle {
+    KeepMicWarm => { ..self, keep_mic_warm: on, }
+    RemoveFillers => { ..self, remove_fillers: on, }
+    BrowserAccessibility => { ..self, browser_enhanced_accessibility: on, }
+    KeepHistory => { ..self, keep_history: on, }
+  }
 }
 
 ///|
@@ -165,25 +200,8 @@ pub fn Config::default() -> Config {
     remove_fillers: true,
     replacements: [],
     appearance: System,
+    keep_history: false,
   }
-}
-
-///|
-pub fn Config::with_browser_enhanced_accessibility(
-  self : Config,
-  enabled : Bool,
-) -> Config {
-  { ..self, browser_enhanced_accessibility: enabled, }
-}
-
-///|
-pub fn Config::with_keep_mic_warm(self : Config, enabled : Bool) -> Config {
-  { ..self, keep_mic_warm: enabled, }
-}
-
-///|
-pub fn Config::with_remove_fillers(self : Config, enabled : Bool) -> Config {
-  { ..self, remove_fillers: enabled, }
 }
 
 ///|
@@ -221,7 +239,7 @@ pub fn Config::holder(self : Config, shortcut : Shortcut) -> Action? {
 ///|
 /// Bind `action` to `shortcut` (`None` unbinds it). The newest assignment
 /// wins: any other action holding the same shortcut is cleared. This is the
-/// single duplicate policy, used by the parser and by Settings.
+/// single duplicate policy, used when settings load and by Settings.
 pub fn Config::set(
   self : Config,
   action : Action,
@@ -300,8 +318,9 @@ pub fn Shortcut::label(self : Shortcut) -> String {
 }
 
 ///|
-/// Format a shortcut in canonical TOML syntax (e.g. `"ctrl+cmd+n"`).
-pub fn Shortcut::to_toml(self : Shortcut) -> String {
+/// The text `Shortcut::parse` reads back, as settings store it (e.g.
+/// `"ctrl+cmd+n"`).
+pub fn Shortcut::to_text(self : Shortcut) -> String {
   let parts : Array[String] = []
   if self.mods.contains(Mods::ctrl()) {
     parts.push("ctrl")
@@ -319,284 +338,4 @@ pub fn Shortcut::to_toml(self : Shortcut) -> String {
     parts.push(key.name)
   }
   parts.join("+")
-}
-
-///|
-fn escape_toml_string(s : String) -> String {
-  let buf = StringBuilder()
-  for ch in s {
-    match ch {
-      '\\' => buf.write_string("\\\\")
-      '"' => buf.write_string("\\\"")
-      '\n' => buf.write_string("\\n")
-      '\t' => buf.write_string("\\t")
-      _ => buf.write_char(ch)
-    }
-  }
-  buf.to_string()
-}
-
-///|
-/// Serialize a `Config` into canonical TOML.
-pub fn format_config(cfg : Config) -> String {
-  let buf = StringBuilder()
-  buf.write_string("[keys]\n")
-  for action in Action::all() {
-    let val = match cfg.key(action) {
-      Some(sc) => sc.to_toml()
-      None => ""
-    }
-    buf.write_string("\{action.name()} = \"\{val}\"\n")
-  }
-  let dictate = match cfg.dictate {
-    Some(key) => key.name()
-    None => ""
-  }
-  buf.write_string("dictate = \"\{dictate}\"\n")
-  buf.write_string("\n[voice]\n")
-  buf.write_string("model = \"\{cfg.voice_model.id()}\"\n")
-  buf.write_string("keep_mic_warm = \{cfg.keep_mic_warm}\n")
-  buf.write_string("remove_fillers = \{cfg.remove_fillers}\n")
-  buf.write_string("\n[ui]\n")
-  buf.write_string("appearance = \"\{cfg.appearance.name()}\"\n")
-  buf.write_string("\n[browser]\n")
-  buf.write_string(
-    "enhanced_accessibility = \{cfg.browser_enhanced_accessibility}\n",
-  )
-  if !cfg.replacements.is_empty() {
-    buf.write_string("\n[replacements]\n")
-    for r in cfg.replacements {
-      buf.write_string(
-        "\"\{escape_toml_string(r.0)}\" = \"\{escape_toml_string(r.1)}\"\n",
-      )
-    }
-  }
-  buf.to_string()
-}
-
-///|
-fn parse_bool_value(raw : StringView) -> Bool? {
-  match raw.trim() {
-    "true" => Some(true)
-    "false" => Some(false)
-    _ => None
-  }
-}
-
-///|
-fn parse_quoted_value(raw : StringView) -> String? {
-  let s = raw.trim()
-  guard s is ['"', .. inner, '"'] else { return None }
-  Some(unescape_string(inner))
-}
-
-///|
-/// Split `key = value`; a quoted key may hold `=` and escapes.
-fn split_assignment(line : StringView) -> (String, StringView)? {
-  if line is ['"', .. rest] {
-    let mut escaped = false
-    for i, ch in rest {
-      if escaped {
-        escaped = false
-      } else if ch == '\\' {
-        escaped = true
-      } else if ch == '"' {
-        let after = rest.clamped_view(start=i + 1).trim_start()
-        guard after is ['=', .. value] else { return None }
-        return Some((unescape_string(rest.clamped_view(end=i)), value.trim()))
-      }
-    }
-    return None
-  }
-  guard line.find("=") is Some(eq_idx) else { return None }
-  Some(
-    (
-      line.clamped_view(start=0, end=eq_idx).trim().to_owned(),
-      line.clamped_view(start=eq_idx + 1).trim(),
-    ),
-  )
-}
-
-///|
-fn strip_inline_comment(line : StringView) -> String {
-  let mut in_quotes = false
-  let mut escaped = false
-  let buf = StringBuilder()
-  for ch in line {
-    if escaped {
-      buf.write_char(ch)
-      escaped = false
-    } else if ch == '\\' && in_quotes {
-      buf.write_char(ch)
-      escaped = true
-    } else if ch == '"' {
-      in_quotes = !in_quotes
-      buf.write_char(ch)
-    } else if ch == '#' && !in_quotes {
-      break
-    } else {
-      buf.write_char(ch)
-    }
-  }
-  trimmed(buf.to_string())
-}
-
-///|
-/// Parse TOML configuration text, returning the resulting `Config` and any
-/// non-fatal warnings encountered on malformed or unknown lines.
-pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
-  let mut cfg = Config::default()
-  let replacements : Array[(String, String)] = []
-  let actions = Action::all()
-  let mut section = ""
-  let warnings : Array[ConfigWarning] = []
-  let mut line_no : Int32 = 0
-  // Actions given a shortcut by a line of this file: only a clash with one
-  // of these is worth a warning (a default holder is cleared silently).
-  let from_file : Array[Action] = []
-
-  for raw_line in text.split("\n") {
-    line_no += 1
-    let line = strip_inline_comment(raw_line)
-    guard !line.is_empty() else { continue }
-    let view = line[:]
-    if view is ['[', .. inner, ']'] {
-      section = inner.trim().to_owned()
-      continue
-    }
-    guard split_assignment(view) is Some((k, v_raw)) else {
-      warnings.push({ line: line_no, message: "missing '=' in \{line}", })
-      continue
-    }
-    if (section, k)
-      is (("browser", "enhanced_accessibility")
-      | ("voice", "keep_mic_warm")
-      | ("voice", "remove_fillers")) {
-      match parse_bool_value(v_raw) {
-        Some(b) =>
-          match k {
-            "enhanced_accessibility" =>
-              cfg = { ..cfg, browser_enhanced_accessibility: b, }
-            "keep_mic_warm" => cfg = { ..cfg, keep_mic_warm: b, }
-            _ => cfg = { ..cfg, remove_fillers: b, }
-          }
-        None =>
-          warnings.push({
-            line: line_no,
-            message: "expected boolean ('true' or 'false') for '\{k}'",
-          })
-      }
-      continue
-    }
-    guard parse_quoted_value(v_raw) is Some(val) else {
-      warnings.push({
-        line: line_no,
-        message: "expected quoted string for '\{k}'",
-      })
-      continue
-    }
-
-    match (section, k) {
-      ("keys", name) if actions.search_by(a => a.name() == name) is Some(i) => {
-        let action = actions[i]
-        if trimmed(val).is_empty() {
-          cfg = cfg.set(action, None)
-        } else {
-          try Shortcut::parse(val) catch {
-            err =>
-              warnings.push({
-                line: line_no,
-                message: "invalid shortcut '\{val}' for '\{k}': \{err}",
-              })
-          } noraise {
-            sc => {
-              if cfg.holder(sc) is Some(other) &&
-                other != action &&
-                from_file.contains(other) {
-                warnings.push({
-                  line: line_no,
-                  message: "shortcut \{sc.to_toml()} moved to '\{k}'; cleared on '\{other.name()}'",
-                })
-              }
-              cfg = cfg.set(action, Some(sc))
-              from_file.push(action)
-            }
-          }
-        }
-      }
-      ("keys", "dictate") =>
-        if trimmed(val).is_empty() {
-          cfg = { ..cfg, dictate: None, }
-        } else {
-          match DictateKey::parse(val) {
-            Some(key) => cfg = { ..cfg, dictate: Some(key), }
-            None =>
-              warnings.push({
-                line: line_no,
-                message: "unknown dictate key '\{val}' (use \"right_option\" or \"\")",
-              })
-          }
-        }
-      ("ui", "appearance") =>
-        match Appearance::parse(trimmed(val)) {
-          Some(a) => cfg = { ..cfg, appearance: a, }
-          None =>
-            warnings.push({
-              line: line_no,
-              message: "unknown appearance '\{val}' (use \"system\", \"light\" or \"dark\")",
-            })
-        }
-      ("voice", "model") =>
-        match VoiceModel::parse(trimmed(val)) {
-          Some(m) => cfg = { ..cfg, voice_model: m, }
-          None =>
-            warnings.push({
-              line: line_no,
-              message: "unknown voice model '\{val}' (use \"\{VoiceModel::ParakeetEn.id()}\" or \"\{VoiceModel::Qwen3.id()}\")",
-            })
-        }
-      ("replacements", from) =>
-        if from.is_empty() {
-          warnings.push({ line: line_no, message: "empty replacement phrase", })
-        } else {
-          replacements.push((from, val))
-        }
-      _ =>
-        warnings.push({
-          line: line_no,
-          message: "unknown key '\{k}' in section '\{section}'",
-        })
-    }
-  }
-
-  ({ ..cfg, replacements: FixedArray::from_array(replacements[:]), }, warnings)
-}
-
-///|
-fn unescape_string(s : StringView) -> String {
-  let buf = StringBuilder()
-  let mut escaped = false
-  for ch in s {
-    if escaped {
-      match ch {
-        'n' => buf.write_char('\n')
-        't' => buf.write_char('\t')
-        '"' => buf.write_char('"')
-        '\\' => buf.write_char('\\')
-        _ => {
-          buf.write_char('\\')
-          buf.write_char(ch)
-        }
-      }
-      escaped = false
-    } else if ch == '\\' {
-      escaped = true
-    } else {
-      buf.write_char(ch)
-    }
-  }
-  if escaped {
-    buf.write_char('\\')
-  }
-  buf.to_string()
 }

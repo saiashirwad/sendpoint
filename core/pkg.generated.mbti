@@ -3,6 +3,7 @@ package "texoport/sendpoint/core"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "opraying/speech/SpeechCore",
 }
 
@@ -43,8 +44,6 @@ pub let follow_max_skip : Int32
 
 pub fn follow_skip_ticks(Double, period_s~ : Double) -> Int32
 
-pub fn format_config(Config) -> String
-
 pub fn gate_level(Double, floor? : Double) -> Double
 
 pub let hybrid_hold_threshold_ms : Int64
@@ -77,6 +76,8 @@ pub let nothing_recorded : String
 
 pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
 
+pub fn parse_replacements(String) -> Result[FixedArray[(String, String)], String]
+
 pub fn parse_stack_json(String) -> Result[Array[Note], String]
 
 pub let passage_gap : Double
@@ -88,6 +89,8 @@ pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : 
 pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
 
 pub let reduced_fade_ms : Double
+
+pub fn replacements_text(FixedArray[(String, String)]) -> String
 
 pub let screen_edge : Double
 
@@ -152,8 +155,6 @@ pub let speech_floor : Double
 pub let split_failed_copied : String
 
 pub let stack_count : Int32
-
-pub fn stack_json(Array[Note]) -> String
 
 pub fn step(World, Event) -> (World, Array[Effect])
 
@@ -293,7 +294,16 @@ pub(all) enum Anchor {
   Element(ElementAnchor)
   Free
 }
+pub fn Anchor::columns(Self) -> AnchorColumns
 pub fn Anchor::passage(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AnchorColumns {
+  kind : String
+  quote : String?
+  element : String?
+}
+pub fn AnchorColumns::anchor(Self) -> Anchor?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Appearance {
@@ -343,15 +353,17 @@ pub(all) struct Config {
   remove_fillers : Bool
   replacements : FixedArray[(String, String)]
   appearance : Appearance
+  keep_history : Bool
 }
 pub fn Config::default() -> Self
 pub fn Config::holder(Self, Shortcut) -> Action?
 pub fn Config::key(Self, Action) -> Shortcut?
+pub fn Config::rows(Self) -> Array[(String, @json.Json)]
 pub fn Config::set(Self, Action, Shortcut?) -> Self
-pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
-pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
-pub fn Config::with_remove_fillers(Self, Bool) -> Self
+pub fn Config::toggle(Self, Toggle) -> Bool
 pub fn Config::with_replacements(Self, FixedArray[(String, String)]) -> Self
+pub fn Config::with_row(Self, String, @json.Json) -> Self?
+pub fn Config::with_toggle(Self, Toggle, Bool) -> Self
 pub fn Config::with_voice_model(Self, @SpeechCore.VoiceModel) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -402,10 +414,11 @@ pub(all) struct Draft {
   target : Target
   body : String
   shadow_quote : String?
+  note_id : Int64
 }
 pub fn Draft::element(Self) -> ElementAnchor?
 pub fn Draft::has_content(Self) -> Bool
-pub fn Draft::new(target? : Target, body? : String, shadow_quote? : String) -> Self
+pub fn Draft::new(target? : Target, body? : String, shadow_quote? : String, note_id? : Int64) -> Self
 pub fn Draft::pointing(Self) -> Bool
 pub fn Draft::quote(Self) -> String
 
@@ -419,6 +432,9 @@ pub(all) enum Effect {
   CopyText(String)
   Save
   SaveConfig
+  LogTake(TakeRecord)
+  LogNotes(NoteEvent, Array[Int64])
+  DeleteHistory
   BindKeys
   ExpirePreview(Int32)
   ExpireToast(Int32)
@@ -471,12 +487,15 @@ pub(all) enum Event {
   Paste(target_editable~ : Bool)
   UndoPaste
   Clear
-  Configure(Config)
   ShowNotice(String)
+  StorageChanged(String?)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   SetAppearance(Appearance)
   SetVoiceModel(@SpeechCore.VoiceModel)
+  SetToggle(Toggle, Bool)
+  SetReplacements(FixedArray[(String, String)])
+  DeleteHistory
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -516,6 +535,7 @@ pub(all) enum Mode {
   PasteToast(toast_id~ : Int32)
   Notice(String, notice_id~ : Int32)
 }
+pub fn Mode::draft(Self) -> Draft?
 pub fn Mode::is_queue_open(Self) -> Bool
 pub fn Mode::is_resting(Self) -> Bool
 pub fn Mode::panel_view(Self) -> PanelView
@@ -535,12 +555,25 @@ pub impl BitOr for Mods
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Note {
+  id : Int64
   anchor : Anchor
   body : String
 }
 pub fn Note::element(Self) -> ElementAnchor?
-pub fn Note::new(anchor? : Anchor, body? : String) -> Self
+pub fn Note::new(id? : Int64, anchor? : Anchor, body? : String) -> Self
 pub fn Note::quote(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NoteEvent {
+  Created
+  Edited
+  Deleted
+  Pasted
+  Copied
+  Cleared
+  Undone
+}
+pub fn NoteEvent::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PanelFrame {
@@ -611,7 +644,7 @@ pub(all) struct Shortcut {
 }
 pub fn Shortcut::label(Self) -> String
 pub fn Shortcut::parse(StringView) -> Self raise ConfigError
-pub fn Shortcut::to_toml(Self) -> String
+pub fn Shortcut::to_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Slice {
@@ -643,7 +676,6 @@ pub(all) struct Stack {
 }
 pub fn Stack::default_all() -> FixedArray[Self]
 pub fn Stack::empty() -> Self
-pub fn Stack::push_note(Self, Note) -> Self
 pub fn Stack::remove_note(Self, Int32) -> (Self, Note?)
 pub fn Stack::with_notes(Array[Note]) -> Self
 
@@ -662,6 +694,35 @@ pub(all) enum TabAnchor {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum TakeOutcome {
+  Kept
+  Drafted
+  Pasted
+  Copied
+  Empty
+  Failed
+}
+pub fn TakeOutcome::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TakePart {
+  anchor : Anchor
+  raw : String
+  text : String
+  note_id : Int64?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TakeRecord {
+  take : Int32
+  model : @SpeechCore.VoiceModel
+  dest : VoiceDest
+  heard : Bool
+  outcome : TakeOutcome
+  parts : Array[TakePart]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Tally {
   Ticks(Array[Double])
   Undo(Array[Double])
@@ -677,6 +738,14 @@ pub(all) enum Target {
   Element(ElementAnchor)
 }
 pub fn Target::passage(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Toggle {
+  KeepMicWarm
+  RemoveFillers
+  BrowserAccessibility
+  KeepHistory
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Tween {
@@ -728,6 +797,7 @@ pub(all) enum VoiceDest {
   IntoStack
   IntoApp(editable~ : Bool)
 }
+pub fn VoiceDest::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum VoiceFailure {
@@ -746,9 +816,12 @@ pub(all) struct World {
   voice : Voice
   undo : Undo?
   toast_seq : Int32
+  next_note : Int64
+  storage_problem : String?
 }
 pub fn World::active_stack(Self) -> Stack
 pub fn World::default() -> Self
+pub fn World::keep_notes(Self, Array[Note]) -> Self
 pub fn World::preview_note(Self) -> Note?
 pub fn World::stack(Self, StackId) -> Stack
 pub fn World::wants_warm_mic(Self) -> Bool

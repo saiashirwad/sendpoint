@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "texoport/sendpoint/core",
+  "opraying/objc2/Foundation",
+  "opraying/objc2/Sqlite3",
+}
+
+supported_targets = "native"

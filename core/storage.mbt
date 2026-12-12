@@ -1,19 +1,6 @@
 ///|
-/// Queue storage: one JSON document per queue, written and read only by the
-/// app (Markdown is the paste/export form, see `markdown.mbt`).
-///
-/// ```json
-/// {"version": 1, "notes": [
-///   {"anchor": {"passage": "text"}, "body": "..."},
-///   {"anchor": {"element": {"app": "...", "role": "...", "label": "...",
-///     "window": "...", "help": "...", "page": "...", "link": "...",
-///     "file": "...", "dom": "...", "frame": [x, y, w, h]}}, "body": "..."},
-///   {"anchor": "free", "body": "..."}
-/// ]}
-/// ```
-
-///|
-let storage_version : Double = 1.0
+/// How notes and settings are written in the database's columns. The host owns
+/// the database itself (`macos/store`).
 
 ///|
 fn frame_json(f : AxRect) -> Json {
@@ -39,31 +26,6 @@ fn element_json(el : ElementAnchor) -> Json {
     "dom": Json::string(el.dom),
     "frame": frame_json(el.frame),
   })
-}
-
-///|
-fn anchor_json(anchor : Anchor) -> Json {
-  match anchor {
-    Passage(q) => Json::object({ "passage": Json::string(q) })
-    Element(el) => Json::object({ "element": element_json(el) })
-    Free => Json::string("free")
-  }
-}
-
-///|
-/// Serialize a queue's notes to its JSON storage document.
-pub fn stack_json(notes : Array[Note]) -> String {
-  let items = notes.map(fn(note) {
-    Json::object({
-      "anchor": anchor_json(note.anchor),
-      "body": Json::string(note.body),
-    })
-  })
-  Json::object({
-    "version": Json::number(storage_version),
-    "notes": Json::array(items),
-  }).stringify(indent=2) +
-  "\n"
 }
 
 ///|
@@ -105,59 +67,127 @@ fn parse_element_json(json : Json) -> ElementAnchor? {
 }
 
 ///|
-fn parse_anchor_json(json : Json) -> Anchor? {
-  match json {
-    String("free") => Some(Free)
-    Object(obj) =>
-      match (obj.get("passage"), obj.get("element")) {
-        (Some(String(q)), None) => Some(Anchor::passage(q))
-        (None, Some(el)) =>
-          match parse_element_json(el) {
-            Some(el) => Some(Element(el))
-            None => None
-          }
-        _ => None
+/// What a note or a spoken part is about, as its three columns.
+#derive(Eq, Debug)
+pub(all) struct AnchorColumns {
+  /// `free`, `passage` or `element`.
+  kind : String
+  /// The quoted passage.
+  quote : String?
+  /// The element's details as a JSON object.
+  element : String?
+}
+
+///|
+pub fn Anchor::columns(self : Anchor) -> AnchorColumns {
+  match self {
+    Free => { kind: "free", quote: None, element: None, }
+    Passage(q) => { kind: "passage", quote: Some(q), element: None, }
+    Element(el) =>
+      {
+        kind: "element",
+        quote: None,
+        element: Some(element_json(el).stringify()),
       }
+  }
+}
+
+///|
+/// Read an anchor back; `None` for columns `Anchor::columns` never writes.
+pub fn AnchorColumns::anchor(self : AnchorColumns) -> Anchor? {
+  match self {
+    { kind: "free", .. } => Some(Free)
+    { kind: "passage", quote: Some(q), .. } => Some(Anchor::passage(q))
+    { kind: "element", element: Some(text), .. } => {
+      let json = @json.parse(text) catch { _ => return None }
+      guard parse_element_json(json) is Some(el) else { return None }
+      Some(Element(el))
+    }
     _ => None
   }
 }
 
 ///|
-fn parse_note_json(json : Json) -> Note? {
-  guard json is Object(obj) &&
-    obj.get("anchor") is Some(aj) &&
-    parse_anchor_json(aj) is Some(anchor) &&
-    obj.get("body") is Some(String(body)) else {
-    return None
+fn shortcut_json(shortcut : Shortcut?) -> Json {
+  match shortcut {
+    Some(sc) => Json::string(sc.to_text())
+    None => Json::null()
   }
-  Some({ anchor, body, })
 }
 
 ///|
-/// Read a queue's notes back from its JSON document. `Err` carries a warning
-/// for a file that is not valid JSON, has another `version`, or holds a
-/// malformed note; the caller starts the queue empty. A `Free` note with no
-/// body cannot exist and is dropped.
-pub fn parse_stack_json(text : String) -> Result[Array[Note], String] {
-  let json = @json.parse(text) catch {
-    err => return Err("not valid JSON: \{err}")
+/// Every setting as a (`key`, JSON value) row.
+pub fn Config::rows(self : Config) -> Array[(String, Json)] {
+  let rows : Array[(String, Json)] = Action::all().map(a => {
+    ("keys.\{a.name()}", shortcut_json(self.key(a)))
+  })
+  rows.append([
+    (
+      "keys.dictate",
+      match self.dictate {
+        Some(key) => Json::string(key.name())
+        None => Json::null()
+      },
+    ),
+    ("voice.model", Json::string(self.voice_model.id())),
+    (
+      "voice.replacements",
+      Json::array(
+        self.replacements
+        .iter()
+        .map(r => Json::array([Json::string(r.0), Json::string(r.1)]))
+        .collect(),
+      ),
+    ),
+    ("ui.appearance", Json::string(self.appearance.name())),
+  ])
+  for t in toggles {
+    rows.push((t.1, Json::boolean(self.toggle(t.0))))
   }
-  guard json is Object(doc) else { return Err("expected a JSON object") }
-  guard doc.get("version") is Some(Number(v, ..)) && v == storage_version else {
-    return Err("unknown stack version")
-  }
-  guard doc.get("notes") is Some(Array(items)) else {
-    return Err("missing notes")
-  }
-  let notes : Array[Note] = []
-  for i in 0..<items.length() {
-    guard parse_note_json(items[i]) is Some(note) else {
-      return Err("malformed note \{i + 1}")
+  rows
+}
+
+///|
+/// The settings with one stored row applied; `None` when the key is unknown
+/// or the value does not fit it. Shortcuts go through `Config::set`, so a
+/// stored one also takes a default away from another action.
+pub fn Config::with_row(self : Config, key : String, value : Json) -> Config? {
+  match (key, value) {
+    ("keys.dictate", Null) => Some({ ..self, dictate: None, })
+    ("keys.dictate", String(name)) =>
+      DictateKey::parse(name).map(k => { ..self, dictate: Some(k), })
+    ("voice.model", String(id)) =>
+      VoiceModel::parse(id).map(m => { ..self, voice_model: m, })
+    ("voice.replacements", Array(items)) => {
+      let out : Array[(String, String)] = []
+      for item in items {
+        guard item is Array([String(from), String(to)]) else { return None }
+        out.push((from, to))
+      }
+      Some(self.with_replacements(FixedArray::from_array(out[:])))
     }
-    if note.anchor is Free && note.body.is_empty() {
-      continue
+    ("ui.appearance", String(name)) =>
+      Appearance::parse(name).map(a => { ..self, appearance: a, })
+    (_, True | False) =>
+      toggles
+      .iter()
+      .find_first(t => t.1 == key)
+      .map(t => self.with_toggle(t.0, value is True))
+    _ => {
+      guard Action::all().iter().find_first(a => "keys.\{a.name()}" == key)
+        is Some(action) else {
+        return None
+      }
+      match value {
+        Null => Some(self.set(action, None))
+        String(text) =>
+          try Shortcut::parse(text) catch {
+            _ => None
+          } noraise {
+            sc => Some(self.set(action, Some(sc)))
+          }
+        _ => None
+      }
     }
-    notes.push(note)
   }
-  Ok(notes)
 }

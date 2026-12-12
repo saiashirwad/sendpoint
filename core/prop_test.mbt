@@ -28,7 +28,7 @@ fn pos_mod(x : Int32, m : Int32) -> Int32 {
 }
 
 ///|
-test "prop: config format and parse round-trip" {
+test "prop: settings rows round-trip, in any order" {
   @quickcheck.check(fn(
     input : (String, Int32, Int32, Bool, Array[(String, String)]),
   ) -> Bool {
@@ -54,16 +54,26 @@ test "prop: config format and parse round-trip" {
       .set(PointNote, None)
       .set(Note, Some(sc))
       .with_voice_model(model)
-      .with_browser_enhanced_accessibility(flag)
-      .with_keep_mic_warm(!flag)
-      .with_remove_fillers(flag)
+      .with_toggle(BrowserAccessibility, flag)
+      .with_toggle(KeepMicWarm, !flag)
+      .with_toggle(RemoveFillers, flag)
+      .with_toggle(KeepHistory, !flag)
       .with_replacements(
         FixedArray::from_array(
           raw_replacements.map(fn(r) { (safe_text(r.0), r.1) })[:],
         ),
       )
-    let (parsed, warnings) = @core.parse_config(@core.format_config(cfg))
-    parsed == cfg && warnings.is_empty()
+    // Stored as JSON text, and read back in whatever order the rows come.
+    let rows = cfg.rows()
+    if flag {
+      rows.rev_in_place()
+    }
+    let mut back : @core.Config? = Some(@core.Config::default())
+    for row in rows {
+      let value = @json.parse(row.1.stringify()) catch { _ => Json::null() }
+      back = back.bind(c => c.with_row(row.0, value))
+    }
+    back == Some(cfg)
   })
 }
 
@@ -79,7 +89,7 @@ fn tricky_text(seed : Int32, s : String) -> String {
 }
 
 ///|
-test "prop: stack_json lossless round-trip" {
+test "prop: note columns round-trip" {
   let button : @core.ElementAnchor = {
     app: "App",
     role: "button",
@@ -111,7 +121,7 @@ test "prop: stack_json lossless round-trip" {
       }
       notes.push(note)
     }
-    @core.parse_stack_json(@core.stack_json(notes)) == Ok(notes)
+    notes.iter().all(n => n.anchor.columns().anchor() == Some(n.anchor))
   })
 }
 
@@ -159,5 +169,91 @@ test "prop: no event sequence panics" {
       w = next_w
     }
     w.active.index() >= 0 && w.active.index() < @core.stack_count
+  })
+}
+
+///|
+test "prop: replacements survive editing as text" {
+  @quickcheck.check(fn(raw : Array[(String, String)]) -> Bool {
+    let pairs = raw.map(r => (if r.0.is_empty() { "x" } else { r.0 }, r.1))
+    let replacements = FixedArray::from_array(pairs[:])
+    @core.parse_replacements(@core.replacements_text(replacements)) ==
+    Ok(replacements)
+  })
+}
+
+///|
+/// Every queued note's id, and the id of one reopened in the draft.
+fn held_ids(w : @core.World) -> Array[Int64] {
+  let out : Array[Int64] = []
+  for id in @core.StackId::all() {
+    for n in w.stack(id).notes {
+      out.push(n.id)
+    }
+  }
+  if w.mode.draft() is Some(d) && d.note_id != 0L {
+    out.push(d.note_id)
+  }
+  out.sort()
+  out
+}
+
+///|
+test "prop: note events account for every note, and no id is used twice" {
+  @quickcheck.check(fn(steps : Array[(Int32, String, Int32)]) -> Bool {
+    let mut w = @core.step(
+        { ..@core.World::default(), voice: Ready, },
+        @core.SetToggle(KeepHistory, true),
+      ).0
+    let live : Map[Int64, Unit] = Map([])
+    let seen : Map[Int64, Unit] = Map([])
+    for s in steps {
+      let (next_w, effects) = @core.step(w, gen_event(s.0, s.1, s.2))
+      w = next_w
+      for eff in effects {
+        guard eff is LogNotes(kind, ids) else { continue }
+        for id in ids {
+          match kind {
+            Created => {
+              guard !seen.contains(id) else { return false }
+              seen[id] = ()
+              live[id] = ()
+            }
+            Undone => live[id] = ()
+            Pasted | Cleared | Deleted => {
+              guard live.contains(id) else { return false }
+              live.remove(id)
+            }
+            Edited | Copied => if !live.contains(id) { return false }
+          }
+        }
+      }
+      let ids = live.keys().collect()
+      ids.sort()
+      guard ids == held_ids(w) else { return false }
+    }
+    true
+  })
+}
+
+///|
+test "prop: history never changes what the app does" {
+  @quickcheck.check(fn(steps : Array[(Int32, String, Int32)]) -> Bool {
+    let mut off = @core.World::default()
+    let mut on = @core.step(off, @core.SetToggle(KeepHistory, true)).0
+    for s in steps {
+      let event = gen_event(s.0, s.1, s.2)
+      let (next_off, fx_off) = @core.step(off, event)
+      let (next_on, fx_on) = @core.step(on, event)
+      off = next_off
+      on = next_on
+      let plain = fx_on.filter(f => !(f is (LogTake(_) | LogNotes(_, _))))
+      guard plain == fx_off &&
+        on.mode == off.mode &&
+        on.record.stacks == off.record.stacks else {
+        return false
+      }
+    }
+    true
   })
 }

@@ -49,6 +49,8 @@ pub fn sp_eprintln(String) -> Unit
 
 pub fn sp_exit(Int32) -> Unit
 
+pub fn sp_frontmost_name() -> String
+
 pub fn sp_frontmost_pid() -> Int32
 
 pub fn sp_held_modifiers() -> Bool

@@ -34,7 +34,7 @@ test "transcript cleanup: English models clean up, Qwen keeps the words" {
     "So I think, Sendpoint ships. It works.",
   )
   assert_eq(
-    clean("Um, i think.", config=cfg.with_remove_fillers(false)),
+    clean("Um, i think.", config=cfg.with_toggle(RemoveFillers, false)),
     "Um, I think.",
   )
   let qwen = cfg.with_voice_model(Qwen3)

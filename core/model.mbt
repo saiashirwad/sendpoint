@@ -49,6 +49,9 @@ pub(all) struct Draft {
   /// The excerpt detached from a `Free` draft, which `ReattachExcerpt` puts
   /// back. Session-only: a saved note has no shadow.
   shadow_quote : String?
+  /// The id of the saved note reopened in this draft, which keeps it when
+  /// committed; 0 for a new note.
+  note_id : Int64
 }
 
 ///|
@@ -56,8 +59,9 @@ pub fn Draft::new(
   target~ : Target = Free,
   body~ : String = "",
   shadow_quote? : String,
+  note_id~ : Int64 = 0L,
 ) -> Draft {
-  { target, body, shadow_quote, }
+  { target, body, shadow_quote, note_id, }
 }
 
 ///|
@@ -174,6 +178,18 @@ pub fn Mode::is_resting(self : Mode) -> Bool {
 }
 
 ///|
+/// The draft being typed, spoken into or set up, if any.
+pub fn Mode::draft(self : Mode) -> Draft? {
+  match self {
+    Drafting(d, ..)
+    | VoiceSetup(d, ..)
+    | Recording(d, ..)
+    | Transcribing(d, ..) => Some(d)
+    Idle | PasteToast(..) | VoicePreview(..) | Notice(_, ..) => None
+  }
+}
+
+///|
 /// Active panel view: only `Drafting` can show Settings.
 pub fn Mode::panel_view(self : Mode) -> PanelView {
   match self {
@@ -265,6 +281,11 @@ pub(all) struct World {
   voice : Voice
   undo : Undo?
   toast_seq : Int32
+  /// The id the next kept note gets. The host starts it past every id the
+  /// database knows, so an id never means two notes.
+  next_note : Int64
+  /// Why nothing is being saved, while the database cannot be used.
+  storage_problem : String?
 }
 
 ///|
@@ -280,6 +301,8 @@ pub fn World::default() -> World {
     voice: NotLoaded,
     undo: None,
     toast_seq: 0,
+    next_note: 1L,
+    storage_problem: None,
   }
 }
 
@@ -334,6 +357,21 @@ pub fn World::with_active_stack(self : World, f : (Stack) -> Stack) -> World {
 }
 
 ///|
+/// Add notes to the end of the active queue, giving each new one its id.
+pub fn World::keep_notes(self : World, notes : Array[Note]) -> World {
+  let mut next_note = self.next_note
+  let kept = notes.map(fn(n) {
+    guard n.id == 0L else { return n }
+    let id = next_note
+    next_note += 1L
+    { ..n, id, }
+  })
+  { ..self, next_note, }.with_active_stack(fn(s) {
+    Stack::with_notes(s.notes + kept)
+  })
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum Event {
   /// `aim` is `Off` for Note/Speak; the point shortcuts send `Seeking` or
@@ -377,15 +415,20 @@ pub(all) enum Event {
   Paste(target_editable~ : Bool)
   UndoPaste
   Clear
-  Configure(Config)
-  /// Show a brief notice (e.g. a config file that changed on disk) when no
+  /// Show a brief notice (e.g. the database could not be written) when no
   /// work is open to lose.
   ShowNotice(String)
+  /// Whether the database can be written: the reason when it cannot.
+  StorageChanged(String?)
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   /// Follow the system's light or dark mode, or keep one (Settings).
   SetAppearance(Appearance)
   SetVoiceModel(VoiceModel)
+  SetToggle(Toggle, Bool)
+  SetReplacements(FixedArray[(String, String)])
+  /// Erase every kept take and note event (confirmed by the user).
+  DeleteHistory
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -408,6 +451,11 @@ pub(all) enum Effect {
   CopyText(String)
   Save
   SaveConfig
+  /// Keep a finished take (only while history is on).
+  LogTake(TakeRecord)
+  /// Keep what happened to these notes (only while history is on).
+  LogNotes(NoteEvent, Array[Int64])
+  DeleteHistory
   BindKeys
   ExpirePreview(Int32)
   ExpireToast(Int32)

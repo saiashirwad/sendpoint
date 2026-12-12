@@ -231,7 +231,7 @@ test "keep_dom_id drops generated ids" {
 }
 
 ///|
-test "element anchors round-trip through the stack JSON" {
+test "element anchors round-trip through their columns" {
   let full = sample_anchor()
   let file = {
     ..full,
@@ -245,13 +245,10 @@ test "element anchors round-trip through the stack JSON" {
     help: "Open: it",
     frame: { x: 1.5, y: -2.0, w: 30.0, h: 12.25, },
   }
-  let notes = [
-    @core.Note::new(body="check this", anchor=Element(full)),
-    @core.Note::new(anchor=Element(file)),
-    @core.Note::new(anchor=Passage("a passage"), body="plain"),
-    @core.Note::new(body="---\n> not quote", anchor=Element(full)),
-  ]
-  assert_eq(@core.parse_stack_json(@core.stack_json(notes)), Ok(notes))
+  for el in [full, file] {
+    let anchor : @core.Anchor = Element(el)
+    assert_eq(anchor.columns().anchor(), Some(anchor))
+  }
 }
 
 ///|

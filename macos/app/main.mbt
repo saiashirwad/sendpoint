@@ -13,11 +13,13 @@ fn main {
 
   let timers = @host.Timers::new()
   let live = @host.LiveHost::new(timers)
-  let ctrl = @host.AppController::new(
+  let opened = @store.Store::open(
     data_dir=@host.default_data_dir(),
-    config_path=@host.default_config_path(),
-    host=live,
+    config_path=@host.legacy_config_path(),
+    defaults=@core.Config::default().with_voice_model(@speech.default_model()),
+    now=@host.now_ms(),
   )
+  let ctrl = @host.AppController::new(opened, host=live)
 
   let panels = @host.Panels::new(
     app,
@@ -26,9 +28,26 @@ fn main {
   )
   live.set_panels(panels)
 
-  let status_menu = @host.StatusMenu::new(on_event=fn(ev) { ctrl.send(ev) }, on_quit=fn() {
-    app.terminate()
-  })
+  let status_menu = @host.StatusMenu::new(
+    problems=opened.problems,
+    on_event=fn(ev) { ctrl.send(ev) },
+    on_dialog=fn(dialog) {
+      timers.after(0.0, fn() {
+        match dialog {
+          EditReplacements =>
+            if @host.edit_replacements(ctrl.world.record.config.replacements)
+              is Some(replacements) {
+              ctrl.send(@core.SetReplacements(replacements))
+            }
+          ConfirmDeleteHistory =>
+            if @host.confirm_delete_history() {
+              ctrl.send(@core.DeleteHistory)
+            }
+        }
+      })
+    },
+    on_quit=fn() { app.terminate() },
+  )
   live.set_status_menu(status_menu)
 
   @sys.sp_on_native_event(fn(ev) {
@@ -56,9 +75,6 @@ fn main {
   })
   live.on_speech(fn(event) { ctrl.send(event) })
 
-  let is_first_run = ctrl.load_config_once(
-    default_voice_model=Some(@speech.default_model()),
-  )
   @sys.sp_keys_bind(ctrl.world.record.config.keys)
   @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
     signal,
@@ -82,11 +98,12 @@ fn main {
     }),
   )
 
-  if is_first_run {
+  if opened.first_run {
     ctrl.send(@core.Capture(selection="", aim=Off))
   } else {
     ctrl.render()
   }
+  ctrl.report(opened)
   app.run()
   @speech.Session::shared().close()
 }

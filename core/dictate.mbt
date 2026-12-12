@@ -9,7 +9,7 @@ pub(all) enum DictateKey {
 }
 
 ///|
-/// Name in `config.toml` (`[keys] dictate = "right_option"`).
+/// Name in stored settings (`keys.dictate`).
 pub fn DictateKey::name(self : DictateKey) -> String {
   match self {
     RightOption => "right_option"

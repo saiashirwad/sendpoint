@@ -6,9 +6,11 @@ import {
   "opraying/objc2/AppKit",
   "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
+  "opraying/objc2/Objc2Runtime",
   "opraying/speech/SpeechCore",
   "opraying/ui-native/UiAppKit",
   "texoport/sendpoint/core",
+  "texoport/sendpoint/macos/store",
   "texoport/sendpoint/ui",
 }
 
@@ -17,13 +19,15 @@ pub fn card_height_for_world(@core.World, @core.PassageTie, Double) -> Double
 
 pub fn card_width_for_world(@core.World, @core.PanelFrame?, @core.PassageTie) -> Double
 
+pub fn confirm_delete_history() -> Bool
+
 pub fn copy_selection_fallback(Double, (String) -> Unit, Timers) -> Unit
 
 pub fn copy_text_to_clipboard(String) -> Unit
 
-pub fn default_config_path() -> String
-
 pub fn default_data_dir() -> String
+
+pub fn edit_replacements(FixedArray[(String, String)]) -> FixedArray[(String, String)]?
 
 pub fn element_at(Double, Double, allow_enhanced_ui? : Bool) -> @core.ElementAnchor?
 
@@ -37,7 +41,9 @@ pub let element_tab_drop : Double
 
 pub fn element_tab_line(@core.ElementAnchor, screens~ : Array[@core.PanelFrame]) -> @core.PanelFrame?
 
-pub fn load_world_from_disk(String) -> (@core.World, FixedArray[String?])
+pub fn history_menu(@core.Config, on_event~ : (@core.Event) -> Unit, on_dialog~ : (MenuDialog) -> Unit, subs~ : Array[@Objc2Runtime.Subscription]) -> @AppKit.NSMenu
+
+pub fn legacy_config_path() -> String
 
 pub fn mkdir_p(String) -> Unit raise IoError
 
@@ -46,8 +52,6 @@ pub fn mkdtemp(String) -> String raise IoError
 pub fn mode_aim(@core.Mode) -> @core.Aim
 
 pub fn mode_element(@core.Mode) -> @core.ElementAnchor?
-
-pub fn move_file(String, String) -> Unit raise IoError
 
 pub let note_inset : Double
 
@@ -67,6 +71,8 @@ pub fn paste_text_with_restore(String, Timers) -> Unit
 
 pub fn pointer_ax_point() -> (Double, Double)
 
+pub fn preferences_menu(@core.Config, on_event~ : (@core.Event) -> Unit, on_dialog~ : (MenuDialog) -> Unit, subs~ : Array[@Objc2Runtime.Subscription]) -> @AppKit.NSMenu
+
 pub fn rail_query_counts() -> (Int32, Int32)
 
 pub fn rail_wanted(@core.World) -> Bool
@@ -75,6 +81,8 @@ pub fn read_text_file(String) -> String?
 
 pub fn register_glass_view(@UiAppKit.AppKitSurface, live~ : Bool) -> Unit
 
+pub fn replacements_alert(String, problem~ : String?) -> (@AppKit.NSAlert, @AppKit.NSTextView)
+
 pub fn reset_rail_query_counts() -> Unit
 
 pub fn rm_rf(String) -> Unit
@@ -82,8 +90,6 @@ pub fn rm_rf(String) -> Unit
 pub fn setup_edit_menu(@AppKit.NSApplication) -> Unit
 
 pub fn slip_field(@UiAppKit.AppKitSurface, Int32) -> @AppKit.NSTextField?
-
-pub fn stack_path(String, @core.StackId) -> String
 
 pub fn system_theme() -> @ui.Theme
 
@@ -99,30 +105,23 @@ pub suberror IoError {
   EmptyPath
   MkdirFailed(String)
   WriteFailed(String)
-  MoveFailed(String)
 }
 pub impl Show for IoError
 
 // Types and methods
 pub struct AppController[H] {
   mut world : @core.World
-  data_dir : String
-  config_path : String
-  stack_files : FixedArray[String?]
-  mut config_text : String?
   host : H
+  // private fields
 }
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
-pub fn[H : Host] AppController::load_config_once(Self[H], default_voice_model? : @SpeechCore.VoiceModel?) -> Bool
-pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
+pub fn[H] AppController::new(@store.Opened, host~ : H) -> Self[H]
 pub fn[H : Host] AppController::on_dictate(Self[H], @core.DictateSignal, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit
 pub fn[H : Host] AppController::render(Self[H]) -> Unit
-pub fn[H : Host] AppController::save_config(Self[H]) -> Unit
-pub fn[H] AppController::save_stacks(Self[H]) -> Unit
+pub fn[H : Host] AppController::report(Self[H], @store.Opened) -> Unit
 pub fn[H : Host] AppController::send(Self[H], @core.Event) -> Unit
-pub fn[H] AppController::stack_path_in(Self[H], @core.StackId) -> String
 
 pub struct EdgeTally {
   // private fields
@@ -178,6 +177,11 @@ pub fn LiveHost::render_status_menu(Self, @core.World) -> Unit
 pub fn LiveHost::set_panels(Self, Panels) -> Unit
 pub fn LiveHost::set_status_menu(Self, StatusMenu) -> Unit
 pub impl Host for LiveHost
+
+pub(all) enum MenuDialog {
+  EditReplacements
+  ConfirmDeleteHistory
+}
 
 pub struct NoteEditor {
   // private fields
@@ -260,7 +264,7 @@ pub fn SelectionRail::refresh(Self) -> Bool
 pub struct StatusMenu {
   // private fields
 }
-pub fn StatusMenu::new(on_event~ : (@core.Event) -> Unit, on_quit~ : () -> Unit) -> Self
+pub fn StatusMenu::new(problems~ : Array[@store.Problem], on_event~ : (@core.Event) -> Unit, on_dialog~ : (MenuDialog) -> Unit, on_quit~ : () -> Unit) -> Self
 pub fn StatusMenu::render(Self, @core.World) -> Unit
 
 pub struct TallyView {
@@ -302,6 +306,7 @@ pub(open) trait Host {
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
+  fn front_app(Self) -> String
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit

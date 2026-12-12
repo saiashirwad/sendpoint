@@ -7,6 +7,7 @@
 > - `World` stays flat: one `record` field plus the session fields, no separate `Session` type.
 > - Queues stay 4 fixed slots with names derived from the slot ("Queue N"); there is no `QueueId`.
 > - config.toml is read once at startup, with a clobber guard on save (no live poll, no replacements editor yet).
+> - Later: config.toml and `stack-N.json` were replaced by one SQLite database, which imports them once (issue #33; see `AGENTS.md`).
 
 ## 1. Note/Draft anchor: bag of nullables → sum type
 

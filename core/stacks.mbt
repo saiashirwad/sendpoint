@@ -65,16 +65,22 @@ pub fn Anchor::passage(text : String) -> Anchor {
 
 ///|
 /// A note: what it is about, and what was said about it. A `Free` note always
-/// has a body.
+/// has a body. `id` is its row in the database and what history refers to; 0
+/// until the note lands in a queue (`World::keep_notes`).
 #derive(Eq, Debug)
 pub(all) struct Note {
+  id : Int64
   anchor : Anchor
   body : String
 }
 
 ///|
-pub fn Note::new(anchor~ : Anchor = Free, body~ : String = "") -> Note {
-  { anchor, body, }
+pub fn Note::new(
+  id~ : Int64 = 0L,
+  anchor~ : Anchor = Free,
+  body~ : String = "",
+) -> Note {
+  { id, anchor, body, }
 }
 
 ///|
@@ -125,13 +131,6 @@ pub fn Stack::default_all() -> FixedArray[Stack] {
 ///|
 pub fn Stack::with_notes(notes : Array[Note]) -> Stack {
   { notes: notes.copy(), }
-}
-
-///|
-pub fn Stack::push_note(self : Stack, note : Note) -> Stack {
-  let notes = self.notes.copy()
-  notes.push(note)
-  { notes, }
 }
 
 ///|
