@@ -15,8 +15,6 @@ pub let key_3 : Int32
 
 pub let key_4 : Int32
 
-pub let key_c : Int32
-
 pub let key_comma : Int32
 
 pub let key_delete : Int32
@@ -33,11 +31,7 @@ pub let key_space : Int32
 
 pub let key_up : Int32
 
-pub let key_v : Int32
-
 pub let key_z : Int32
-
-pub fn sp_ax_is_editable_focused() -> Bool
 
 pub fn sp_ax_trusted(Bool) -> Bool
 
@@ -51,15 +45,11 @@ pub fn sp_exit(Int32) -> Unit
 
 pub fn sp_frontmost_pid() -> Int32
 
-pub fn sp_held_modifiers() -> Bool
-
 pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
 
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
 pub fn sp_own_pid() -> Int32
-
-pub fn sp_post_command_key(Int32) -> Unit
 
 pub fn sp_restore_enhanced_ui() -> Unit
 

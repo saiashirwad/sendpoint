@@ -81,7 +81,8 @@ async fn mbt_env(target : String) -> Map[String, String] {
 
 ///|
 async fn ensure_vendor() -> Unit {
-  if !@fs.exists("vendor/mbt-ui-native/.git") || !@fs.exists("vendor/mbt-speech/.git") || !sherpa_current() {
+  if !@fs.exists("vendor/mbt-ui-native/.git") || !@fs.exists("vendor/mbt-speech/.git") ||
+    !@fs.exists("vendor/mbt-text-input/.git") || !sherpa_current() {
     cmd_fetch_vendor()
   }
 }
@@ -149,12 +150,13 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-objc2", "4bb77965814b1f378db4d1f7c40d291ebfa8ce63"),
     ("mbt-js", "a5a8d291115c2f8cae62f8d7caad88e90897c38d"),
     ("mbt-film", "a3b17e6916e5d299c0a5a39d41f17ffa8ae353e2"),
+    ("mbt-text-input", "a61a49370d582dbfe6342357a643bca8ac5b97ce"),
   ]
   @async.with_task_group(fn(group) {
     for entry in repos {
       let (repo, sha) = entry
       group.spawn_bg(async fn() {
-        let owner = if repo == "mbt-film" { "saiashirwad" } else { "opraying" }
+        let owner = if repo is ("mbt-film" | "mbt-text-input") { "saiashirwad" } else { "opraying" }
         let dir = "vendor/\{repo}"
         git_pin(dir, "https://github.com/\{owner}/\{repo}.git", sha)
       })

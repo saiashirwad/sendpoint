@@ -344,10 +344,158 @@ test "Paste from Capture auto-commits active draft and pastes full queue" {
   assert_eq(w2.stack(stack_id(0)).notes, [])
   assert_true(w2.mode is @core.PasteToast(_, ..))
   assert_eq(fx2, [
-    @core.PasteText("> q1\n\nfirst\n\n---\n\n> q2\n\nsecond draft"),
-    @core.Save,
+    @core.PasteText("> q1\n\nfirst\n\n---\n\n> q2\n\nsecond draft", paste=1),
     @core.ExpireToast(1),
   ])
+  // The emptied queue reaches the disk only once the text is out.
+  let (w3, fx3) = run([@core.PasteSent(1)], start=w2)
+  assert_eq(fx3, [@core.Save])
+  assert_eq(w3.mode, w2.mode)
+  let (w4, _) = run([@core.UndoPaste], start=w3)
+  assert_eq(w4.stack(stack_id(0)).notes.length(), 2)
+}
+
+///|
+/// Queue 1 with `notes` typed notes.
+fn queued(notes : Array[String]) -> @core.World {
+  let events : Array[@core.Event] = []
+  for body in notes {
+    events.push(@core.Capture(selection="", aim=Off))
+    events.push(@core.Edit(body))
+    events.push(@core.Commit)
+  }
+  run(events).0
+}
+
+///|
+fn bodies(w : @core.World) -> Array[String] {
+  w.stack(stack_id(0)).notes.map(fn(n) { n.body })
+}
+
+///|
+test "a paste that sent nothing puts the notes back and offers the text" {
+  let (w, fx) = run(
+    [@core.Paste(target_editable=true), @core.PasteRefused(1, FocusChanged)],
+    start=queued(["a", "b"]),
+  )
+  assert_eq(bodies(w), ["a", "b"])
+  assert_true(w.undo is None)
+  assert_eq(
+    w.mode,
+    @core.Notice("Focus moved — copied to clipboard", notice_id=2),
+  )
+  assert_eq(fx[2:].to_owned(), [
+    @core.ExpirePreview(2),
+    @core.CopyText("a\n\n---\n\nb"),
+    @core.Save,
+  ])
+}
+
+///|
+test "a busy clipboard is not written to when the notes are safe" {
+  let (w, fx) = run(
+    [@core.Paste(target_editable=true), @core.PasteRefused(1, ClipboardBusy)],
+    start=queued(["a"]),
+  )
+  assert_eq(bodies(w), ["a"])
+  assert_eq(
+    w.mode,
+    @core.Notice("Clipboard is in use — notes kept", notice_id=2),
+  )
+  assert_false(fx.iter().any(fn(f) { f is CopyText(_) }))
+}
+
+///|
+test "a refused paste returns its notes before ones made since, quietly" {
+  let (w, fx) = run(
+    [
+      @core.Paste(target_editable=true),
+      @core.Capture(selection="", aim=Off),
+      @core.Edit("b"),
+      @core.Commit,
+      @core.Capture(selection="", aim=Off),
+      @core.Edit("open"),
+      @core.PasteRefused(1, ModifiersHeld),
+    ],
+    start=queued(["a"]),
+  )
+  assert_eq(bodies(w), ["a", "b"])
+  assert_true(w.mode is Drafting({ body: "open", .. }, ..))
+  assert_false(fx.iter().any(fn(f) { f is CopyText(_) }))
+}
+
+///|
+test "nothing replaces the notes of a paste still on its way" {
+  let sending = run(
+      [
+        @core.Paste(target_editable=true),
+        @core.Capture(selection="", aim=Off),
+        @core.Edit("b"),
+        @core.Commit,
+      ],
+      start=queued(["a"]),
+    ).0
+  let replacing : Array[@core.Event] = [
+    Paste(target_editable=true),
+    Paste(target_editable=false),
+    Clear,
+  ]
+  for ev in replacing {
+    let (same, fx) = run([ev], start=sending)
+    assert_eq(same, sending)
+    assert_eq(fx, [])
+  }
+  let (w, fx) = run(
+    [@core.PasteSent(1), @core.Paste(target_editable=true)],
+    start=sending,
+  )
+  assert_eq(bodies(w), [])
+  assert_eq(fx[1], @core.PasteText("b", paste=2))
+}
+
+///|
+test "notes undone before the answer don't come back twice" {
+  let (undone, _) = run(
+    [@core.Paste(target_editable=true), @core.UndoPaste],
+    start=queued(["a"]),
+  )
+  for ev in [@core.PasteRefused(1, FocusChanged), @core.PasteSent(1)] {
+    let (w, fx) = run([ev], start=undone)
+    assert_eq(bodies(w), ["a"])
+    assert_eq(fx, [])
+  }
+}
+
+///|
+test "an answer to an earlier paste leaves the current one alone" {
+  let (w, _) = run(
+    [
+      @core.Paste(target_editable=true),
+      @core.UndoPaste,
+      @core.Paste(target_editable=true),
+      @core.PasteSent(1),
+      @core.PasteRefused(2, FocusChanged),
+    ],
+    start=queued(["a"]),
+  )
+  assert_eq(bodies(w), ["a"])
+}
+
+///|
+test "dictated text that wasn't typed is copied" {
+  let (w, fx) = run([@core.TypeRefused("hello", SecureField)])
+  assert_eq(
+    w.mode,
+    @core.Notice("Password field focused — copied to clipboard", notice_id=1),
+  )
+  assert_eq(fx, [@core.ExpirePreview(1), @core.CopyText("hello")])
+  let (w, fx) = run([
+    @core.Capture(selection="", aim=Off),
+    @core.Edit("open"),
+    @core.TypeRefused("hello", FocusChanged),
+  ])
+  assert_true(w.mode is Drafting(_, ..))
+  assert_eq(fx, [@core.CopyText("hello")])
 }
 
 ///|
@@ -506,7 +654,7 @@ test "dictation: hold types the transcript into the focused app" {
   assert_eq(fx, [
     @core.MicStart(take=1),
     @core.MicStop(take=1, cuts=[]),
-    @core.PasteText("hello there"),
+    @core.TypeText("hello there"),
   ])
 }
 
@@ -775,10 +923,11 @@ test "paste exports a passage note and an element note together" {
     @core.Paste(target_editable=true),
   ])
   assert_eq(w.stack(stack_id(0)).notes, [])
-  let pasted = fx.filter(fn(f) { f is PasteText(_) })
+  let pasted = fx.filter(fn(f) { f is PasteText(_, ..) })
   assert_eq(pasted, [
     @core.PasteText(
       "> a passage\n\nabout it\n\n---\n\n> Element: Finder · texoport · button \"Share\"\n\nand this",
+      paste=1,
     ),
   ])
 }

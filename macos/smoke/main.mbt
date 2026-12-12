@@ -21,6 +21,7 @@ struct MockHost {
   pasted : Array[String]
   copied : Array[String]
   mut editable_focused : Bool
+  mut paste_outcome : @input.Outcome
   mut bound : Bool
   started : Array[Int32]
   stopped_takes : Array[Int32]
@@ -35,6 +36,7 @@ fn MockHost::new() -> MockHost {
     pasted: [],
     copied: [],
     editable_focused: true,
+    paste_outcome: Unverified(Paste, Restored(lost=[])),
     bound: false,
     started: [],
     stopped_takes: [],
@@ -74,8 +76,15 @@ impl @host.Host for MockHost with fn reload_voice_model(self, model) {
 }
 
 ///|
-impl @host.Host for MockHost with fn paste_text(self, text) {
+impl @host.Host for MockHost with fn paste_text(self, text, on_done) {
   self.pasted.push(text)
+  on_done(self.paste_outcome)
+}
+
+///|
+impl @host.Host for MockHost with fn type_text(self, text, on_done) {
+  self.pasted.push(text)
+  on_done(self.paste_outcome)
 }
 
 ///|
@@ -85,6 +94,11 @@ impl @host.Host for MockHost with fn copy_text(self, text) {
 
 ///|
 impl @host.Host for MockHost with fn is_editable_focused(self) -> Bool {
+  self.editable_focused
+}
+
+///|
+impl @host.Host for MockHost with fn begin_dictation(self) -> Bool {
   self.editable_focused
 }
 
@@ -274,6 +288,19 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     root,
     "undo paste restores queue",
   )
+
+  // A paste that sent nothing brings the notes back by itself
+  mock.paste_outcome = NotSent(FocusChanged, Untouched)
+  ctrl.on_key(Paste, true, fn() { selection_val.val }, fn() { () })
+  smoke_require(
+    ctrl.world.stack(sid(0)).notes.length() == 2 &&
+    ctrl.world.mode is @core.Notice(_, ..) &&
+    @host.load_world_from_disk(data_dir).0.stack(sid(0)).notes.length() == 2 &&
+    mock.copied == [expected_paste, expected_paste],
+    root,
+    "refused paste keeps the notes",
+  )
+  mock.paste_outcome = Unverified(Paste, Restored(lost=[]))
   ctrl.send(@core.Clear)
   smoke_require(
     ctrl.world.mode is @core.PasteToast(..) &&

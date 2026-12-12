@@ -1,4 +1,6 @@
 import {
+  "saiashirwad/text-input/TextInput" @input,
+  "saiashirwad/text-input/TextInputMacOS" @mac_input,
   "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/double",

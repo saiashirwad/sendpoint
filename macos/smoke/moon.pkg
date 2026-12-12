@@ -1,4 +1,5 @@
 import {
+  "saiashirwad/text-input/TextInput" @input,
   "opraying/speech/SpeechSherpa" @sherpa,
   "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",

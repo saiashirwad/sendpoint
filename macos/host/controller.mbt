@@ -171,7 +171,21 @@ pub fn[H : Host] AppController::perform_effect(
     MicStop(take~, cuts~) => self.host.mic_stop(take, cuts)
     MicCancel => self.host.mic_cancel()
     ReloadVoiceModel(model) => self.host.reload_voice_model(model)
-    PasteText(text) => self.host.paste_text(text)
+    PasteText(text, paste~) =>
+      self.host.paste_text(text, fn(outcome) {
+        self.send(
+          match outcome {
+            NotSent(why, _) => PasteRefused(paste, why)
+            Inserted(_, _) | Unverified(_, _) => PasteSent(paste)
+          },
+        )
+      })
+    TypeText(text) =>
+      self.host.type_text(text, fn(outcome) {
+        if outcome is NotSent(why, _) {
+          self.send(TypeRefused(text, why))
+        }
+      })
     CopyText(text) => self.host.copy_text(text)
     Save => self.save_stacks()
     SaveConfig => self.save_config()
@@ -261,11 +275,16 @@ pub fn[H : Host] AppController::on_key(
         ),
       )
     (Speak | PointSpeak, false) => self.send(@core.SpeakUp(now_ms=ts_ms))
-    (Paste, true) =>
-      self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
+    (Paste, true) => self.paste()
     (Clear, true) => self.send(@core.Clear)
     _ => ()
   }
+}
+
+///|
+/// Paste the active queue into the focused field.
+pub fn[H : Host] AppController::paste(self : AppController[H]) -> Unit {
+  self.send(@core.Paste(target_editable=self.host.is_editable_focused()))
 }
 
 ///|
@@ -294,7 +313,7 @@ pub fn[H : Host] AppController::on_dictate(
     Press => {
       let editable = self.world.mode.is_resting() &&
         self.world.voice == Ready &&
-        self.host.is_editable_focused()
+        self.host.begin_dictation()
       self.send(@core.DictateDown(now_ms=ts_ms, target_editable=editable))
     }
     Release => self.send(@core.DictateUp(now_ms=ts_ms))

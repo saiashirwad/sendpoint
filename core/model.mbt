@@ -113,11 +113,14 @@ pub(all) enum PanelView {
 ///|
 /// What the last paste or clear took out of a queue, kept (here only) so
 /// `UndoPaste` can put it back. `cleared` tells a clear from a paste.
+/// `sending` is the id of a paste that hasn't reached the app yet: until
+/// `PasteSent` or `PasteRefused` answers it, nothing else replaces this copy.
 #derive(Eq, Debug)
 pub(all) struct Undo {
   stack : StackId
   notes : Array[Note]
   cleared : Bool
+  sending : Int32?
 }
 
 ///|
@@ -225,6 +228,20 @@ pub let split_failed_copied : String = "Take split failed — copied to clipboar
 /// Notice shown when text meant for the focused app had no text field to go
 /// to, so it went to the clipboard.
 pub let no_text_field_copied : String = "No text field focused — copied to clipboard"
+
+///|
+/// Why text meant for the focused app was not sent to it.
+fn refusal_reason(why : @input.Refusal) -> String {
+  match why {
+    NoTextField => "No text field focused"
+    SecureField => "Password field focused"
+    FocusChanged => "Focus moved"
+    ModifiersHeld => "Keys still held"
+    NoAccess => "Accessibility is off"
+    ClipboardUnreadable | ClipboardBusy => "Clipboard is in use"
+    KeysRejected | Busy | Empty => "Couldn't paste"
+  }
+}
 
 ///|
 /// Why a voice take produced no transcript, beyond hearing nothing.
@@ -375,6 +392,11 @@ pub(all) enum Event {
   DetachNoteExcerpt(index~ : Int32)
   DeleteNote(index~ : Int32)
   Paste(target_editable~ : Bool)
+  /// What became of `PasteText`, by its id: the text went out, or nothing did.
+  PasteSent(Int32)
+  PasteRefused(Int32, @input.Refusal)
+  /// `TypeText` sent nothing; this is its text.
+  TypeRefused(String, @input.Refusal)
   UndoPaste
   Clear
   Configure(Config)
@@ -404,7 +426,11 @@ pub(all) enum Effect {
   MicStop(take~ : Int32, cuts~ : Array[Int32])
   MicCancel
   ReloadVoiceModel(VoiceModel)
-  PasteText(String)
+  /// Paste a queue's notes into the focused field. Must be answered with
+  /// `PasteSent` or `PasteRefused`.
+  PasteText(String, paste~ : Int32)
+  /// Type a dictated transcript into the app it was dictated to.
+  TypeText(String)
   CopyText(String)
   Save
   SaveConfig

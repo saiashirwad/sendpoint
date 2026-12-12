@@ -5,12 +5,6 @@
 pub let key_z : Int32 = 6
 
 ///|
-pub let key_c : Int32 = 8
-
-///|
-pub let key_v : Int32 = 9
-
-///|
 pub let key_1 : Int32 = 18
 
 ///|

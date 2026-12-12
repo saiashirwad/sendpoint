@@ -64,6 +64,7 @@ fn perform_paste(
   draft_opt : Draft?,
   target_editable : Bool,
 ) -> (World, Array[Effect]) {
+  guard !w.sending() else { return (w, []) }
   let (w1, committed) = match draft_opt {
     Some(d) if d.has_content() =>
       (w.with_active_stack(fn(s) { s.push_note(draft_to_note(d)) }), true)
@@ -92,6 +93,7 @@ fn perform_paste(
     stack: w1.active,
     notes: cur.notes.copy(),
     cleared: false,
+    sending: Some(next_seq),
   }
   let next_w = w1.with_active_stack(fn(_) { Stack::with_notes([]) })
   (
@@ -101,15 +103,58 @@ fn perform_paste(
       toast_seq: next_seq,
       mode: PasteToast(toast_id=next_seq),
     },
-    [PasteText(md), Save, ExpireToast(next_seq)],
+    // The emptied queue is saved once the text is out (`PasteSent`).
+    [PasteText(md, paste=next_seq), ExpireToast(next_seq)],
+  )
+}
+
+///|
+/// Whether a paste is on its way to the app.
+fn World::sending(self : World) -> Bool {
+  self.undo is Some({ sending: Some(_), .. })
+}
+
+///|
+/// Put back what a paste or clear took, before any notes made since.
+fn put_back(w : World, undo : Undo) -> World {
+  {
+    ..w.with_stack(undo.stack, fn(s) { Stack::with_notes(undo.notes + s.notes) }),
+    undo: None,
+    mode: without_preview_of(w, undo.stack),
+  }
+}
+
+///|
+/// Say why text was not sent, if nothing open would be lost. `kept` says where
+/// the text is now.
+fn refusal_notice(
+  w : World,
+  why : @input.Refusal,
+  kept : String,
+) -> (World, Array[Effect]) {
+  guard w.mode.is_resting() else { return (w, []) }
+  let next_seq = w.toast_seq + 1
+  (
+    {
+      ..w,
+      toast_seq: next_seq,
+      mode: Notice("\{refusal_reason(why)} — \{kept}", notice_id=next_seq),
+    },
+    [ExpirePreview(next_seq)],
   )
 }
 
 ///|
 fn perform_clear(w : World) -> (World, Array[Effect]) {
+  guard !w.sending() else { return (w, []) }
   let cur = w.active_stack()
   guard !cur.notes.is_empty() else { return (w, []) }
-  let undo : Undo = { stack: w.active, notes: cur.notes.copy(), cleared: true, }
+  let undo : Undo = {
+    stack: w.active,
+    notes: cur.notes.copy(),
+    cleared: true,
+    sending: None,
+  }
   let next_seq = w.toast_seq + 1
   let next_w = w.with_active_stack(fn(_) { Stack::with_notes([]) })
   (
@@ -208,7 +253,7 @@ fn handle_final(
     IntoApp(editable=true) =>
       (
         { ..w, mode: Idle, meter: Meter::empty(), },
-        [PasteText(trimmed(next_draft.body))],
+        [TypeText(trimmed(next_draft.body))],
       )
     IntoApp(editable=false) =>
       notice(no_text_field_copied, [CopyText(trimmed(next_draft.body))])
@@ -813,18 +858,45 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
     }
     UndoPaste => {
       guard w.undo is Some(undo) else { return (w, []) }
-      let next_w = w.with_stack(undo.stack, fn(s) {
-        let restored = undo.notes.copy()
-        for n in s.notes {
-          restored.push(n)
-        }
-        { notes: restored, }
-      })
-      let next_mode = match without_preview_of(w, undo.stack) {
+      let next_w = put_back(w, undo)
+      let next_mode = match next_w.mode {
         PasteToast(..) => Idle
         other => other
       }
-      ({ ..next_w, active: undo.stack, undo: None, mode: next_mode, }, [Save])
+      ({ ..next_w, active: undo.stack, mode: next_mode, }, [Save])
+    }
+    PasteSent(id) => {
+      guard w.undo is Some(undo) && undo.sending == Some(id) else {
+        return (w, [])
+      }
+      ({ ..w, undo: Some({ ..undo, sending: None, }), }, [Save])
+    }
+    // Once undone, the notes are back already.
+    PasteRefused(id, why) => {
+      guard w.undo is Some(undo) && undo.sending == Some(id) else {
+        return (w, [])
+      }
+      // Someone else is using the clipboard, and the notes are safe without it.
+      let copies = !(why is (ClipboardUnreadable | ClipboardBusy))
+      let (next_w, effs) = refusal_notice(
+        put_back(w, undo),
+        why,
+        if copies {
+          "copied to clipboard"
+        } else {
+          "notes kept"
+        },
+      )
+      if copies && !effs.is_empty() {
+        effs.push(CopyText(export_markdown(undo.notes)))
+      }
+      effs.push(Save)
+      (next_w, effs)
+    }
+    TypeRefused(text, why) => {
+      let (next_w, effs) = refusal_notice(w, why, "copied to clipboard")
+      effs.push(CopyText(text))
+      (next_w, effs)
     }
     Configure(cfg) => {
       let keys_changed = cfg.keys != w.record.config.keys

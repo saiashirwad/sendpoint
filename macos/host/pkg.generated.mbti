@@ -8,6 +8,7 @@ import {
   "opraying/objc2/Foundation",
   "opraying/speech/SpeechCore",
   "opraying/ui-native/UiAppKit",
+  "saiashirwad/text-input/TextInput",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
 }
@@ -16,10 +17,6 @@ import {
 pub fn card_height_for_world(@core.World, @core.PassageTie, Double) -> Double
 
 pub fn card_width_for_world(@core.World, @core.PanelFrame?, @core.PassageTie) -> Double
-
-pub fn copy_selection_fallback(Double, (String) -> Unit, Timers) -> Unit
-
-pub fn copy_text_to_clipboard(String) -> Unit
 
 pub fn default_config_path() -> String
 
@@ -62,8 +59,6 @@ pub fn panel_corner_radius(Double) -> Double
 pub let passage_inset : Double
 
 pub let passage_reserve_h : Double
-
-pub fn paste_text_with_restore(String, Timers) -> Unit
 
 pub fn pointer_ax_point() -> (Double, Double)
 
@@ -117,6 +112,7 @@ pub fn[H : Host] AppController::load_config_once(Self[H], default_voice_model? :
 pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
 pub fn[H : Host] AppController::on_dictate(Self[H], @core.DictateSignal, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, ts_ms? : Int64) -> Unit
+pub fn[H : Host] AppController::paste(Self[H]) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit
 pub fn[H : Host] AppController::render(Self[H]) -> Unit
 pub fn[H : Host] AppController::save_config(Self[H]) -> Unit
@@ -171,6 +167,7 @@ pub fn GlassView::view(Self) -> @AppKit.NSView
 pub struct LiveHost {
   // private fields
 }
+pub fn LiveHost::copy_selection(Self, (String) -> Unit) -> Unit
 pub fn LiveHost::new(Timers) -> Self
 pub fn LiveHost::on_speech(Self, (@core.Event) -> Unit) -> Unit
 pub fn LiveHost::prepare_speech(Self, @SpeechCore.VoiceModel, download? : Bool) -> Unit
@@ -260,7 +257,7 @@ pub fn SelectionRail::refresh(Self) -> Bool
 pub struct StatusMenu {
   // private fields
 }
-pub fn StatusMenu::new(on_event~ : (@core.Event) -> Unit, on_quit~ : () -> Unit) -> Self
+pub fn StatusMenu::new(on_event~ : (@core.Event) -> Unit, on_paste~ : () -> Unit, on_quit~ : () -> Unit) -> Self
 pub fn StatusMenu::render(Self, @core.World) -> Unit
 
 pub struct TallyView {
@@ -299,9 +296,11 @@ pub(open) trait Host {
   fn mic_cancel(Self) -> Unit
   fn mic_warm(Self, Bool) -> Unit
   fn reload_voice_model(Self, @SpeechCore.VoiceModel) -> Unit
-  fn paste_text(Self, String) -> Unit
+  fn paste_text(Self, String, (@TextInput.Outcome) -> Unit) -> Unit
+  fn type_text(Self, String, (@TextInput.Outcome) -> Unit) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool
+  fn begin_dictation(Self) -> Bool
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
   fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
   fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit

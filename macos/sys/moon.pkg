@@ -7,7 +7,6 @@ import {
   "opraying/objc2/AppKit",
   "opraying/objc2/ApplicationServices",
   "opraying/objc2/CoreFoundation",
-  "opraying/objc2/CoreGraphics",
   "opraying/objc2/CoreText",
   "opraying/objc2/Foundation",
   "opraying/objc2/Objc2Runtime",
