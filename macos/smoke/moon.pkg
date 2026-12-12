@@ -1,4 +1,6 @@
 import {
+  "opraying/speech/SpeechSherpa" @sherpa,
+  "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/math",

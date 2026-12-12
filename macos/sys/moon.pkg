@@ -1,4 +1,7 @@
 import {
+  "moonbitlang/core/env",
+  "opraying/speech/SpeechDetection" @detect,
+  "opraying/speech/SpeechMacOS" @speech,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "opraying/objc2/AppKit",
@@ -15,8 +18,5 @@ import {
 supported_targets = "native"
 
 options(
-  "native-stub": [ "stub_speech.m", "stub_element.m" ],
-  link: {
-    "native": { "stub-cc-flags": "-O2 -DNDEBUG -Ivendor/sherpa-onnx/include" },
-  },
+  "native-stub": [ "speech_lock.c", "stub_element.m" ],
 )

@@ -2,6 +2,7 @@
 package "texoport/sendpoint/macos/sys"
 
 import {
+  "opraying/speech/SpeechMacOS",
   "texoport/sendpoint/core",
 }
 
@@ -40,10 +41,6 @@ pub fn sp_ax_is_editable_focused() -> Bool
 
 pub fn sp_ax_trusted(Bool) -> Bool
 
-pub fn sp_bridge_check() -> Bool
-
-pub fn sp_default_voice_model() -> String
-
 pub fn sp_element_at(Double, Double, Double, allow_enhanced_ui? : Bool, pid? : Int32) -> ElementHit?
 
 pub fn sp_enhanced_ui_used_for_pid(Int32) -> Bool
@@ -57,8 +54,6 @@ pub fn sp_frontmost_pid() -> Int32
 pub fn sp_held_modifiers() -> Bool
 
 pub fn sp_keys_bind(FixedArray[@core.Shortcut?]) -> Unit
-
-pub fn sp_mic_set_warm(Bool) -> Unit
 
 pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
 
@@ -76,29 +71,11 @@ pub fn sp_selection_geometry(allow_enhanced_ui? : Bool) -> SelectionGeometry?
 
 pub fn sp_selection_read() -> String?
 
-pub fn sp_speech_cancel() -> Unit
-
-pub fn sp_speech_frame_count() -> Int32
-
-pub fn sp_speech_frame_levels() -> ArrayView[Double]
-
-pub fn sp_speech_level() -> Double
-
-pub fn sp_speech_load_model(String) -> Unit
-
-pub fn sp_speech_model_cached(String) -> Bool
-
-pub fn sp_speech_press_frame() -> Int32
-
-pub fn sp_speech_release(Int32) -> Int32?
-
-pub fn sp_speech_start(Int32) -> Unit
-
-pub fn sp_speech_stop(Int32, String, Int32, FixedArray[Int32]) -> Unit
-
-pub fn sp_transcribe_file(String, String, FixedArray[Int32]) -> Result[(Bool, Array[String]), String]
-
 pub fn sp_window_pids_at(Double, Double) -> Array[Int32]
+
+pub fn speech_cache() -> @SpeechMacOS.Cache
+
+pub fn speech_marks(ArrayView[Int32]) -> Array[Int32]
 
 // Errors
 
@@ -114,9 +91,6 @@ pub(all) struct ElementHit {
 pub(all) enum NativeEvent {
   Hotkey(action~ : @core.Action, down~ : Bool)
   KeyProblem(String)
-  VoiceState(state~ : Int32, pct~ : Int32, msg~ : String)
-  SpeechFinal(take~ : Int32, heard~ : Bool, parts~ : Array[String])
-  SpeechFailed(take~ : Int32, reason~ : Int32, msg~ : String)
 }
 
 #derive(Eq)

@@ -1,4 +1,6 @@
 import {
+  "opraying/speech/SpeechCore" @speech,
+  "opraying/speech/SpeechText" @text,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/math",

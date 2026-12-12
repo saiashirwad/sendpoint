@@ -52,33 +52,12 @@ fn main {
           },
         )
       KeyProblem(_) => ()
-      VoiceState(state~, pct~, msg~) => {
-        let v : @core.Voice = match state {
-          0 => Preparing
-          1 => Downloading(pct)
-          2 => Ready
-          _ => Unavailable(msg)
-        }
-        let label = if v == Ready { "ready" } else { v.label() }
-        @sys.sp_eprintln("voice: \{label}")
-        ctrl.send(@core.VoiceChanged(v))
-      }
-      SpeechFinal(take~, heard~, parts~) =>
-        ctrl.send(@core.Final(take~, heard~, parts))
-      SpeechFailed(take~, reason~, msg~) => {
-        let failure : @core.VoiceFailure = if reason == 1 {
-          MicUnavailable
-        } else {
-          ModelNotLoaded
-        }
-        @sys.sp_eprintln("voice: \{failure.message()} \{msg}")
-        ctrl.send(@core.VoiceFailed(take~, failure))
-      }
     }
   })
+  live.on_speech(fn(event) { ctrl.send(event) })
 
   let is_first_run = ctrl.load_config_once(
-    default_voice_model=@core.VoiceModel::parse(@sys.sp_default_voice_model()),
+    default_voice_model=Some(@speech.default_model()),
   )
   @sys.sp_keys_bind(ctrl.world.record.config.keys)
   @host.watch_dictate_key(key=fn() { ctrl.world.record.config.dictate }, on_signal=fn(
@@ -90,9 +69,9 @@ fn main {
   // Preload the configured voice model into memory at launch ONLY when its
   // weights are already cached on disk; never trigger a network download
   // silently before the user presses Speak.
-  if @sys.sp_speech_model_cached(ctrl.world.record.config.voice_model.id()) {
+  if @sys.speech_cache().ready(ctrl.world.record.config.voice_model) {
     ctrl.send(@core.VoiceChanged(@core.Preparing))
-    @sys.sp_speech_load_model(ctrl.world.record.config.voice_model.id())
+    live.prepare_speech(ctrl.world.record.config.voice_model, download=false)
   }
 
   ignore(
@@ -109,4 +88,5 @@ fn main {
     ctrl.render()
   }
   app.run()
+  @speech.Session::shared().close()
 }

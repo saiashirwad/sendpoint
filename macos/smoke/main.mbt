@@ -23,7 +23,7 @@ struct MockHost {
   mut editable_focused : Bool
   mut bound : Bool
   started : Array[Int32]
-  stopped_quotes : Array[(Int32, String)]
+  stopped_takes : Array[Int32]
   mut cancelled : Bool
   reloaded_models : Array[@core.VoiceModel]
 }
@@ -37,7 +37,7 @@ fn MockHost::new() -> MockHost {
     editable_focused: true,
     bound: false,
     started: [],
-    stopped_quotes: [],
+    stopped_takes: [],
     cancelled: false,
     reloaded_models: [],
   }
@@ -54,8 +54,8 @@ impl @host.Host for MockHost with fn mic_start(self, take) {
 }
 
 ///|
-impl @host.Host for MockHost with fn mic_stop(self, take, quote, _cuts) {
-  self.stopped_quotes.push((take, quote))
+impl @host.Host for MockHost with fn mic_stop(self, take, _cuts) {
+  self.stopped_takes.push(take)
 }
 
 ///|
@@ -312,9 +312,9 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
       @core.Draft::new(target=Passage("Fallback speech quote")),
       dest=@core.IntoStack,
     ) &&
-    mock.stopped_quotes == [(take1, "Fallback speech quote")],
+    mock.stopped_takes == [take1],
     root,
-    "mic stop receives late quote context",
+    "stopping capture keeps the late quote in the draft",
   )
   ctrl.send(@core.Final(take=take1, heard=true, ["Spoken note"]))
   smoke_require(
@@ -2067,7 +2067,7 @@ fn main {
       return
     }
     if arg == "--bridge-check" {
-      if @sys.sp_bridge_check() {
+      if @sherpa.available(@sys.speech_cache().library) {
         println("Bridge check: passed")
         @sys.sp_exit(0)
       } else {
@@ -2119,12 +2119,15 @@ fn main {
         None => @core.Config::default()
       }
       match
-        @sys.sp_transcribe_file(
+        @speech.Session::shared().transcribe_file(
+          @sys.speech_cache(),
+          config.voice_model,
           args[i + 1],
-          config.voice_model.id(),
-          FixedArray::from_array(cut_frames[:]),
+          marks=@sys.speech_marks(cut_frames[:])[:],
         ) {
-        Ok((heard, parts)) => {
+        Ok(result) => {
+          let heard = result.heard().unwrap_or(result.gate != Silent)
+          let parts = result.parts.map(p => p.text())
           println("heard speech: \{heard}")
           for idx, part in parts {
             println("raw[\{idx}]: \{part}")

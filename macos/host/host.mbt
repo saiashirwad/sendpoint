@@ -6,7 +6,7 @@
 pub(open) trait Host {
   fn render(Self, @core.World) -> Unit
   fn mic_start(Self, Int32) -> Unit
-  fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
+  fn mic_stop(Self, Int32, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
   /// Keep the microphone open between takes or not; called after every event
   /// with `World::wants_warm_mic`, so it must be cheap when nothing changes.
@@ -25,21 +25,27 @@ pub struct LiveHost {
   priv mut panels : Panels?
   priv mut status_menu : StatusMenu?
   priv timers : Timers
-  /// Polls a released take's frame levels until its tail is decided.
-  priv mut tail_timer : @Foundation.NSTimer?
+  priv mut speech_timer : @Foundation.NSTimer?
+  priv mut emit : (@core.Event) -> Unit
 }
 
 ///|
 pub fn LiveHost::new(timers : Timers) -> LiveHost {
-  { panels: None, status_menu: None, timers, tail_timer: None, }
+  {
+    panels: None,
+    status_menu: None,
+    timers,
+    speech_timer: None,
+    emit: fn(_) { () },
+  }
 }
 
 ///|
-fn LiveHost::stop_tail(self : LiveHost) -> Unit {
-  if self.tail_timer is Some(t) {
-    t.invalidate()
-    self.tail_timer = None
-  }
+pub fn LiveHost::on_speech(
+  self : LiveHost,
+  emit : (@core.Event) -> Unit,
+) -> Unit {
+  self.emit = emit
 }
 
 ///|
@@ -76,56 +82,79 @@ pub impl Host for LiveHost with fn render(self, world) {
 }
 
 ///|
-pub impl Host for LiveHost with fn mic_start(_self, take) {
-  @sys.sp_speech_start(take)
+/// Pump the session only while there is work. Translate typed library output
+/// directly into controller events, without flattening parts into strings.
+fn LiveHost::pump(self : LiveHost) -> Unit {
+  let session = @speech.Session::shared()
+  if self.speech_timer is Some(_) || !session.pending() {
+    return
+  }
+  self.speech_timer = Some(
+    self.timers.every(0.01, fn(timer) {
+      if session.poll() is Some(event) {
+        let message : @core.Event = match event {
+          Preparing => VoiceChanged(Preparing)
+          Downloading(pct) => VoiceChanged(Downloading(pct))
+          Ready => VoiceChanged(Ready)
+          Unavailable(msg) => {
+            @sys.sp_eprintln("voice: " + msg)
+            VoiceChanged(Unavailable(msg))
+          }
+          Final(take, result) =>
+            Final(
+              take~,
+              heard=result.heard().unwrap_or(result.gate != Silent),
+              result.parts.map(p => p.text()),
+            )
+          MicFailed(take) => VoiceFailed(take~, MicUnavailable)
+          DecodeFailed(take) => VoiceFailed(take~, ModelNotLoaded)
+        }
+        (self.emit)(message)
+      }
+      if !session.pending() {
+        timer.invalidate()
+        self.speech_timer = None
+      }
+    }),
+  )
 }
 
 ///|
-/// The key is up: keep recording through the adaptive release tail
-/// (`@core.release_tail_frames`), then finish the take.
-pub impl Host for LiveHost with fn mic_stop(self, take, quote, cuts) {
-  self.stop_tail()
-  guard @sys.sp_speech_release(take) is Some(release) else { return }
-  let press = @sys.sp_speech_press_frame()
-  let released_ms = now_ms()
-  let poll = fn() -> Bool {
-    let waited_ms = (now_ms() - released_ms).to_int()
-    match
-      @core.release_tail_frames(
-        @sys.sp_speech_frame_levels(),
-        press~,
-        release~,
-        waited_ms~,
-      ) {
-      Some(tail) => {
-        @sys.sp_speech_stop(take, quote, tail, FixedArray::from_array(cuts[:]))
-        true
-      }
-      None => false
-    }
-  }
-  if !poll() {
-    let interval = @core.voice_frame_ms.to_double() / 1000.0
-    self.tail_timer = Some(
-      self.timers.every(interval, fn(_t) { if poll() { self.stop_tail() } }),
-    )
-  }
+pub impl Host for LiveHost with fn mic_start(self, take) {
+  @speech.Session::shared().start(take)
+  self.pump()
+}
+
+///|
+pub impl Host for LiveHost with fn mic_stop(self, take, cuts) {
+  @speech.Session::shared().finish(take, marks=@sys.speech_marks(cuts[:])[:])
+  self.pump()
 }
 
 ///|
 pub impl Host for LiveHost with fn mic_cancel(self) {
-  self.stop_tail()
-  @sys.sp_speech_cancel()
+  @speech.Session::shared().cancel()
+  self.pump()
 }
 
 ///|
 pub impl Host for LiveHost with fn mic_warm(_self, want) {
-  @sys.sp_mic_set_warm(want)
+  @speech.Session::shared().set_warm(want)
 }
 
 ///|
-pub impl Host for LiveHost with fn reload_voice_model(_self, model) {
-  @sys.sp_speech_load_model(model.id())
+pub fn LiveHost::prepare_speech(
+  self : LiveHost,
+  model : @core.VoiceModel,
+  download~ : Bool = true,
+) -> Unit {
+  @speech.Session::shared().prepare(@sys.speech_cache(), model, download~)
+  self.pump()
+}
+
+///|
+pub impl Host for LiveHost with fn reload_voice_model(self, model) {
+  self.prepare_speech(model)
 }
 
 ///|

@@ -1,4 +1,5 @@
 import {
+  "opraying/speech/SpeechMacOS" @speech,
   "texoport/sendpoint/core",
   "texoport/sendpoint/macos/sys",
   "texoport/sendpoint/macos/host",

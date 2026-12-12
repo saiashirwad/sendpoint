@@ -124,32 +124,7 @@ pub(all) struct Config {
 }
 
 ///|
-/// The speech model that transcribes voice notes.
-#derive(Eq, Debug)
-pub(all) enum VoiceModel {
-  /// Parakeet: English only.
-  ParakeetEn
-  /// Qwen3-ASR: many languages.
-  Qwen3
-}
-
-///|
-/// The id the native speech engine and the config file use.
-pub fn VoiceModel::id(self : VoiceModel) -> String {
-  match self {
-    ParakeetEn => "parakeet-unified-en-0.6b-int8"
-    Qwen3 => "qwen3-asr-0.6b-int8"
-  }
-}
-
-///|
-pub fn VoiceModel::parse(s : String) -> VoiceModel? {
-  match s {
-    "parakeet-unified-en-0.6b-int8" => Some(ParakeetEn)
-    "qwen3-asr-0.6b-int8" => Some(Qwen3)
-    _ => None
-  }
-}
+pub using @speech {type VoiceModel}
 
 ///|
 /// Light or dark: follow the system, or keep one regardless of it.
@@ -577,7 +552,7 @@ pub fn parse_config(text : StringView) -> (Config, Array[ConfigWarning]) {
           None =>
             warnings.push({
               line: line_no,
-              message: "unknown voice model '\{val}' (use \"\{ParakeetEn.id()}\" or \"\{Qwen3.id()}\")",
+              message: "unknown voice model '\{val}' (use \"\{VoiceModel::ParakeetEn.id()}\" or \"\{VoiceModel::Qwen3.id()}\")",
             })
         }
       ("replacements", from) =>

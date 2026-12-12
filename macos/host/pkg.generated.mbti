@@ -6,6 +6,7 @@ import {
   "opraying/objc2/AppKit",
   "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
+  "opraying/speech/SpeechCore",
   "opraying/ui-native/UiAppKit",
   "texoport/sendpoint/core",
   "texoport/sendpoint/ui",
@@ -112,7 +113,7 @@ pub struct AppController[H] {
   host : H
 }
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
-pub fn[H : Host] AppController::load_config_once(Self[H], default_voice_model? : @core.VoiceModel?) -> Bool
+pub fn[H : Host] AppController::load_config_once(Self[H], default_voice_model? : @SpeechCore.VoiceModel?) -> Bool
 pub fn[H] AppController::new(data_dir~ : String, config_path~ : String, host~ : H) -> Self[H]
 pub fn[H : Host] AppController::on_dictate(Self[H], @core.DictateSignal, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, ts_ms? : Int64) -> Unit
@@ -171,6 +172,8 @@ pub struct LiveHost {
   // private fields
 }
 pub fn LiveHost::new(Timers) -> Self
+pub fn LiveHost::on_speech(Self, (@core.Event) -> Unit) -> Unit
+pub fn LiveHost::prepare_speech(Self, @SpeechCore.VoiceModel, download? : Bool) -> Unit
 pub fn LiveHost::render_status_menu(Self, @core.World) -> Unit
 pub fn LiveHost::set_panels(Self, Panels) -> Unit
 pub fn LiveHost::set_status_menu(Self, StatusMenu) -> Unit
@@ -292,10 +295,10 @@ pub fn UnderlineView::view(Self) -> @AppKit.NSView
 pub(open) trait Host {
   fn render(Self, @core.World) -> Unit
   fn mic_start(Self, Int32) -> Unit
-  fn mic_stop(Self, Int32, String, Array[Int32]) -> Unit
+  fn mic_stop(Self, Int32, Array[Int32]) -> Unit
   fn mic_cancel(Self) -> Unit
   fn mic_warm(Self, Bool) -> Unit
-  fn reload_voice_model(Self, @core.VoiceModel) -> Unit
+  fn reload_voice_model(Self, @SpeechCore.VoiceModel) -> Unit
   fn paste_text(Self, String) -> Unit
   fn copy_text(Self, String) -> Unit
   fn is_editable_focused(Self) -> Bool

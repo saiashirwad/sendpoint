@@ -1115,7 +1115,7 @@ fn Panels::tick(self : Panels, now_s : Double) -> Unit {
       self.meter_accum_ms = (self.meter_accum_ms - period).min(period)
       // The world's meter (and with it the line under a passage) advances
       // through the render this tick causes.
-      (self.on_meter_tick)(@sys.sp_speech_level())
+      (self.on_meter_tick)(@speech.level())
     }
   }
   if !self.needs_frames() {
@@ -1905,7 +1905,7 @@ fn Panels::reselect(self : Panels) -> Unit {
   let (watch, ev) = self.selection_watch.read(
     current~,
     read~,
-    frame=@sys.sp_speech_frame_count(),
+    frame=@speech.frames(),
   )
   self.selection_watch = watch
   if ev is Some(event) {

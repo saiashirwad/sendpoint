@@ -401,7 +401,7 @@ pub(all) enum Effect {
   MicStart(take~ : Int32)
   /// `cuts` is the `until_frame` of each closed part, empty when the take
   /// never split.
-  MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
+  MicStop(take~ : Int32, cuts~ : Array[Int32])
   MicCancel
   ReloadVoiceModel(VoiceModel)
   PasteText(String)

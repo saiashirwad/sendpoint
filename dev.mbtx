@@ -81,7 +81,7 @@ async fn mbt_env(target : String) -> Map[String, String] {
 
 ///|
 async fn ensure_vendor() -> Unit {
-  if !@fs.exists("vendor/mbt-ui-native/.git") || !sherpa_current() {
+  if !@fs.exists("vendor/mbt-ui-native/.git") || !@fs.exists("vendor/mbt-speech/.git") || !sherpa_current() {
     cmd_fetch_vendor()
   }
 }
@@ -134,6 +134,7 @@ async fn generate_objc2(dir : String) -> Unit {
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
   let repos : ReadOnlyArray[(String, String)] = [
+    ("mbt-speech", "88e2e6483d4cfb567fe320e70e8a78a1e41eed3a"),
     ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
     ("mbt-ui-host", "52667c3eceab0de3597aea363477586f6aee0cda"),
     ("mbt-ui-kit", "ec8881fac51ab9ff8fb11519c0e5db4e783ade23"),

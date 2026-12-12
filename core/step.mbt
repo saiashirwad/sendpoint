@@ -635,7 +635,7 @@ fn step_recording(
     Some(
       (
         { ..w, mode: Transcribing(draft, closed~, dest~), },
-        [MicStop(take=w.take, quote=draft.quote(), cuts~)],
+        [MicStop(take=w.take, cuts~)],
       ),
     )
   }

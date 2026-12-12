@@ -107,7 +107,7 @@ test "hybrid voice: hold >= 250ms stops on release and shows VoicePreview" {
   assert_eq(w.stack(stack_id(0)).notes, [expected_note])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="sel", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.Save,
     @core.ExpirePreview(1),
   ])
@@ -231,7 +231,7 @@ test "hybrid voice: tap < 250ms latches until second tap" {
   )
   assert_eq(done.stack(stack_id(0)).notes, [expected])
   assert_eq(more, [
-    @core.MicStop(take=1, quote="sel", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.Save,
     @core.ExpirePreview(1),
   ])
@@ -286,10 +286,7 @@ test "speaking into an open card appends and keeps it open" {
     ),
   )
   assert_eq(w.stack(stack_id(0)).notes, [])
-  assert_eq(fx, [
-    @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="q", cuts=[]),
-  ])
+  assert_eq(fx, [@core.MicStart(take=1), @core.MicStop(take=1, cuts=[])])
 }
 
 ///|
@@ -304,7 +301,7 @@ test "hearing nothing shows a brief notice, saves nothing, then closes" {
   assert_eq(w.stack(stack_id(0)).notes, [])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="sel", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.ExpirePreview(1),
   ])
   assert_eq(closed.mode, @core.Idle)
@@ -508,7 +505,7 @@ test "dictation: hold types the transcript into the focused app" {
   assert_eq(w.stack(stack_id(0)).notes, [])
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.PasteText("hello there"),
   ])
 }
@@ -544,7 +541,7 @@ test "dictation: a quick tap latches until the next tap" {
       dest=@core.IntoApp(editable=true),
     ),
   )
-  assert_eq(fx, [@core.MicStop(take=1, quote="", cuts=[])])
+  assert_eq(fx, [@core.MicStop(take=1, cuts=[])])
 }
 
 ///|
@@ -568,7 +565,7 @@ test "dictation: no text field copies the transcript and says so" {
   assert_eq(w.mode, @core.Notice(@core.no_text_field_copied, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.CopyText("hello"),
     @core.ExpirePreview(1),
   ])
@@ -584,7 +581,7 @@ test "dictation: hearing nothing types nothing" {
   assert_eq(w.mode, @core.Notice(@core.nothing_recorded, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="", cuts=[]),
+    @core.MicStop(take=1, cuts=[]),
     @core.ExpirePreview(1),
   ])
 }
@@ -864,7 +861,7 @@ test "a latched take split twice saves three notes and previews the last" {
   )
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="third", cuts=[100, 200]),
+    @core.MicStop(take=1, cuts=[100, 200]),
     @core.Save,
     @core.ExpirePreview(1),
   ])
@@ -992,7 +989,7 @@ test "a split take whose part count does not match makes no note and copies the 
   assert_eq(w.mode, @core.Notice(@core.split_failed_copied, notice_id=1))
   assert_eq(fx, [
     @core.MicStart(take=1),
-    @core.MicStop(take=1, quote="second", cuts=[100]),
+    @core.MicStop(take=1, cuts=[100]),
     @core.CopyText("one three"),
     @core.ExpirePreview(1),
   ])

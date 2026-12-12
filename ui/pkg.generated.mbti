@@ -3,6 +3,7 @@ package "texoport/sendpoint/ui"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/speech/SpeechCore",
   "opraying/ui-host/UiHostCore",
   "opraying/ui/Ui",
   "texoport/sendpoint/core",
@@ -84,7 +85,7 @@ pub(all) enum CardMsg {
   OpenMicSettings
   ToggleRecordShortcut(@core.Action)
   ClearRecordShortcut
-  SetVoiceModel(@core.VoiceModel)
+  SetVoiceModel(@SpeechCore.VoiceModel)
   SetAppearance(@core.Appearance)
   ToggleDictate
   SetHintsVisible(Bool)

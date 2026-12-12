@@ -1,5 +1,6 @@
 members = [
   ".",
+  "./vendor/mbt-speech",
   "./vendor/mbt-ui-native",
   "./vendor/mbt-ui",
   "./vendor/mbt-ui-host",

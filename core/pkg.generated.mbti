@@ -3,11 +3,10 @@ package "texoport/sendpoint/core"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/speech/SpeechCore",
 }
 
 // Values
-pub fn apply_replacements(String, FixedArray[(String, String)]) -> String
-
 pub let approx_last_line_h : Double
 
 pub fn approx_selection_rects(AxRect?, AxRect?) -> (AxRect, AxRect)?
@@ -35,8 +34,6 @@ pub fn ease_toward(Double, Double, Double, attack_ms? : Double, release_ms? : Do
 pub fn elapsed_label(Int32) -> String
 
 pub fn element_anchor(app~ : String, Array[AxNode]) -> ElementAnchor?
-
-pub fn english_casing(String) -> String
 
 pub fn export_markdown(Array[Note]) -> String
 
@@ -91,10 +88,6 @@ pub fn plan_transition(PanelTransition, current~ : PanelFrame, current_alpha~ : 
 pub fn preview_click_event(Mode, inside_preview~ : Bool) -> Event?
 
 pub let reduced_fade_ms : Double
-
-pub fn release_tail_frames(ArrayView[Double], press~ : Int32, release~ : Int32, waited_ms~ : Int32) -> Int32?
-
-pub fn remove_fillers(String) -> String
 
 pub let screen_edge : Double
 
@@ -222,10 +215,6 @@ pub let voice_dot_hold : Int32
 
 pub fn voice_dot_opacity(Array[Double]) -> Double
 
-pub let voice_frame_ms : Int32
-
-pub let voice_frame_samples : Int32
-
 pub let voice_tab_bar_gap : Double
 
 pub fn voice_tab_bar_heights(Array[Double]) -> Array[Double]
@@ -348,7 +337,7 @@ pub fn AxRect::union(Self, Self) -> Self
 pub(all) struct Config {
   keys : FixedArray[Shortcut?]
   dictate : DictateKey?
-  voice_model : VoiceModel
+  voice_model : @SpeechCore.VoiceModel
   browser_enhanced_accessibility : Bool
   keep_mic_warm : Bool
   remove_fillers : Bool
@@ -363,7 +352,7 @@ pub fn Config::with_browser_enhanced_accessibility(Self, Bool) -> Self
 pub fn Config::with_keep_mic_warm(Self, Bool) -> Self
 pub fn Config::with_remove_fillers(Self, Bool) -> Self
 pub fn Config::with_replacements(Self, FixedArray[(String, String)]) -> Self
-pub fn Config::with_voice_model(Self, VoiceModel) -> Self
+pub fn Config::with_voice_model(Self, @SpeechCore.VoiceModel) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConfigWarning {
@@ -423,9 +412,9 @@ pub fn Draft::quote(Self) -> String
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
   MicStart(take~ : Int32)
-  MicStop(take~ : Int32, quote~ : String, cuts~ : Array[Int32])
+  MicStop(take~ : Int32, cuts~ : Array[Int32])
   MicCancel
-  ReloadVoiceModel(VoiceModel)
+  ReloadVoiceModel(@SpeechCore.VoiceModel)
   PasteText(String)
   CopyText(String)
   Save
@@ -487,7 +476,7 @@ pub(all) enum Event {
   SetShortcut(Action, Shortcut?)
   SetDictateKey(DictateKey?)
   SetAppearance(Appearance)
-  SetVoiceModel(VoiceModel)
+  SetVoiceModel(@SpeechCore.VoiceModel)
   VoiceChanged(Voice)
   RetryVoice
   EditVoiceSetup
@@ -748,14 +737,6 @@ pub(all) enum VoiceFailure {
 pub fn VoiceFailure::message(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub(all) enum VoiceModel {
-  ParakeetEn
-  Qwen3
-}
-pub fn VoiceModel::id(Self) -> String
-pub fn VoiceModel::parse(String) -> Self?
-
-#derive(Eq, @debug.Debug)
 pub(all) struct World {
   record : Record
   active : StackId
@@ -775,5 +756,6 @@ pub fn World::with_active_stack(Self, (Stack) -> Stack) -> Self
 pub fn World::with_stack(Self, StackId, (Stack) -> Stack) -> Self
 
 // Type aliases
+pub using @SpeechCore {type VoiceModel}
 
 // Traits

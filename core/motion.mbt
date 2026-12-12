@@ -415,7 +415,7 @@ pub fn plan_transition(
 }
 
 ///|
-/// Meter level (0..1 for -55..-10 dBFS RMS, see `sp_speech_level`) below
+/// Meter level (0..1 for -55..-10 dBFS RMS, see `SpeechMacOS.level`) below
 /// which the voice underline treats input as room noise: about -46 dBFS, above
 /// a quiet room or laptop fan, well under conversational speech.
 pub let speech_floor : Double = 0.2
