@@ -260,7 +260,7 @@ pub fn SelectionRail::refresh(Self) -> Bool
 pub struct StatusMenu {
   // private fields
 }
-pub fn StatusMenu::new(problems~ : Array[@store.Problem], on_event~ : (@core.Event) -> Unit, on_paste~ : () -> Unit, on_recover~ : (String) -> Unit, on_dialog~ : (MenuDialog) -> Unit, on_quit~ : () -> Unit) -> Self
+pub fn StatusMenu::new(problems~ : Array[@store.Problem], on_event~ : (@core.Event) -> Unit, on_paste~ : () -> Unit, on_dialog~ : (MenuDialog) -> Unit, on_quit~ : () -> Unit) -> Self
 pub fn StatusMenu::render(Self, @core.World) -> Unit
 
 pub struct TallyView {

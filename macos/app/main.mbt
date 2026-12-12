@@ -30,7 +30,6 @@ fn main {
 
   let status_menu = @host.StatusMenu::new(
     on_paste=fn() { ctrl.paste() },
-    on_recover=fn(text) { ctrl.perform_effect(@core.CopyText(text)) },
     problems=opened.problems,
     on_event=fn(ev) { ctrl.send(ev) },
     on_dialog=fn(dialog) {
