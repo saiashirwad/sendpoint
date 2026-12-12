@@ -76,3 +76,22 @@ Suggested issue outcomes: close #43 and #44 as evaluated, and close #38 in favou
 - The default and matched settings were compared. No other tuning of `moon-silero-vad` was tried.
 - The search for other consumers covered `opraying` and `~/code`. GitHub's rate limit cut off the search of the `saiashirwad` account.
 - Timings are from one machine and vary by about 20% between runs.
+
+## Reproducing the Qwen limit in Sendpoint
+
+A second check used the public Parakeet test recording with silences trimmed and the clip repeated. This stresses continuous speech. The word counts indicate truncation, not accuracy. At 42 seconds sherpa reported a context length of 561 against a limit of 512 and dropped audio tokens. Qwen returned only “language” while Parakeet returned 176 words. At 38 seconds Qwen returned only “Well”. Even the 34-second result was short, so there is no reliable 35-second safety threshold.
+
+After building the smoke runner and caching both models, run the following from the checkout with ffmpeg installed.
+
+```sh
+work=$(mktemp -d)
+wav="$HOME/Library/Caches/app.sendpoint/models/parakeet-unified-en-0.6b-int8/test_wavs/0.wav"
+smoke=_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe
+ffmpeg -loglevel error -i "$wav" -af 'silenceremove=start_periods=1:start_threshold=-42dB:stop_periods=-1:stop_duration=0.1:stop_threshold=-42dB' "$work/voice.wav"
+for n in 34 38 42; do
+  ffmpeg -loglevel error -stream_loop -1 -i "$work/voice.wav" -t "$n" "$work/$n.wav"
+  for model in qwen3-asr-0.6b-int8 parakeet-unified-en-0.6b-int8; do
+    "$smoke" --transcribe-wav "$work/$n.wav" "$model"
+  done
+done
+```
