@@ -152,7 +152,7 @@ async fn cmd_fetch_vendor() -> Unit {
     ("mbt-objc2", "4bb77965814b1f378db4d1f7c40d291ebfa8ce63"),
     ("mbt-js", "a5a8d291115c2f8cae62f8d7caad88e90897c38d"),
     ("mbt-film", "a3b17e6916e5d299c0a5a39d41f17ffa8ae353e2"),
-    ("mbt-text-input", "a61a49370d582dbfe6342357a643bca8ac5b97ce"),
+    ("mbt-text-input", "e30bf0258fd3b562c51dacf87aacd041678dc8a2"),
   ]
   @async.with_task_group(fn(group) {
     for entry in repos {

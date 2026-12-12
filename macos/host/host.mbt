@@ -191,7 +191,12 @@ pub impl Host for LiveHost with fn paste_text(self, text, on_done) {
 pub impl Host for LiveHost with fn type_text(self, text, on_done) {
   let id = self.dictation_id
   let t3 = self.t3
-  self.injector.insert(text, into?=self.dictating, fn(outcome) {
+  let prepare_paste = if t3 {
+    Some(@mac_input.paste_menu_command)
+  } else {
+    None
+  }
+  self.injector.insert(text, into?=self.dictating, prepare_paste?, fn(outcome) {
     if self.status_menu is Some(menu) && menu.recovery.offer(id, outcome, text) {
       // No second paste. The user can recover the text even when history is off.
       self.timers.after(60.0, fn() { menu.recovery.expire(id) })
