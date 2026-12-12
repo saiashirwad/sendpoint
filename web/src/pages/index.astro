@@ -11,36 +11,61 @@ const version = await fetch("https://github.com/saiashirwad/sendpoint/releases/l
 
 <Base
   title="Sendpoint: annotate anything on your Mac"
-  description="Annotate anything on your Mac."
+  description="Select text anywhere on your Mac, speak or type your notes, then paste them together with the original quotes."
 >
   <main class="page">
     <header class="top">
       <a class="brand" href="/"><img class="mark" src="/icon.svg" alt="" width="30" height="30" />Sendpoint</a>
-      <div class="links smoke">
-        <a href="https://x.com/texoport__" aria-label="@texoport__ on X">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg>
-        </a>
-        <a href="https://github.com/saiashirwad/sendpoint" aria-label="Source on GitHub">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5z"></path></svg>
-        </a>
+      <div class="tools">
+        <div class="appearance" role="radiogroup" aria-label="Appearance">
+          {[
+            ["system", "System", "M3 4h18v13H3z M12 17v3 M8 20h8"],
+            ["light", "Light", "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"],
+            ["dark", "Dark", "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"],
+          ].map(([value, label, path]) => (
+            <label title={label}>
+              <input class="sr-only" type="radio" name="appearance" value={value} aria-label={label} />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
+            </label>
+          ))}
+        </div>
+        <div class="links smoke">
+          <a href="https://x.com/texoport__" aria-label="@texoport__ on X">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg>
+          </a>
+          <a href="https://github.com/saiashirwad/sendpoint" aria-label="Source on GitHub">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5z"></path></svg>
+          </a>
+        </div>
       </div>
     </header>
 
-    <h1 class="sr-only">Sendpoint: annotate anything on your Mac</h1>
-
     <section class="film" aria-label="A Claude Code session annotated with Sendpoint: four spoken notes and two typed notes, pasted back as one message">
       <div class="cta">
-        <a class="get smoke" href="/download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.7c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 5.1c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"></path></svg>Download for Mac</a>
-        <p class="req">{version && `v${version} · `}Apple silicon · macOS 27 or later</p>
+        <div class="intro">
+          <h1>Annotate anything on your Mac.</h1>
+          <p>Type notes as you read, or hold right ⌥ to dictate.</p>
+          <p class="preview"><strong>Coming soon</strong> Tap right ⌥ to collect notes. Tap again to paste.</p>
+        </div>
+        <div class="download">
+          <a class="get" href={import.meta.env.DEV ? "https://sendpoint.app/download" : "/download"}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.7c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 5.1c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"></path></svg>Download for Mac</a>
+          <p class="req">{version && `v${version} · `}Apple silicon<span class="separator"> · </span><span class="os">macOS 27 or later</span></p>
+        </div>
       </div>
 
       <div class="term">
         <div class="term-title">
           <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="term-name">✳ Offline sync plan</span>
-          <button class="mute" id="sound" type="button" aria-pressed="true" aria-label="Mute">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cone" d="M3 7.5h3l4-3.5v12l-4-3.5H3z"></path><path class="waves" d="M13 7.2a3.6 3.6 0 0 1 0 5.6M15.2 5a6.6 6.6 0 0 1 0 10"></path><path class="slash" d="M13 7.5l5 5M18 7.5l-5 5"></path></svg>
-          </button>
+          <div class="playback">
+            <button id="pause" type="button" aria-label="Pause demo" title="Pause demo">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path class="pause" d="M4 3h3v10H4zm5 0h3v10H9z"/><path class="play" d="M4 2l10 6-10 6z"/></svg>
+            </button>
+            <button class="mute" id="sound" type="button" aria-pressed="false" aria-label="Demo sound" title="Unmute">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cone" d="M3 7.5h3l4-3.5v12l-4-3.5H3z"></path><path class="waves" d="M13 7.2a3.6 3.6 0 0 1 0 5.6M15.2 5a6.6 6.6 0 0 1 0 10"></path><path class="slash" d="M13 7.5l5 5M18 7.5l-5 5"></path></svg>
+              <span>Unmute</span>
+            </button>
+          </div>
         </div>
         <div class="screen" id="screen">
           <div class="scroll" id="scroll">
@@ -69,11 +94,6 @@ const version = await fetch("https://github.com/saiashirwad/sendpoint/releases/l
           <div class="rule"></div>
           <div class="row d">? for shortcuts</div>
         </div>
-        <button class="smoke unmute" id="unmute" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="cone" d="M3 7.5h3l4-3.5v12l-4-3.5H3z"></path><path class="slash" d="M13 7.5l5 5M18 7.5l-5 5"></path></svg>
-          <span>Unmute</span>
-          <span class="ubars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-        </button>
       </div>
       <div class="keys" id="keys" aria-hidden="true"></div>
     </section>

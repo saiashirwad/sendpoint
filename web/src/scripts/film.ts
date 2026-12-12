@@ -1,13 +1,9 @@
-// The landing page's film: one reading session in a Claude Code window,
-// annotated with Sendpoint as the app does it. A cursor selects lines of
-// Claude's plan; spoken notes record into the voice tab under the line (its
-// bars follow the real recording's loudness), transcribe, and show as a
-// note; typed notes open under the line and are typed out. Kept notes become
-// ticks on the screen edge, unfurl into slips, and ⌃⌘V pastes them back as
-// Markdown. Everything runs on a clock that only advances while the window
-// is on screen, so the film (and its audio) pauses when you scroll away.
-
-import { notes, outro, plan, reply, type Line, type Note, type SpokenNote } from "../data/session";
+// The Talk preview follows the default Second tap = Paste setting.
+// One continuous voice tab follows each new selection in a session.
+// Clicking the tab saves without pasting, tapping right Option again
+// pastes the entire queue into the focused prompt.
+import { notes, outro, plan, reply, session, type Line, type TypedNote, type SpokenNote } from "../data/session";
+import { Soundtrack, type Effect } from "./soundtrack";
 import voices from "../data/voices.json";
 
 type Clip = { src: string; duration: number; env: number[] };
@@ -25,7 +21,6 @@ const el = (tag: string, cls: string, html = "") => {
   return e;
 };
 
-const film = document.querySelector<HTMLElement>(".film")!;
 const screen = byId("screen");
 const scroll = byId("scroll");
 const marks = byId("marks");
@@ -33,12 +28,13 @@ const after = byId("after");
 const input = byId("input");
 const keys = byId("keys");
 const soundButton = byId("sound");
-const unmuteButton = byId("unmute");
-const unmuteBars = [...unmuteButton.querySelectorAll<HTMLElement>(".ubars i")];
+const pauseButton = byId("pause");
 const caret = '<span class="caret"></span>';
 
 // ── a clock that runs only while the film is on screen ──────────────────────
 
+const sound = new Soundtrack(soundButton, Object.values(clips).map((clip) => clip.src));
+let speaking: { src: string; start: number } | null = null;
 let clock = 0;
 let running = false;
 let last = performance.now();
@@ -46,16 +42,14 @@ const waiters = new Set<{ at: number; done: () => void }>();
 const tickers = new Set<(t: number) => void>();
 
 const frame = (now: number) => {
-  const dt = Math.min(now - last, 100);
+  const delta = Math.max(0, Math.min(now - last, 100));
   last = now;
-  if (running) {
-    clock += dt;
-    for (const w of [...waiters]) if (clock >= w.at) (waiters.delete(w), w.done());
-    for (const f of [...tickers]) f(clock);
-  }
-  requestAnimationFrame(frame);
+  clock = speaking ? sound.position(speaking.src, clock, speaking.start, delta) : clock + delta;
+  for (const w of [...waiters]) if (clock >= w.at) (waiters.delete(w), w.done());
+  for (const f of [...tickers]) f(clock);
+  drawCursor();
+  frameId = requestAnimationFrame(frame);
 };
-requestAnimationFrame(frame);
 
 const sleep = (ms: number) => new Promise<void>((done) => waiters.add({ at: clock + ms, done }));
 const smooth = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
@@ -71,109 +65,43 @@ const tween = (ms: number, fn: (p: number) => void, ease = smooth) =>
     tickers.add(f);
   });
 
-// ── sound ───────────────────────────────────────────────────────────────────
+const audible = (kind: Effect) => sleep(sound.click(kind));
 
-const audio = Object.fromEntries(
-  Object.entries(clips).map(([id, c]) => {
-    const a = new Audio(c.src);
-    a.preload = "auto";
-    return [id, a];
-  }),
-);
-// Sound is on by default, but browsers only allow it after the visitor's
-// first click, tap or key press on the page; until then it is `unlocked: false`.
-let sound = true;
-let unlocked = false;
-let speaking: { audio: HTMLAudioElement; start: number } | null = null;
-
-// Keyboard and mouse: recorded keystrokes and clicks (public/sfx/CREDITS.txt),
-// played through Web Audio so they land on the frame, each a touch varied.
-const CREAMS = Array.from({ length: 6 }, (_, i) => `/sfx/cream-${i + 1}.wav`);
-const SFX = { key: CREAMS, heavy: CREAMS, down: ["/sfx/mouse-down.wav"], up: ["/sfx/mouse-up.wav"] } as const;
-type Sfx = keyof typeof SFX;
-let ctx: AudioContext | null = null;
-const buffers = new Map<string, AudioBuffer>();
-const loadSfx = () => {
-  if (ctx) return;
-  ctx = new AudioContext();
-  for (const src of new Set(Object.values(SFX).flat()))
-    fetch(src)
-      .then((r) => r.arrayBuffer())
-      .then((b) => ctx!.decodeAudioData(b))
-      .then((buf) => buffers.set(src, buf))
-      .catch(() => {});
-};
-const GAIN: Record<Sfx, number> = { key: 0.34, heavy: 0.42, down: 0.5, up: 0.42 };
-/** Space, Return and ⌘ are the same strokes pitched down: a deeper bottom-out. */
-const RATE: Record<Sfx, number> = { key: 1, heavy: 0.86, down: 1, up: 1 };
-/** Plays a click; returns how far behind the screen it will be heard, in ms. */
-const click = (kind: Sfx): number => {
-  if (!sound || !unlocked || !running || ctx?.state !== "running") return 0;
-  const options = SFX[kind];
-  const buf = buffers.get(options[Math.floor(Math.random() * options.length)]!);
-  if (!buf) return 0;
-  const source = ctx.createBufferSource();
-  const gain = ctx.createGain();
-  source.buffer = buf;
-  source.playbackRate.value = RATE[kind] * (0.96 + Math.random() * 0.08);
-  gain.gain.value = GAIN[kind] * (0.85 + Math.random() * 0.3);
-  source.connect(gain).connect(ctx.destination);
-  source.start();
-  // Bluetooth output can trail the screen by 200 ms; the visual waits for it.
-  return ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000;
-};
-/** A click whose visual lands when it is heard. */
-const audible = (kind: Sfx) => sleep(click(kind));
-
-const syncAudio = () => {
-  if (!speaking) return;
-  const a = speaking.audio;
-  if (sound && unlocked && running) {
-    a.currentTime = Math.max(0, (clock - speaking.start) / 1000);
-    void a.play().catch(() => {});
-  } else a.pause();
-};
-/** Until sound may play, one big Unmute over the window; then a speaker in the title bar. */
-const showSound = () => {
-  unmuteButton.classList.toggle("gone", unlocked);
-  soundButton.classList.toggle("on", unlocked);
-  soundButton.setAttribute("aria-pressed", String(sound));
-  soundButton.setAttribute("aria-label", sound ? "Mute" : "Unmute");
-};
-/** The first click, tap or key press anywhere lets the page make sound. */
-const unlock = () => {
-  if (unlocked) return;
-  unlocked = true;
-  void ctx?.resume();
-  for (const t of ["pointerdown", "keydown", "touchend"]) removeEventListener(t, unlock, true);
-  showSound();
-  syncAudio();
-};
-for (const t of ["pointerdown", "keydown", "touchend"]) addEventListener(t, unlock, true);
-unmuteButton.addEventListener("click", () => {
-  sound = true;
-  unlock();
-  showSound();
-  syncAudio();
-});
-soundButton.addEventListener("click", () => {
-  sound = !sound;
-  showSound();
-  syncAudio();
-});
-loadSfx();
-showSound();
-
+// Manual pause survives scrolling, tab changes and back/forward cache restores.
+let paused = false;
 let onScreen = false;
+let pageActive = true;
+let frameId = 0;
 const setRunning = () => {
-  const next = onScreen && !document.hidden;
+  const next = onScreen && pageActive && !document.hidden && !paused;
   if (next === running) return;
   running = next;
-  last = performance.now();
-  syncAudio();
+  if (running) {
+    sound.resume();
+    last = performance.now();
+    frameId = requestAnimationFrame(frame);
+  } else {
+    cancelAnimationFrame(frameId);
+    sound.stop();
+  }
 };
-new IntersectionObserver(([e]) => ((onScreen = !!e?.isIntersecting), setRunning()), { threshold: 0.3 }).observe(film);
-document.addEventListener("visibilitychange", setRunning);
+
+const observePlayback = () => {
+  pauseButton.addEventListener("click", () => {
+    paused = !paused;
+    pauseButton.title = paused ? "Play demo" : "Pause demo";
+    pauseButton.setAttribute("aria-label", pauseButton.title);
+    pauseButton.classList.toggle("paused", paused);
+    setRunning();
+  });
+  new IntersectionObserver((entries) => {
+    onScreen = !!entries.at(-1)?.isIntersecting;
+    setRunning();
+  }).observe(screen);
+  document.addEventListener("visibilitychange", setRunning);
+  window.addEventListener("pagehide", () => { pageActive = false; setRunning(); });
+  window.addEventListener("pageshow", () => { pageActive = true; setRunning(); });
+};
 
 // ── the cursor ──────────────────────────────────────────────────────────────
 
@@ -185,10 +113,10 @@ const cursor = el(
 document.body.append(cursor);
 let cursorAt: Vec = [0, 0];
 let follow: (() => Vec) | null = null;
-tickers.add(() => {
+const drawCursor = () => {
   if (follow) cursorAt = follow();
   cursor.style.transform = `translate(${cursorAt[0]}px, ${cursorAt[1]}px)`;
-});
+};
 const moveTo = async (to: () => Vec, ms: number) => {
   const from = cursorAt;
   follow = null;
@@ -205,19 +133,17 @@ const rest = (): Vec => {
 
 // ── every keystroke, cast as KeyCastr shows them ────────────────────────────
 
-const MODIFIERS = "⌃⌥⇧⌘";
 let castLine: HTMLElement | null = null;
 let castAt = 0; // clock time of the line's last keystroke
-let castHeld = false; // a held shortcut keeps its line up
 /** Shows a keystroke. A shortcut with modifiers is its own group; letters, space
  * and ↩ run on in one line until a pause. Each line floats up and fades once
  * the keys stop. */
 const cast = (glyph: string) => {
-  const shortcut = [...glyph].some((c) => MODIFIERS.includes(c));
+  const shortcut = glyph.length > 1;
   if (!castLine || shortcut || castLine.dataset.shortcut || clock - castAt > 1100) {
     castLine?.classList.add("out");
     const old = castLine;
-    setTimeout(() => old?.remove(), 300);
+    void sleep(300).then(() => old?.remove());
     castLine = el("div", "cast");
     if (shortcut) castLine.dataset.shortcut = "1";
     keys.append(castLine);
@@ -228,17 +154,17 @@ const cast = (glyph: string) => {
   castAt = clock;
 };
 tickers.add((t) => {
-  if (castLine && !castHeld && t - castAt > 1600) {
+  if (castLine && t - castAt > 1600) {
     castLine.classList.add("out");
     const old = castLine;
-    setTimeout(() => old.remove(), 300);
+    void sleep(300).then(() => old.remove());
     castLine = null;
   }
 });
 /** Each key of a shortcut goes down a beat after the last, as fingers do. */
 const strike = async (ks: ReadonlyArray<string>, onFirst: () => void) => {
   for (const [i, k] of ks.entries()) {
-    await audible(k === "↩" || k === "⌘" ? "heavy" : "key");
+    await audible(k === "↩" || k === "⌘" || k === "⌥" ? "heavy" : "key");
     if (i === 0) onFirst();
     await sleep(45);
   }
@@ -252,37 +178,81 @@ const press = async (ks: ReadonlyArray<string>, hold = 220) => {
 
 const lineEl = (line: Line) => document.querySelector<HTMLElement>(`.line[data-line="${line}"]`)!;
 const quoteOf = (line: Line) => (line === "outro" ? outro : plan[line]!);
-const rectsOf = (e: HTMLElement) => [...e.getClientRects()].filter((r) => r.width > 1);
+const rectsOf = (e: HTMLElement) => {
+  const rows = [...e.getClientRects()].filter((r) => r.width > 1);
+  return rows.length ? rows : [e.getBoundingClientRect()];
+};
 /** A viewport rect in the coordinates of the scrolling transcript. */
 const local = (r: DOMRect) => {
   const s = marks.getBoundingClientRect();
   return { left: r.left - s.left, top: r.top - s.top, right: r.right - s.left, bottom: r.bottom - s.top };
 };
 
-/** Drag a selection across a line, the cursor on its growing edge. */
-const select = async (line: Line) => {
+const selectionOffset = (target: HTMLElement) => {
+  // Leave room for a three-line note under the last selected row.
+  const bounds = local(target.getBoundingClientRect());
+  return Math.max(0, Math.min(offset, bounds.top - 12), bounds.bottom + 92 - screen.clientHeight);
+};
+
+/** Keep one drag fraction across line wraps, including a resize while paused. */
+const select = async (line: Line, tab?: HTMLElement) => {
   const target = lineEl(line);
+  const next = selectionOffset(target);
+  if (next !== offset) await scrollTo(next, 350);
   await moveTo(() => {
     const r = rectsOf(target)[0]!;
     return [r.left - 2, r.top + r.height * 0.35];
   }, 650);
   await sleep(40);
   await audible("down");
-  const hls: HTMLElement[] = [];
-  for (const r of rectsOf(target).map(local)) {
-    const hl = el("div", "hl");
-    Object.assign(hl.style, { left: `${r.left}px`, top: `${r.top}px`, height: `${r.bottom - r.top}px`, width: "0px" });
-    marks.append(hl);
-    hls.push(hl);
-    follow = () => {
-      const b = hl.getBoundingClientRect();
-      return [b.right, b.top + b.height * 0.35];
-    };
-    const w = r.right - r.left;
-    await tween(Math.min(900, 200 + w * 1.4), (p) => (hl.style.width = `${w * p}px`), (p) => p);
-  }
-  click("up");
-  return hls;
+  let progress = 0;
+  let rows: { highlight: HTMLElement; width: number }[] = [];
+  let total = 0;
+  let tip = target;
+  const draw = (fraction: number) => {
+    progress = fraction;
+    let remaining = total * progress;
+    for (const { highlight, width } of rows) {
+      if (remaining >= 0) tip = highlight;
+      highlight.style.width = `${Math.max(0, Math.min(width, remaining))}px`;
+      remaining -= width;
+    }
+  };
+  const layout = () => {
+    tip = target;
+    rows.forEach(({ highlight }) => highlight.remove());
+    rows = rectsOf(target).map(local).map((r) => {
+      const highlight = el("div", "hl");
+      Object.assign(highlight.style, { left: `${r.left}px`, top: `${r.top}px`, height: `${r.bottom - r.top}px` });
+      marks.append(highlight);
+      return { highlight, width: r.right - r.left };
+    });
+    total = rows.reduce((sum, r) => sum + r.width, 0);
+    draw(progress);
+  };
+  layout();
+  follow = () => {
+    const b = tip.getBoundingClientRect();
+    return [b.right, b.top + b.height * 0.35];
+  };
+  if (tab) position(tab, line);
+  const observer = new ResizeObserver(() => {
+    setOffset(selectionOffset(target));
+    layout();
+    drawCursor();
+    marks.querySelectorAll<HTMLElement>(".note, .vtab").forEach((element) => position(element, line));
+  });
+  observer.observe(screen);
+  await tween(Math.min(900, 200 + total * 1.4), draw, (p) => p);
+  sound.click("up");
+  return () => {
+    observer.disconnect();
+    for (const { highlight } of rows) {
+      highlight.style.transition = "opacity .2s";
+      highlight.style.opacity = "0";
+      void sleep(220).then(() => highlight.remove());
+    }
+  };
 };
 
 /** Where things hang under a passage, as the app places them. */
@@ -293,58 +263,94 @@ const under = (line: Line) => {
   return { left, right, bottom: rs[rs.length - 1]!.bottom, lastLeft: rs[rs.length - 1]!.left };
 };
 
-const openNote = (line: Line, text: string, hint: string) => {
+const position = (element: HTMLElement, line: Line) => {
   const u = under(line);
+  if (element.classList.contains("vtab")) {
+    Object.assign(element.style, { left: `${u.lastLeft}px`, top: `${u.bottom + 4}px` });
+    return;
+  }
   const room = marks.clientWidth;
   // ui/view_note.mbt `note_width`: the passage plus the 14 pt text inset on both sides, 260 to 480 wide.
   const width = Math.min(Math.max(u.right - u.left + 28, 260), 480, room);
-  const note = el("div", "ceramic note", `<div class="text">${esc(text)}</div><span class="hint">${hint}</span>`);
-  Object.assign(note.style, {
+  Object.assign(element.style, {
     left: `${Math.max(0, Math.min(u.left - 14, room - width))}px`,
     top: `${u.bottom + 3}px`,
     width: `${width}px`,
   });
+};
+
+const openNote = (line: Line, text: string, hint: string) => {
+  const note = el("div", "ceramic note", `<div class="text">${esc(text)}</div><span class="hint">${hint}</span>`);
+  position(note, line);
   marks.append(note);
   return note;
 };
 
 const BARS = 12;
-const speak = async (n: SpokenNote) => {
-  const clip = clips[n.id]!;
-  const u = under(n.line);
-  await strike(["⌘", "E"], () => {
-    cast("⌘E");
-    castHeld = true;
-  });
+const tapTalk = (action: string) => strike(["⌥"], () => cast(`Tap right ⌥ · ${action}`));
+
+const clickAt = async (element: HTMLElement) => {
+  await moveTo(() => {
+    const r = element.getBoundingClientRect();
+    return [r.left + Math.min(60, r.width / 2), r.top + r.height / 2];
+  }, 550);
+  await audible("down");
+  await sleep(90);
+  sound.click("up");
+};
+
+const talk = async (parts: readonly SpokenNote[], end: "keep" | "paste") => {
+  let clearSelection = await select(parts[0]!.line);
+  await sleep(250);
+  await tapTalk("Start notes");
   const tab = el("div", "smoke vtab", `<span class="live"></span><span class="bars">${"<i></i>".repeat(BARS)}</span><span class="label">0:00</span>`);
-  Object.assign(tab.style, { left: `${u.lastLeft}px`, top: `${u.bottom + 4}px` });
+  position(tab, parts[0]!.line);
   marks.append(tab);
   const bars = [...tab.querySelectorAll<HTMLElement>(".bars i")];
   const label = tab.querySelector<HTMLElement>(".label")!;
 
+  const dot = tab.querySelector<HTMLElement>(".live")!;
   const start = clock;
-  speaking = { audio: audio[n.id]!, start };
-  syncAudio();
-  // a scrolling meter of the recording's loudness, newest on the right
+  let clipStart = start;
+  let clip = clips[parts[0]!.id]!;
   const level = (s: number) => {
     const v = clip.env[Math.round(s * 30)] ?? 0;
     return v < 0.08 ? 0 : Math.min(1, v ** 0.8);
   };
   const meter = (t: number) => {
-    const s = (t - start) / 1000;
-    label.textContent = `0:${String(Math.floor(s)).padStart(2, "0")}`;
+    const s = (t - clipStart) / 1000;
+    const elapsed = Math.floor((t - start) / 1000);
+    label.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
     bars.forEach((b, i) => (b.style.height = `${3 + 11 * level(s - (BARS - 1 - i) * 0.09)}px`));
-    // while muted, the Unmute button shows there is a voice to hear
-    if (!unlocked) unmuteBars.forEach((b, i) => (b.style.height = `${4 + 14 * level(s - (4 - i) * 0.08)}px`));
+    dot.style.opacity = [0, 0.07, 0.14, 0.21].some((age) => level(s - age)) ? "1" : "0.3";
   };
   tickers.add(meter);
-  await sleep(clip.duration * 1000 + 200);
+  for (const [index, part] of parts.entries()) {
+    if (index > 0) {
+      clearSelection();
+      clearSelection = await select(part.line, tab);
+      // Closed parts finish decoding while the next passage is being spoken.
+      const previous = parts[index - 1]!;
+      void sleep(1500).then(() => keep(previous.line, previous.text));
+      await sleep(250);
+    }
+    clip = clips[part.id]!;
+    clipStart = clock;
+    speaking = { src: clip.src, start: clipStart };
+    await sleep(clip.duration * 1000 + 200);
+    sound.stop();
+    speaking = null;
+  }
+
+  if (end === "keep") {
+    await clickAt(tab);
+    cast("Click tab · Keep note");
+  } else {
+    await review();
+    await clickAt(input);
+    await tapTalk("Paste notes");
+  }
   tickers.delete(meter);
-  unmuteBars.forEach((b) => (b.style.height = ""));
-  speaking.audio.pause();
-  speaking = null;
-  castHeld = false;
-  castAt = clock;
 
   // the microphone has closed: the sphere goes and the glass clears
   tab.querySelector(".live")?.remove();
@@ -361,32 +367,44 @@ const speak = async (n: SpokenNote) => {
   await sleep(1000);
   tickers.delete(shimmer);
   tab.classList.add("out");
-  setTimeout(() => tab.remove(), 200);
+  void sleep(200).then(() => tab.remove());
 
-  const note = openNote(n.line, n.text, "␣ edit");
-  await sleep(1900);
-  return note;
+  const lastPart = parts[parts.length - 1]!;
+  keep(lastPart.line, lastPart.text);
+  if (end === "keep") {
+    const preview = openNote(lastPart.line, lastPart.text, "␣ edit");
+    await moveTo(rest, 500);
+    await sleep(1400);
+    dismiss(preview);
+  }
+  clearSelection();
+  if (end === "paste") await pasteAndSend();
 };
 
-const type = async (n: Note) => {
+const type = async (n: TypedNote) => {
+  const clearSelection = await select(n.line);
+  await sleep(250);
   await press(["⌃", "⌘", "N"]);
   const note = openNote(n.line, "", "↩");
   const text = note.querySelector<HTMLElement>(".text")!;
   text.classList.add("typing");
   await sleep(350);
+  let lastLetter: Promise<void> | undefined;
   for (const ch of n.text) {
-    // each letter appears, in the note and the caption, when its keystroke is
-    // heard (setTimeout keeps the order)
-    setTimeout(() => {
+    // Keep output latency on the same pausable clock as the key presses.
+    lastLetter = audible(ch === " " ? "heavy" : "key").then(() => {
       text.textContent += ch;
       cast(ch);
-    }, click(ch === " " ? "heavy" : "key"));
+    });
     await sleep(ch === " " ? 70 + Math.random() * 70 : /[.,]/.test(ch) ? 160 : 34 + Math.random() * 46);
   }
+  await lastLetter;
   await sleep(500);
   text.classList.remove("typing");
   await press(["↩"], 260);
-  return note;
+  clearSelection();
+  dismiss(note);
+  keep(n.line, n.text);
 };
 
 // ── the edge tally, slips, and the paste ────────────────────────────────────
@@ -408,16 +426,18 @@ const renderEdge = (popLast = false) => {
   tally.innerHTML = kept
     .map((k, i) => `<i class="${popLast && i === kept.length - 1 ? "pop" : ""}" style="width:${tickWidth(k.body)}px"></i>`)
     .join("");
-  slips.innerHTML = kept
+  const cards = kept
     .map((k) => `<div class="ceramic slip"><div class="quote">${esc(k.quote)}</div><div class="body">${esc(k.body)}</div></div>`)
     .join("");
+  slips.innerHTML = cards ? `${cards}<div class="smoke clear-slips">Clear</div>` : "";
 };
 
-const keep = (line: Line, note: HTMLElement, hls: HTMLElement[]) => {
-  const body = note.querySelector(".text")!.textContent!.trim();
+const dismiss = (note: HTMLElement) => {
   note.classList.add("out");
-  setTimeout(() => note.remove(), 220);
-  hls.forEach((h) => ((h.style.transition = "opacity .2s"), (h.style.opacity = "0"), setTimeout(() => h.remove(), 220)));
+  void sleep(220).then(() => note.remove());
+};
+
+const keep = (line: Line, body: string) => {
   kept.push({ quote: quoteOf(line), body });
   renderEdge(true);
 };
@@ -432,12 +452,13 @@ const markdownHTML = (md: string) =>
     .join("\n");
 
 let offset = 0;
+const setOffset = (value: number) => {
+  offset = value;
+  scroll.style.transform = `translateY(${-offset}px)`;
+};
 const scrollTo = (to: number, ms: number) => {
   const from = offset;
-  return tween(ms, (p) => {
-    offset = from + (to - from) * p;
-    scroll.style.transform = `translateY(${-offset}px)`;
-  });
+  return tween(ms, (p) => setOffset(from + (to - from) * p));
 };
 const bottom = () => Math.max(0, scroll.offsetHeight - screen.clientHeight + 8);
 
@@ -460,7 +481,6 @@ const review = async () => {
 };
 
 const pasteAndSend = async () => {
-  await press(["⌃", "⌘", "V"], 300);
   const md = compose(kept);
   input.innerHTML = `❯ ${markdownHTML(md)}${caret}`;
   input.scrollTop = input.scrollHeight;
@@ -513,28 +533,23 @@ const play = async () => {
   cursor.classList.add("on");
   for (;;) {
     await sleep(1100);
-    for (const n of notes) {
-      const hls = await select(n.line);
-      await sleep(250);
-      const note = n.kind === "voice" ? await speak(n) : await type(n);
-      keep(n.line, note, hls);
+    for (const step of session) {
+      if (step.kind === "talk") await talk(step.parts, step.end);
+      else await type(step);
       await moveTo(rest, 700);
       await sleep(500);
     }
-    await review();
-    await sleep(400);
-    await pasteAndSend();
     await reset();
   }
 };
 
 if (reduced) {
-  // no film, so nothing to hear
-  unmuteButton.classList.add("gone");
+  document.querySelector(".playback")?.remove();
   // No film: the session as it ends, notes on the edge and pasted in the prompt.
   kept = notes.map((n) => ({ quote: quoteOf(n.line), body: n.text }));
   renderEdge();
   input.innerHTML = `❯ ${markdownHTML(compose(kept))}${caret}`;
 } else {
+  observePlayback();
   void play();
 }

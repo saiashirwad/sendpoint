@@ -22,38 +22,50 @@ export type SpokenNote = { kind: "voice"; line: Line; id: string; said: string; 
 export type TypedNote = { kind: "typed"; line: Line; text: string };
 export type Note = SpokenNote | TypedNote;
 
-export const notes: ReadonlyArray<Note> = [
-  {
-    kind: "voice",
-    line: 1,
-    id: "sync-interval",
-    said: "Hmm. Thirty seconds feels arbitrary. Can we just sync the moment the connection comes back?",
-    text: "Thirty seconds feels arbitrary. Can we just sync the moment the connection comes back?",
-  },
+// One tap starts each group. Clicking the tab keeps the first take, then
+// the final tap pastes the active queue, including the typed notes.
+export const session: readonly (TypedNote | {
+  kind: "talk";
+  parts: readonly SpokenNote[];
+  end: "keep" | "paste";
+})[] = [
+  { kind: "talk", end: "keep", parts: [
+    {
+      kind: "voice",
+      line: 1,
+      id: "sync-interval",
+      said: "Hmm. Thirty seconds feels arbitrary. Can we just sync the moment the connection comes back?",
+      text: "Thirty seconds feels arbitrary. Can we just sync the moment the connection comes back?",
+    },
+  ] },
   { kind: "typed", line: 2, text: "Newest timestamp quietly loses edits. Merge per field." },
-  {
-    kind: "voice",
-    line: 3,
-    id: "banner",
-    said: "Do we really need a banner? A small dot next to the title would be much less annoying.",
-    text: "Do we really need a banner? A small dot next to the title would be much less annoying.",
-  },
-  {
-    kind: "voice",
-    line: 4,
-    id: "retention",
-    said: "Um, wait. Don't delete anything that hasn't synced yet, right?",
-    text: "Wait. Don't delete anything that hasn't synced yet, right?",
-  },
   { kind: "typed", line: 0, text: "Make the journal append-only." },
-  {
-    kind: "voice",
-    line: "outro",
-    id: "start",
-    said: "Yes, but do the conflict merge first. That's the risky bit.",
-    text: "Yes, but do the conflict merge first. That's the risky bit.",
-  },
+  { kind: "talk", end: "paste", parts: [
+    {
+      kind: "voice",
+      line: 3,
+      id: "banner",
+      said: "Do we really need a banner? A small dot next to the title would be much less annoying.",
+      text: "Do we really need a banner? A small dot next to the title would be much less annoying.",
+    },
+    {
+      kind: "voice",
+      line: 4,
+      id: "retention",
+      said: "Um, wait. Don't delete anything that hasn't synced yet, right?",
+      text: "Wait. Don't delete anything that hasn't synced yet, right?",
+    },
+    {
+      kind: "voice",
+      line: "outro",
+      id: "start",
+      said: "Yes, but do the conflict merge first. That's the risky bit.",
+      text: "Yes, but do the conflict merge first. That's the risky bit.",
+    },
+  ] },
 ];
+
+export const notes = session.flatMap<Note>((step) => step.kind === "talk" ? step.parts : [step]);
 
 /** Claude's answer once the notes are pasted back. */
 export const reply = {

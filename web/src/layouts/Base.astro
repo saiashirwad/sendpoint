@@ -15,8 +15,30 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#e8e5de" />
+    <script is:inline>
+      const system = matchMedia("(prefers-color-scheme: dark)");
+      let appearance = "system";
+      try { appearance = localStorage.getItem("appearance") || "system" } catch {}
+      function applyAppearance() {
+        const dark = appearance === "dark" || (appearance === "system" && system.matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#211f1d" : "#e8e5de";
+      }
+      applyAppearance();
+      system.addEventListener("change", applyAppearance);
+      document.addEventListener("DOMContentLoaded", () => {
+        for (const input of document.querySelectorAll('input[name="appearance"]')) {
+          input.checked = input.value === appearance;
+          input.addEventListener("change", () => {
+            appearance = input.value;
+            applyAppearance();
+            try { localStorage.setItem("appearance", appearance) } catch {}
+          });
+        }
+      });
+    </script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
