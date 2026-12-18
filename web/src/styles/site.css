@@ -156,11 +156,7 @@ a { color: inherit; }
 /* the one call to action: the icon's smoked-glass pill, just above the demo window */
 .cta { flex: 1 0 0; min-height: max-content; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 32px 0; }
 .intro h1 { margin: 0; font: 600 clamp(24px, 3.4vw, 34px)/1.12 var(--sans); letter-spacing: -.048em; }
-.intro p { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); letter-spacing: -.012em; }
-.intro .preview { font-size: 13px; }
-.preview strong { color: var(--ink); font-weight: 600; margin-right: 5px; }
-.download { display: grid; justify-items: center; gap: 9px; flex: none; }
-.cta .req { margin: 0; font: 400 12px/1.4 var(--sans); color: var(--ink-2); }
+.download { flex: none; }
 .get {
   color: var(--bone); background: var(--smoke); box-shadow: var(--smoke-edge);
   display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 20px 0 17px;
@@ -349,12 +345,6 @@ a { color: inherit; }
   :root { --head: 52px; }
   .film { padding-bottom: 20px; }
   .cta { padding: 26px 0 20px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; }
-  .intro p { font-size: 14px; max-width: 42ch; }
-  .intro .preview { text-wrap: pretty; }
-  .download { display: flex; gap: 12px; }
-  .cta .req { font-size: 11px; }
-  .separator { display: none; }
-  .os { display: block; }
   .get { padding: 0 14px; font-size: 13px; height: 38px; }
   .tools { gap: 8px; }
   .mute span { display: none; }
@@ -371,8 +361,6 @@ a { color: inherit; }
   .brand { gap: 5px; font-size: 1rem; }
   .appearance label, .links a { width: 26px; }
   .get { white-space: nowrap; }
-  .download { gap: 9px; }
-  .cta .req { font-size: 10px; }
   .term-name { font-size: 11px; }
 }
 @media (max-height: 560px) {
