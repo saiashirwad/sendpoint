@@ -10,7 +10,6 @@ export const plan = [
   "Write every edit to a local SQLite journal before the UI updates.",
   "Sync the journal to the server every 30 seconds in the background.",
   "On a conflict, keep whichever edit has the newest timestamp.",
-  "Show a banner once the device has been offline for a minute.",
   "Delete journal entries older than seven days to save space.",
 ] as const;
 export const outro = "Want me to start with the journal?";
@@ -23,7 +22,7 @@ export type TypedNote = { kind: "typed"; line: Line; text: string };
 export type Note = SpokenNote | TypedNote;
 
 // One tap starts each group. Clicking the tab keeps the first take, then
-// the final tap pastes the active queue, including the typed notes.
+// the final tap pastes the active queue, including the typed note.
 export const session: readonly (TypedNote | {
   kind: "talk";
   parts: readonly SpokenNote[];
@@ -39,18 +38,10 @@ export const session: readonly (TypedNote | {
     },
   ] },
   { kind: "typed", line: 2, text: "Newest timestamp quietly loses edits. Merge per field." },
-  { kind: "typed", line: 0, text: "Make the journal append-only." },
   { kind: "talk", end: "paste", parts: [
     {
       kind: "voice",
       line: 3,
-      id: "banner",
-      said: "Do we really need a banner? A small dot next to the title would be much less annoying.",
-      text: "Do we really need a banner? A small dot next to the title would be much less annoying.",
-    },
-    {
-      kind: "voice",
-      line: 4,
       id: "retention",
       said: "Um, wait. Don't delete anything that hasn't synced yet, right?",
       text: "Wait. Don't delete anything that hasn't synced yet, right?",
@@ -71,10 +62,9 @@ export const notes = session.flatMap<Note>((step) => step.kind === "talk" ? step
 export const reply = {
   lead: "Good notes. Revised plan:",
   plan: [
-    "Append every edit to a local journal before the UI updates.",
+    "Write every edit to a local SQLite journal before the UI updates.",
     "Sync as soon as the connection returns, not on a timer.",
     "Merge conflicts per field instead of keeping the newest edit.",
-    "A small offline dot by the title, no banner.",
     "Only prune entries the server has confirmed.",
   ],
   next: "Starting with the field merge.",

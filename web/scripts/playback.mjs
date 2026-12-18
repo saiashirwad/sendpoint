@@ -103,16 +103,16 @@ await Promise.all([chromium, webkit].map(async (engine) => {
       assert.equal(await typing.textContent(), draft);
       await pause.click();
       await page.waitForSelector(".slips.on", { timeout: 90000 });
-      // Five notes saved so far. The sixth is still recording.
-      assert.equal(await page.locator(".slip").count(), 5);
+      // Three notes saved so far. The fourth is still recording.
+      assert.equal(await page.locator(".slip").count(), 3);
       assert.equal(await page.locator(".vtab.smoke").count(), 1);
-      assert.match(await page.locator(".vtab .label").textContent(), /0:[12]\d/);
-      assert.equal((await voices()).length, 4);
+      assert.match(await page.locator(".vtab .label").textContent(), /0:[01]\d/);
+      assert.equal((await voices()).length, 3);
       assert.ok((await voices()).every((v) => v.ended && v.audible));
       await page.waitForSelector(".undo.on");
       assert.match(await page.locator("#keys").textContent(), /Tap right ⌥ · Paste notes/);
-      assert.equal((await page.locator("#input").textContent()).split("---").length, 6);
-      await page.waitForFunction(() => window.voices.length === 5, null, { timeout: 45000 });
+      assert.equal((await page.locator("#input").textContent()).split("---").length, 4);
+      await page.waitForFunction(() => window.voices.length === 4, null, { timeout: 45000 });
     }
     assert.deepEqual(errors, []);
     console.log(engine.name(), "playback passed");

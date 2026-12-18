@@ -299,6 +299,23 @@ const clickAt = async (element: HTMLElement) => {
   sound.click("up");
 };
 
+const voiceMeter = (tab: HTMLElement) => {
+  const bars = [...tab.querySelectorAll<HTMLElement>(".bars i")];
+  const label = tab.querySelector<HTMLElement>(".label")!;
+
+  const dot = tab.querySelector<HTMLElement>(".live")!;
+  return (clip: Clip, s: number, elapsed: number) => {
+    const level = (time: number) => {
+      const v = clip.env[Math.round(time * 30)] ?? 0;
+      return v < 0.08 ? 0 : Math.min(1, v ** 0.8);
+    };
+    const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+    if (label.textContent !== time) label.textContent = time;
+    bars.forEach((b, i) => (b.style.height = `${3 + 11 * level(s - (bars.length - 1 - i) * 0.09)}px`));
+    dot.style.opacity = [0, 0.07, 0.14, 0.21].some((age) => level(s - age)) ? "1" : "0.3";
+  };
+};
+
 const talk = async (parts: readonly SpokenNote[], end: "keep" | "paste") => {
   let clearSelection = await select(parts[0]!.line);
   await sleep(250);
@@ -309,21 +326,11 @@ const talk = async (parts: readonly SpokenNote[], end: "keep" | "paste") => {
   const bars = [...tab.querySelectorAll<HTMLElement>(".bars i")];
   const label = tab.querySelector<HTMLElement>(".label")!;
 
-  const dot = tab.querySelector<HTMLElement>(".live")!;
+  const draw = voiceMeter(tab);
   const start = clock;
   let clipStart = start;
   let clip = clips[parts[0]!.id]!;
-  const level = (s: number) => {
-    const v = clip.env[Math.round(s * 30)] ?? 0;
-    return v < 0.08 ? 0 : Math.min(1, v ** 0.8);
-  };
-  const meter = (t: number) => {
-    const s = (t - clipStart) / 1000;
-    const elapsed = Math.floor((t - start) / 1000);
-    label.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
-    bars.forEach((b, i) => (b.style.height = `${3 + 11 * level(s - (BARS - 1 - i) * 0.09)}px`));
-    dot.style.opacity = [0, 0.07, 0.14, 0.21].some((age) => level(s - age)) ? "1" : "0.3";
-  };
+  const meter = (t: number) => draw(clip, (t - clipStart) / 1000, Math.floor((t - start) / 1000));
   tickers.add(meter);
   for (const [index, part] of parts.entries()) {
     if (index > 0) {
@@ -531,7 +538,15 @@ const play = async () => {
   cursorAt = rest();
   follow = rest;
   cursor.classList.add("on");
+  const headline = voiceMeter(document.querySelector<HTMLElement>(".headline-tab")!);
+  const sample = clips["sync-interval"]!;
   for (;;) {
+    const start = clock;
+    const animate = (t: number) => {
+      const seconds = (t - start) / 1000;
+      headline(sample, seconds % sample.duration, Math.floor(seconds));
+    };
+    tickers.add(animate);
     await sleep(1100);
     for (const step of session) {
       if (step.kind === "talk") await talk(step.parts, step.end);
@@ -540,6 +555,7 @@ const play = async () => {
       await sleep(500);
     }
     await reset();
+    tickers.delete(animate);
   }
 };
 
