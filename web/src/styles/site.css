@@ -133,7 +133,7 @@ a { color: inherit; }
 }
 .mark { width: 30px; height: 30px; filter: drop-shadow(0 0.5px 0.5px rgb(var(--shade) / 0.4)) drop-shadow(0 4px 5px rgb(var(--shade) / 0.24)); }
 .tools, .appearance, .appearance label { display: flex; align-items: center; }
-.tools { gap: 12px; }
+.tools { margin-left: auto; gap: 12px; }
 .appearance {
   background: var(--well); box-shadow: inset 0 1px 2px rgb(var(--shade) / .24), 0 1px var(--glint);
   padding: 3px; border-radius: 18px;
@@ -153,15 +153,11 @@ a { color: inherit; }
 .links a:hover { opacity: 1; background: radial-gradient(circle closest-side, rgba(255, 255, 255, 0.2), transparent); }
 .links a:active { translate: 0 0.5px; }
 
-/* the one call to action: the icon's smoked-glass pill, just above the demo window */
-.cta { flex: 1 0 0; min-height: max-content; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 32px 0; }
-.intro h1 { margin: 0; font: 600 clamp(24px, 3.4vw, 34px)/1.12 var(--sans); letter-spacing: -.048em; }
-.download { flex: none; }
 .get {
   color: var(--bone); background: var(--smoke); box-shadow: var(--smoke-edge);
-  display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 20px 0 17px;
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 15px 0 12px; white-space: nowrap;
   border-radius: 999px; text-decoration: none;
-  font: 500 0.86rem/1 var(--sans); letter-spacing: -0.005em; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  font: 500 13px/1 var(--sans); letter-spacing: -0.005em; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
   transition: filter 0.15s, translate 0.08s;
 }
 .get:hover { filter: brightness(1.14); }
@@ -176,10 +172,12 @@ a { color: inherit; }
    header so the window, with the keys row under it, sits a hair below centre. */
 .film {
   position: relative; height: 100svh; margin-top: calc(-1 * var(--head)); padding: var(--head) 0 24px;
-  /* the download sits midway between the header and the window, which is
-     centred in the space below the header: the download's area and a spacer
-     after the window grow equally */
   display: flex; flex-direction: column;
+}
+.film h1 {
+  flex: 1 0 0; min-height: max-content; display: grid; place-items: center; margin: 0; padding: 32px 0;
+  text-align: center; text-wrap: balance;
+  font: 600 clamp(24px, 3.4vw, 34px)/1.12 var(--sans); letter-spacing: -.048em;
 }
 .film::after { content: ""; flex: 1 1 0; }
 .term {
@@ -344,8 +342,7 @@ a { color: inherit; }
   .page { padding: 20px 18px 0; }
   :root { --head: 52px; }
   .film { padding-bottom: 20px; }
-  .cta { padding: 26px 0 20px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; }
-  .get { padding: 0 14px; font-size: 13px; height: 38px; }
+  .film h1 { padding: 24px 0; }
   .tools { gap: 8px; }
   .mute span { display: none; }
   .term { height: 536px; min-height: 320px; font-size: 11.5px; line-height: 17px; }
@@ -354,13 +351,15 @@ a { color: inherit; }
   .prompt { padding: 0 12px 8px; }
   .slips { width: min(262px, calc(100vw - 56px)); }
 }
+@media (max-width: 560px) {
+  :root { --head: 100px; }
+  .top { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; }
+  .get { grid-column: 1 / -1; justify-self: center; }
+}
 @media (max-width: 380px) {
-  .top { gap: 6px; }
-  .cta { gap: 12px; padding: 18px 0 16px; }
-  .intro h1 { text-wrap: balance; }
+  .film h1 { padding: 18px 0; }
   .brand { gap: 5px; font-size: 1rem; }
   .appearance label, .links a { width: 26px; }
-  .get { white-space: nowrap; }
   .term-name { font-size: 11px; }
 }
 @media (max-height: 560px) {
