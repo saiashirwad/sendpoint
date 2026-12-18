@@ -175,9 +175,14 @@ a { color: inherit; }
   display: flex; flex-direction: column;
 }
 .film h1 {
-  flex: 1 0 0; min-height: max-content; display: grid; place-items: center; margin: 0; padding: 32px 0;
-  text-align: center; text-wrap: balance;
-  font: 600 clamp(24px, 3.4vw, 34px)/1.12 var(--sans); letter-spacing: -.048em;
+  flex: 1 0 0; min-height: max-content; display: grid; place-items: center; margin: 0; padding: 28px 0 56px;
+  text-align: center;
+  font: 600 clamp(34px, 5.45vw, 52px)/1.12 var(--sans); letter-spacing: -.048em;
+}
+.phrase { white-space: nowrap; }
+.film mark {
+  position: relative; display: inline-block; color: inherit; background: var(--sel);
+  border-radius: .09em; padding-inline: .05em; margin-inline: -.05em;
 }
 .film::after { content: ""; flex: 1 1 0; }
 .term {
@@ -276,16 +281,23 @@ a { color: inherit; }
 
 /* the voice tab (core/underline.mbt): frosted or smoked glass with the crimson sphere
    while the microphone is open, clear glass while it transcribes */
-.vtab {
+:is(.vtab, .headline-tab) {
   position: absolute; z-index: 2; height: 24px; border-radius: 12px; padding: 0 11px;
   display: flex; align-items: center; gap: 8px;
   font: 600 11px/1 var(--system); font-variant-numeric: tabular-nums;
   animation: rise 0.18s ease-out; transition: opacity 0.16s;
 }
 .vtab.out { opacity: 0; }
-.vtab .live { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--sphere); box-shadow: var(--sphere-edge), 0 0 6px rgba(242, 54, 89, 0.5); transition: opacity .12s; }
-.vtab .bars { display: flex; align-items: center; gap: 2px; height: 14px; }
-.vtab .bars i { width: 2.5px; height: 3px; border-radius: 2px; background: currentColor; }
+:is(.vtab, .headline-tab) .live { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--sphere); box-shadow: var(--sphere-edge), 0 0 6px rgba(242, 54, 89, 0.5); transition: opacity .12s; }
+:is(.vtab, .headline-tab) .bars { display: flex; align-items: center; gap: 2px; height: 14px; }
+:is(.vtab, .headline-tab) .bars i { width: 2.5px; height: 3px; border-radius: 2px; background: currentColor; }
+
+.headline-tab {
+  top: calc(100% + 4px); left: 50%; translate: -50% 0; letter-spacing: normal;
+  animation: none; pointer-events: none; user-select: none;
+}
+.headline-tab .bars i:nth-last-child(2) { height: 11px; }
+.headline-tab .bars i:last-child { height: 13px; }
 
 /* the edge tally (core/tally.mbt): a ceramic tab flared into the screen
    edge, one graphite tick per kept note */
@@ -342,7 +354,7 @@ a { color: inherit; }
   .page { padding: 20px 18px 0; }
   :root { --head: 52px; }
   .film { padding-bottom: 20px; }
-  .film h1 { padding: 24px 0; }
+  .film h1 { padding: 22px 0 50px; font-size: min(8.7vw, 38px); }
   .tools { gap: 8px; }
   .mute span { display: none; }
   .term { height: 536px; min-height: 320px; font-size: 11.5px; line-height: 17px; }
@@ -357,7 +369,7 @@ a { color: inherit; }
   .get { grid-column: 1 / -1; justify-self: center; }
 }
 @media (max-width: 380px) {
-  .film h1 { padding: 18px 0; }
+  .film h1 { padding: 18px 0 46px; }
   .brand { gap: 5px; font-size: 1rem; }
   .appearance label, .links a { width: 26px; }
   .term-name { font-size: 11px; }
