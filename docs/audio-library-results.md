@@ -1,6 +1,6 @@
 # Audio evaluation results
 
-Written by `moon run dev.mbtx audio-eval`. Fixtures: 32 `say` clips, fingerprint `17dd2d84b6fc6a64`. Machine: Apple M5.
+Written by `tools/audio-eval` at commit `a138747`. Fixtures: 32 `say` clips, fingerprint `17dd2d84b6fc6a64`. Machine: Apple M5.
 
 ## Resampling to 16 kHz
 

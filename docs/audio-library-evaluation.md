@@ -1,6 +1,6 @@
 # Which audio libraries should Sendpoint use?
 
-Answers #43, #44 and #38. Measured 12 December 2026 on an Apple M5 by [tools/audio-eval](../tools/audio-eval/README.md); every table is in its [RESULTS.md](../tools/audio-eval/RESULTS.md). All sound is synthetic, from macOS `say` voices and arithmetic.
+Answers #43, #44 and #38. Measured 12 December 2026 on an Apple M5 by `tools/audio-eval`, since removed (commit `a138747` has it); every table is in [audio-library-results.md](audio-library-results.md). All sound is synthetic, from macOS `say` voices and arithmetic.
 
 | Issue | Decision |
 |---|---|
@@ -42,7 +42,7 @@ Matched, it is a workable detector. It still isn't worth adopting:
 - **It leaves work to us.** It reports frames to forward, not positions, and its pre-roll can overlap the previous segment, which `SpeechDetection.plan` rejects. It has no lower closing threshold and no limit on segment length.
 - **It is very new.** Two commits, both on 30 November 2026, at version 0.1.0. The MIT licence is fine.
 
-Revisit this if recognition ever leaves sherpa-onnx. In that case take the scorer idea and the 50-line `sherpa_rules` in `tools/audio-eval/vad.mbt`, which reproduces today's cuts to within 16 ms.
+Revisit this if recognition ever leaves sherpa-onnx. In that case take the scorer idea and the 50-line `sherpa_rules` in `tools/audio-eval/vad.mbt` at `a138747`, which reproduces today's cuts to within 16 ms.
 
 ## #38: a separate library
 

@@ -9,7 +9,7 @@ import {
 
 ///|
 /// Sendpoint automation:
-///   moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|audio-eval|package> [args...]
+///   moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]
 
 ///|
 let app_name = "Sendpoint"
@@ -166,7 +166,6 @@ async fn cmd_fetch_vendor() -> Unit {
   })
 
   for p in [
-    "vendor/mbt-linux", "vendor/mbt-jni", "vendor/mbt-win32",
     "vendor/mbt-ui-native/UiGtk", "vendor/mbt-ui-native/UiAndroid",
     "vendor/mbt-ui-native/UiWin32", "vendor/mbt-ui-native/UiWinUI3",
     "vendor/mbt-ui-native/examples/notebook/linux",
@@ -229,96 +228,24 @@ async fn cmd_fetch_vendor() -> Unit {
 }
 
 ///|
-let silero_v4_url = "https://github.com/snakers4/silero-vad/raw/v4.0/files/silero_vad.onnx"
-
-///|
-let silero_v4_sha256 = "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28"
-
-///|
-/// Compare the shipped audio code with candidate libraries (tools/audio-eval).
-/// Candidates stay under .build/: the app does not depend on them. Opens no
-/// microphone, plays nothing, shows no window.
-async fn cmd_audio_eval(sections : Array[String]) -> Unit {
-  ensure_vendor()
-  let deps = ".build/audio-eval/deps"
-  @fs.mkdir(deps, recursive=true, allow_existing=true)
-  for pin in ([
-    ("opraying/mbt-webaudio", "642461f5ef7b79b68213887233053cc4475503e4"),
-    ("wangguanghua2099/moon-silero-vad", "3c3e4cf165f56635e8ec96b50339b18cd6f0b58a"),
-    ("yzy726/MoonSRC", "2471c55cd0f30bc6c2dcb3fbac6148bc4c3e6895"),
-  ] : Array[(String, String)]) {
-    let name = pin.0.split("/").collect()[1]
-    git_pin("\{deps}/\{name}", "https://github.com/\{pin.0}.git", pin.1)
-  }
-  // Only the platform-free packages are compared. The backends would pull in
-  // four platform binding modules.
-  let web = "\{deps}/mbt-webaudio"
-  for dir in [
-    "WebAudioApple", "WebAudioLinux", "WebAudioWin32", "WebAudioAndroid",
-    "WebAudioBrowser", "tests", "examples",
-  ] {
-    @fs.remove("\{web}/\{dir}", recursive=true, allow_missing=true)
-  }
-  let web_mod = @fs.read_text("\{web}/moon.mod")
-  let kept = web_mod
-    .split("\n")
-    .filter(fn(l) { !l.trim().has_prefix("\"opraying/") })
-    .map(fn(l) { l.to_owned() })
-    .collect()
-    .join("\n")
-  @fs.write_text("\{web}/moon.mod", kept, create_mode=CreateOrTruncate)
-
-  let model = "\{deps}/silero_vad_v4.onnx"
-  if !@fs.exists(model) {
-    sh("curl", ["-fsSL", "-o", model, silero_v4_url])
-  }
-  if !out("shasum", ["-a", "256", model]).has_prefix(silero_v4_sha256) {
-    fail("\{model} is not the pinned Silero v4.0 model")
-  }
-
-  let tool = "tools/audio-eval"
-  // Finds tool/compat/windows.h for moon-silero-vad's Windows-only C.
-  let env = Map([("CPATH", @fs.realpath("\{tool}/compat"))])
-  sh("moon", ["test", "--target", "native", "."], extra_env=env, cwd=tool)
-  sh("moon", ["build", "--target", "native", "--release", "."], extra_env=env, cwd=tool)
-  // A partial run never replaces the full results.
-  let results = if sections.is_empty() {
-    "\{tool}/RESULTS.md"
-  } else {
-    ".build/audio-eval/partial.md"
-  }
-  sh(
-    "\{tool}/_build/native/release/build/texoport/sendpoint_audio_eval/sendpoint_audio_eval.exe",
-    [results, ..sections],
-  )
-  println("Wrote \{results}; every transcript is in .build/audio-eval/transcripts.tsv")
-}
-
-///|
 async fn cmd_check() -> Unit {
   sh("node", ["--test", "tools/preview/build.test.mjs"])
   ensure_vendor()
   let mac = mbt_env("macos")
   let js = mbt_env("js")
-  let pkgs = moon_pkgs
-
-  @async.with_task_group(fn(group) {
-    group.spawn_bg(async fn() {
-      sh("moon", ["fmt", "--check", ..pkgs])
-      sh("moon", ["check", "--deny-warn", "--target", "native", ..pkgs], extra_env=mac)
-      sh("moon", ["test", "--target", "native", "core", "ui", "macos/host", "macos/store"], extra_env=mac)
-      sh("moon", ["check", "--deny-warn", "--target", "js", "core", "ui"], extra_env=js)
-      sh("moon", ["test", "--target", "js", "core", "ui"], extra_env=js)
-      sh("moon", ["info", "--target", "native", ..pkgs], extra_env=mac)
-      if ok("git", ["rev-parse", "--is-inside-work-tree"]) {
-        let mbti = pkgs.map(fn(p) { "\{p}/pkg.generated.mbti" })
-        if ok("git", ["ls-files", "--error-unmatch", ..mbti]) &&
-          !ok("git", ["diff", "--exit-code", "--", ..mbti]) {
-          fail("pkg.generated.mbti drifted; run 'moon info' and commit.")
-        }
-      }
-    })
-  })
+  sh("moon", ["fmt", "--check", ..moon_pkgs])
+  sh("moon", ["check", "--deny-warn", "--target", "native", ..moon_pkgs], extra_env=mac)
+  sh("moon", ["test", "--target", "native", "core", "ui", "macos/host", "macos/store"], extra_env=mac)
+  sh("moon", ["check", "--deny-warn", "--target", "js", "core", "ui"], extra_env=js)
+  sh("moon", ["test", "--target", "js", "core", "ui"], extra_env=js)
+  sh("moon", ["info", "--target", "native", ..moon_pkgs], extra_env=mac)
+  if ok("git", ["rev-parse", "--is-inside-work-tree"]) {
+    let mbti = moon_pkgs.map(fn(p) { "\{p}/pkg.generated.mbti" })
+    if ok("git", ["ls-files", "--error-unmatch", ..mbti]) &&
+      !ok("git", ["diff", "--exit-code", "--", ..mbti]) {
+      fail("pkg.generated.mbti drifted; run 'moon info' and commit.")
+    }
+  }
 }
 
 ///|
@@ -464,28 +391,17 @@ async fn cmd_shots(sub : String) -> Unit {
 }
 
 ///|
-async fn cmd_film(which : String) -> Unit {
-  @fs.mkdir("docs", recursive=true, allow_existing=true)
+/// Film the UI states offscreen into .build/states.webp, to check motion.
+async fn cmd_film() -> Unit {
   let bin = build_smoke()
   let extra_env : Map[String, String] = match @env.get_env_var("FILM_FORMATS") {
     Some(s) if !s.is_empty() => Map([])
     _ => Map([("FILM_FORMATS", "webp")])
   }
-  let targets : Array[(String, String)] = match which {
-    "demo" => [("--film-demo", "docs/demo")]
-    "states" => [("--film-states", "docs/states")]
-    "all" => [("--film-demo", "docs/demo"), ("--film-states", "docs/states")]
-    other => {
-      fail("unknown film target '\{other}' (expected all|demo|states)")
-      []
-    }
+  for ext in ["svg", "mp4", "webp"] {
+    @fs.remove(".build/states.\{ext}", allow_missing=true)
   }
-  for t in targets {
-    for ext in ["svg", "mp4", "webp"] {
-      @fs.remove("\{t.1}.\{ext}", allow_missing=true)
-    }
-    sh("sh", ["-c", "\"$1\" \"$2\" \"$3\" </dev/null", "_", bin, t.0, t.1], extra_env~)
-  }
+  sh("sh", ["-c", "\"$1\" --film-states .build/states </dev/null", "_", bin], extra_env~)
 }
 
 ///|
@@ -506,15 +422,10 @@ async fn cmd_install() -> Unit {
 ///|
 async fn cmd_uninstall() -> Unit {
   let home = @env.get_env_var("HOME").unwrap_or("")
-  let xdg = match @env.get_env_var("XDG_CONFIG_HOME") {
-    Some(s) if !s.is_empty() => s
-    _ => "\{home}/.config"
-  }
   ignore(ok("pkill", ["-x", app_name]))
   for p in [
     "/Applications/\{app_name}.app",
     "\{home}/Library/Application Support/\{app_name}",
-    "\{xdg}/sendpoint",
     "\{home}/Library/Preferences/\{bundle_id}.plist",
     "\{home}/Library/Caches/\{bundle_id}",
     "\{home}/Library/Saved Application State/\{bundle_id}.savedState",
@@ -553,7 +464,7 @@ async fn cmd_package(raw_version : String) -> Unit {
 async fn main {
   let args = @env.args()
   guard args.length() >= 2 else {
-    fail("usage: moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|audio-eval|package> [args...]")
+    fail("usage: moon run dev.mbtx <check|build|smoke|shots|film|install|uninstall|fetch-vendor|package> [args...]")
     return
   }
   match args[1] {
@@ -561,11 +472,10 @@ async fn main {
     "build" => cmd_build(if args.length() >= 3 { args[2] } else { "release" })
     "smoke" => cmd_smoke(if args.length() >= 3 { args[2] } else { "dist/\{app_name}.app" })
     "shots" => cmd_shots(if args.length() >= 3 { args[2] } else { "" })
-    "film" => cmd_film(if args.length() >= 3 { args[2] } else { "all" })
+    "film" => cmd_film()
     "install" => cmd_install()
     "uninstall" => cmd_uninstall()
     "fetch-vendor" => cmd_fetch_vendor()
-    "audio-eval" => cmd_audio_eval(args[2:].to_owned())
     "package" => {
       guard args.length() >= 3 else {
         fail("usage: moon run dev.mbtx package VERSION")

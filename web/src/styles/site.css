@@ -11,10 +11,8 @@
    Geist; what Sendpoint draws is in the system font, at the app's sizes
    (core/tally.mbt, core/underline.mbt, ui/view_note.mbt). */
 
-@font-face { font-family: "Geist"; font-weight: 400; font-display: swap; src: url(/fonts/Geist-Regular.ttf) format("truetype"); }
 @font-face { font-family: "Geist"; font-weight: 500; font-display: swap; src: url(/fonts/Geist-Medium.ttf) format("truetype"); }
 @font-face { font-family: "Geist"; font-weight: 600; font-display: swap; src: url(/fonts/Geist-SemiBold.ttf) format("truetype"); }
-@font-face { font-family: "Martian Mono Narrow"; font-weight: 400; font-display: swap; src: url(/fonts/MartianMono-NrRg.ttf) format("truetype"); }
 @font-face { font-family: "Martian Mono Narrow"; font-weight: 500; font-display: swap; src: url(/fonts/MartianMono-NrMd.ttf) format("truetype"); }
 
 :root {
@@ -225,9 +223,7 @@ a { color: inherit; }
 .row { min-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .row.ind { padding-left: 2ch; }
 .row.you { background: var(--term-you); margin: 0 -6px; padding: 0 6px; }
-.d { color: var(--term-dim); }
-.q { color: var(--term-dim); }
-.term b { font-weight: 700; }
+.d, .q { color: var(--term-dim); }
 .head { position: relative; padding-left: 11ch; }
 .clawd { position: absolute; left: 4px; top: 3px; width: 68px; height: 42px; }
 .bullet { display: inline-block; width: 2ch; }
@@ -337,8 +333,6 @@ a { color: inherit; }
 .slips.on .clear-slips, .slips.on .slip { opacity: 1; translate: 0 0; }
 .slips.on .slip:nth-child(2) { transition-delay: 0.04s; }
 .slips.on .slip:nth-child(3) { transition-delay: 0.08s; }
-.slips.on .slip:nth-child(4) { transition-delay: 0.12s; }
-.slips.on .slip:nth-child(n+5) { transition-delay: 0.16s; }
 .slip .quote { font: 10.5px/1.4 var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
 .slip .body { font: 400 12.5px/1.35 var(--system); }
 

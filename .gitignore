@@ -1,7 +1,6 @@
 _build/
 .mooncakes/
 vendor/
-asr/target/
 .build/
 dist/
 .DS_Store
