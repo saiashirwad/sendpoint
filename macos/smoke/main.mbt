@@ -22,7 +22,7 @@ struct MockHost {
   copied : Array[String]
   mut editable_focused : Bool
   mut paste_outcome : @input.Outcome
-  mut bound : Bool
+  mut keys : FixedArray[@core.Shortcut?]
   started : Array[Int32]
   stopped_takes : Array[Int32]
   mut cancelled : Bool
@@ -37,7 +37,7 @@ fn MockHost::new() -> MockHost {
     copied: [],
     editable_focused: true,
     paste_outcome: Unverified(Paste, Restored(lost=[])),
-    bound: false,
+    keys: [],
     started: [],
     stopped_takes: [],
     cancelled: false,
@@ -108,8 +108,8 @@ impl @host.Host for MockHost with fn front_app(_self) -> String {
 }
 
 ///|
-impl @host.Host for MockHost with fn bind_keys(self, _keys) {
-  self.bound = true
+impl @host.Host for MockHost with fn bind_keys(self, keys) {
+  self.keys = keys
 }
 
 ///|
@@ -332,6 +332,14 @@ fn run_integration_smoke() -> Unit {
     root,
     "paste with archive and persisted clear",
   )
+  // A note started while the toast is still up is about the new selection.
+  ctrl.on_key(Note, true, fn() { Some("Next passage") }, fn() { () })
+  smoke_require(
+    ctrl.world.mode.draft() is Some(d) && d.quote() == "Next passage",
+    root,
+    "a note over the paste toast quotes the selection",
+  )
+  ctrl.send(@core.Cancel)
   ctrl.send(@core.UndoPaste)
   smoke_require(
     ctrl.world.stack(sid(0)).notes.length() == 2 && ctrl.world.undo is None,
@@ -502,7 +510,17 @@ fn run_integration_smoke() -> Unit {
   )
   ctrl.send(@core.Cancel)
 
-  // 8. Native Settings: SetShortcut + SetVoiceModel are stored
+  // 8. Shortcuts are off while one is recorded
+  ctrl.handle_ui_out(RecordingShortcut(Some(Note)))
+  smoke_require(mock.keys.iter().all(k => k is None), root, "recording unbinds")
+  ctrl.handle_ui_out(RecordingShortcut(None))
+  smoke_require(
+    mock.keys == ctrl.world.record.config.keys,
+    root,
+    "and binds them again",
+  )
+
+  // Native Settings: SetShortcut + SetVoiceModel are stored
   let expected_note_opt : @core.Shortcut? = Some(
     @core.Shortcut::parse("ctrl+cmd+n"),
   ) catch {
@@ -512,7 +530,7 @@ fn run_integration_smoke() -> Unit {
   ctrl.send(@core.SetShortcut(@core.Note, expected_note_opt))
   let saved_cfg = stored(root).config
   smoke_require(
-    mock.bound &&
+    mock.keys == ctrl.world.record.config.keys &&
     mock.reloaded_models == [Qwen3] &&
     saved_cfg.voice_model == Qwen3 &&
     saved_cfg.key(Note) is Some(_) &&

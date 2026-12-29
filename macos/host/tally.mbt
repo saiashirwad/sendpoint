@@ -823,6 +823,17 @@ fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
 }
 
 ///|
+/// The caret is in a slip, whether or not anything was typed yet.
+fn EdgeTally::is_editing(self : EdgeTally) -> Bool {
+  self.editing_slip ||
+  (
+    self.slips_win is Some(win) &&
+    win.is_key_window() &&
+    focused_text(win) is Some(_)
+  )
+}
+
+///|
 fn EdgeTally::end_slip_edit(self : EdgeTally) -> Unit {
   if self.slips_win is Some(win) {
     ignore(win.make_first_responder(None))
@@ -948,10 +959,11 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
         Some(w) => w.as_object() == win.as_object()
         None => false
       }
-      guard from_slips || win.is_key_window() else { return Some(ev) }
+      guard (from_slips || win.is_key_window()) && !is_composing(win) else {
+        return Some(ev)
+      }
       let code : Int32 = ev.key_code().to_int()
-      let flags = ev.modifier_flags() &
-        @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+      let flags = shortcut_mods(ev)
       let shift = @AppKit.NSEventModifierFlags::shift()
       let opt = @AppKit.NSEventModifierFlags::option()
       if code == @hotkeys.KEY_ESCAPE {
@@ -1065,7 +1077,7 @@ fn EdgeTally::layout_slips(self : EdgeTally) -> Unit {
   }
   root.send(@ui.CardMsg::SetSlipsLayout(lay.scroll_h, lay.scrolls))
   root.send(@ui.CardMsg::SyncWorld(self.last_world))
-  if !self.editing_slip {
+  if !self.is_editing() {
     ignore(win.make_first_responder(None))
   }
   self.flush_slips()
@@ -1128,7 +1140,7 @@ fn EdgeTally::show_slips(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
 ///|
 fn EdgeTally::hide_slips(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
   guard self.slips_shown && self.slips_win is Some(win) else { return }
-  if self.editing_slip {
+  if self.is_editing() {
     self.end_slip_edit()
   }
   self.slips_shown = false
@@ -1190,7 +1202,7 @@ fn EdgeTally::poll_hover(self : EdgeTally) -> Unit {
     queue_open=self.last_world.mode.is_queue_open(),
     over_tab~,
     over_slips~,
-    editing=self.editing_slip,
+    editing=self.is_editing(),
   )
   self.hover_state = next_hover
   if want_open && !self.slips_shown {
@@ -1229,7 +1241,7 @@ fn EdgeTally::sync_slips(
     queue_open=world.mode.is_queue_open(),
     over_tab~,
     over_slips~,
-    editing=self.editing_slip,
+    editing=self.is_editing(),
   )
   self.hover_state = next_hover
   if want_open {

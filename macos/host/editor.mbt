@@ -63,6 +63,35 @@ fn make_typing_attrs(
 }
 
 ///|
+/// The modifiers a shortcut can hold; Caps Lock and the flags that come with
+/// arrow keys are not among them.
+fn shortcut_mods(
+  ev : @AppKit.NSEvent,
+) -> @Objc2Runtime.Bitflags[@AppKit.NSEventModifierFlags] {
+  ev.modifier_flags() &
+  (
+    @AppKit.NSEventModifierFlags::command() |
+    @AppKit.NSEventModifierFlags::shift() |
+    @AppKit.NSEventModifierFlags::option() |
+    @AppKit.NSEventModifierFlags::control()
+  )
+}
+
+///|
+/// The text view being typed in, in `win`.
+fn focused_text(win : @AppKit.NSWindow) -> @AppKit.NSTextView? {
+  win.first_responder().bind(r => @AppKit.NSTextView::cast(r.as_object()))
+}
+
+///|
+/// Whether an input method is composing in `win`: Return and Escape are then
+/// its keys.
+fn is_composing(win : @AppKit.NSWindow) -> Bool {
+  focused_text(win) is Some(text) &&
+  text.as_nstextinputclient().has_marked_text()
+}
+
+///|
 pub fn NoteEditor::attach(
   container : @AppKit.NSView,
   card_win : @AppKit.NSWindow,
@@ -139,16 +168,13 @@ pub fn NoteEditor::attach(
         Some(w) => w.as_object() == card_win.as_object()
         None => false
       }
-      guard from_card || card_win.is_key_window() else { return Some(ev) }
+      guard (from_card || card_win.is_key_window()) && !is_composing(card_win) else {
+        return Some(ev)
+      }
       let code : Int32 = ev.key_code().to_int()
-      let flags = ev.modifier_flags() &
-        @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+      let flags = shortcut_mods(ev)
       let cmd = @AppKit.NSEventModifierFlags::command()
       let shift = @AppKit.NSEventModifierFlags::shift()
-      let any_mod = cmd |
-        shift |
-        @AppKit.NSEventModifierFlags::option() |
-        @AppKit.NSEventModifierFlags::control()
       let is_editor_focused = match card_win.first_responder() {
         Some(fr) => fr.as_object() == text_view.as_object()
         None => false
@@ -170,7 +196,7 @@ pub fn NoteEditor::attach(
         is_editor_focused {
         if flags == shift {
           Some(ev)
-        } else if flags == cmd || (flags & any_mod).is_empty() {
+        } else if flags == cmd || flags.is_empty() {
           emit(@ui.Core(@core.Commit))
           None
         } else {
@@ -182,7 +208,7 @@ pub fn NoteEditor::attach(
       } else if code == @hotkeys.KEY_UP &&
         is_editor_focused &&
         text_view.as_nstext().string().is_empty() &&
-        (flags & any_mod).is_empty() {
+        flags.is_empty() {
         emit(@ui.Core(@core.ToggleDrawer))
         None
       } else {

@@ -231,7 +231,10 @@ pub fn[H : Host] AppController::handle_ui_out(
   match out {
     Core(ev) => self.send(ev)
     OpenMicSettings => open_privacy_settings("Microphone")
-    RecordingShortcut(_) => ()
+    // A shortcut in use would run its action instead of being recorded.
+    RecordingShortcut(Some(_)) => self.host.bind_keys([])
+    RecordingShortcut(None) =>
+      self.host.bind_keys(self.world.record.config.keys)
   }
 }
 
@@ -245,17 +248,19 @@ pub fn[H : Host] AppController::on_key(
   point~ : () -> @core.ElementAnchor? = fn() { None },
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
-  let idle = self.world.mode == Idle
+  // Any resting mode (a preview, notice or paste toast still up) starts a
+  // fresh note, about what is selected now.
+  let fresh = self.world.mode.is_resting()
   match (action, down) {
     (Note, true) => {
-      let sel = if idle { read_sel() } else { Some("") }
+      let sel = if fresh { read_sel() } else { Some("") }
       if sel is None {
         request_fallback()
       }
       self.send(@core.Capture(selection=sel.unwrap_or(""), aim=Off))
     }
     (Speak, true) => {
-      let sel = if idle { read_sel() } else { Some("") }
+      let sel = if fresh { read_sel() } else { Some("") }
       if sel is None {
         request_fallback()
       }

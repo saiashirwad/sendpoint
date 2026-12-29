@@ -284,6 +284,7 @@ pub struct Panels {
   priv mut unsubscribe_wakeup : () -> Unit
   /// Termination observer ensuring `Panels::close` (and AX restore) runs on quit.
   priv mut terminate_sub : @Objc2Runtime.Subscription?
+  priv mut resign_key_sub : @Objc2Runtime.Subscription?
   /// The selected text and where it is (on screen only).
   priv rail : SelectionRail?
   /// Height of the note editor's laid-out text, as it last reported.
@@ -554,8 +555,9 @@ pub fn Panels::new(
     @ui.card_app(emit=fn(out) {
       match out {
         RecordingShortcut(act) => recording_action.val = act
-        other => emit(other)
+        _ => ()
       }
+      emit(out)
     }),
     (),
   )
@@ -607,6 +609,7 @@ pub fn Panels::new(
     theme_override: None,
     unsubscribe_wakeup: fn() {  },
     terminate_sub: None,
+    resign_key_sub: None,
     rail: if offscreen {
       None
     } else {
@@ -671,8 +674,7 @@ pub fn Panels::new(
         return Some(ev)
       }
       let code : Int32 = ev.key_code().to_int()
-      let flags = ev.modifier_flags() &
-        @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+      let flags = shortcut_mods(ev)
       let cmd = @AppKit.NSEventModifierFlags::command()
       // ⌘Z during PasteToast works even when the card is hidden.
       if current_mode.val is PasteToast(_, ..) &&
@@ -713,6 +715,7 @@ pub fn Panels::new(
       }
 
       // 3. Return/Esc during VoiceSetup; Space edits a transcript
+      guard !is_composing(card_win) else { return Some(ev) }
       match current_mode.val {
         VoiceSetup(_, ..) =>
           if code == @hotkeys.KEY_RETURN && flags.is_empty() {
@@ -739,8 +742,7 @@ pub fn Panels::new(
       handler=fn(ev) {
         if current_mode.val is PasteToast(_, ..) {
           let code : Int32 = ev.key_code().to_int()
-          let flags = ev.modifier_flags() &
-            @AppKit.NSEventModifierFlags::device_independent_flags_mask()
+          let flags = shortcut_mods(ev)
           if code == @hotkeys.KEY_Z &&
             flags == @AppKit.NSEventModifierFlags::command() {
             emit(@ui.Core(@core.UndoPaste))
@@ -759,6 +761,12 @@ pub fn Panels::new(
   if !offscreen {
     backdrop.set_shadow(true)
   }
+  // Shortcuts are off while one is recorded; leaving the card ends that.
+  panels.resign_key_sub = Some(
+    card_win.on_did_resign_key(fn(_) {
+      card_root.send(@ui.CardMsg::ClearRecordShortcut)
+    }),
+  )
   // An AnimValue starting anywhere in the card wakes the frame driver.
   panels.unsubscribe_wakeup = @UiNative.on_animation_wakeup(fn() {
     panels.ensure_frames()
@@ -2056,6 +2064,10 @@ pub fn Panels::card_surface(self : Panels) -> @UiAppKit.AppKitSurface {
 
 ///|
 pub fn Panels::close(self : Panels) -> Unit {
+  if self.resign_key_sub is Some(sub) {
+    sub.cancel()
+    self.resign_key_sub = None
+  }
   if self.terminate_sub is Some(sub) {
     sub.cancel()
     self.terminate_sub = None
