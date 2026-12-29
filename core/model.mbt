@@ -131,6 +131,10 @@ pub(all) enum VoiceDest {
   IntoNote
   /// Saved to the active stack as a new note.
   IntoStack
+  /// Saved to the active stack, which is then pasted into the focused app: a
+  /// session the dictate key ended. `editable` is whether a text field had
+  /// focus then; without one the notes are copied, and stay in the queue.
+  PasteStack(editable~ : Bool)
   /// Typed into the focused app (hold-to-dictate). `editable` is whether a
   /// text field had focus when the key went down; without one the transcript
   /// is copied instead.
@@ -398,8 +402,9 @@ pub(all) enum Event {
   AimElement(ElementAnchor)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
-  /// The dictate key went down on its own; `target_editable` is whether a
-  /// text field has focus.
+  /// The dictate key: held, it types speech into the focused app; tapped, it
+  /// starts a note session, or ends the one running and pastes the queue.
+  /// `target_editable` is whether a text field has focus.
   DictateDown(now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
   /// Another key joined the held dictate key: it was a shortcut.

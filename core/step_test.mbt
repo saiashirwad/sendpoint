@@ -689,37 +689,63 @@ test "dictation: hold types the transcript into the focused app" {
 }
 
 ///|
-test "dictation: a quick tap latches until the next tap" {
-  let (latched, _) = run([
-    @core.DictateDown(now_ms=1000L, target_editable=true),
-    @core.DictateUp(now_ms=1100L),
+test "talk key: a tap takes notes across selections, and the next tap pastes them" {
+  let queued = ready().keep_notes([@core.Note::new(body="before")])
+  let session = fn(editable) {
+    run(
+      [
+        @core.DictateDown(now_ms=1000L, target_editable=true),
+        @core.DictateUp(now_ms=1100L),
+        @core.Quoted("first"),
+        @core.Reselect(selection="second", frame=100),
+        @core.DictateDown(now_ms=9000L, target_editable=editable),
+        @core.Final(take=1, heard=true, ["one", "two"]),
+      ],
+      start=queued,
+    )
+  }
+  let text = "before\n\n---\n\n> first\n\none\n\n---\n\n> second\n\ntwo"
+  let (w, fx) = session(true)
+  assert_eq(fx, [
+    @core.MicStart(take=1),
+    @core.MicStop(take=1, cuts=[100]),
+    @core.Save,
+    @core.PasteText(text, paste=1),
+    @core.ExpireToast(1),
   ])
-  assert_eq(
-    latched.mode,
-    @core.Recording(
-      closed=[],
-      @core.Draft::new(),
-      dest=@core.IntoApp(editable=true),
-      latched=true,
-      down_ms=1000L,
-    ),
-  )
-  let (stopped, fx) = run(
-    [
-      @core.DictateDown(now_ms=3000L, target_editable=false),
-      @core.DictateUp(now_ms=3050L),
-    ],
-    start=latched,
-  )
-  assert_eq(
-    stopped.mode,
-    @core.Transcribing(
-      closed=[],
-      @core.Draft::new(),
-      dest=@core.IntoApp(editable=true),
-    ),
-  )
-  assert_eq(fx, [@core.MicStop(take=1, cuts=[])])
+  assert_true(w.mode is PasteToast(..))
+  // Until the paste is out the notes are still what is saved.
+  assert_eq(w.persisted_stacks()[0].notes.length(), 3)
+  // With no text field focused they are copied, and stay in the queue.
+  let (w, fx) = session(false)
+  assert_true(fx.contains(@core.CopyText(text)))
+  assert_eq(w.active_stack().notes.length(), 3)
+}
+
+///|
+test "talk key: it also ends a Speak session, and Speak ends its session unpasted" {
+  let end_with = fn(start : Array[@core.Event], stop : @core.Event) {
+    run([..start, stop, @core.Final(take=1, heard=true, ["hi"])]).1
+  }
+  let speak = @core.SpeakDown(selection="", now_ms=0L, aim=Off)
+  let talk = @core.DictateDown(now_ms=0L, target_editable=true)
+  let pastes = fn(fx : Array[@core.Effect]) {
+    fx.any(f => f is PasteText(_, ..))
+  }
+  assert_true(pastes(end_with([speak, @core.SpeakUp(now_ms=50L)], talk)))
+  assert_false(pastes(end_with([talk, @core.DictateUp(now_ms=50L)], speak)))
+}
+
+///|
+test "talk key: a session that heard nothing pastes nothing" {
+  let (w, fx) = run([
+    @core.DictateDown(now_ms=0L, target_editable=true),
+    @core.DictateUp(now_ms=50L),
+    @core.DictateDown(now_ms=900L, target_editable=true),
+    @core.Final(take=1, heard=false, [""]),
+  ])
+  assert_true(w.mode is Notice(_, ..))
+  assert_false(fx.any(f => f is PasteText(_, ..)))
 }
 
 ///|
@@ -1070,20 +1096,14 @@ test "only a latched stack take reselects: held, dictation and point takes ignor
   )
   assert_eq(fx, [@core.MicStart(take=1)])
 
+  // Held dictation never splits.
   let (dictating, _) = run([
     @core.DictateDown(now_ms=1000L, target_editable=true),
-    @core.DictateUp(now_ms=1100L),
     @core.Reselect(selection="second", frame=100),
   ])
-  assert_eq(
-    dictating.mode,
-    @core.Recording(
-      closed=[],
-      @core.Draft::new(),
-      dest=@core.IntoApp(editable=true),
-      latched=true,
-      down_ms=1000L,
-    ),
+  assert_true(
+    dictating.mode is Recording(d, closed=[], dest=IntoApp(..), ..) &&
+    d.quote().is_empty(),
   )
 
   let (pointing, _) = run([

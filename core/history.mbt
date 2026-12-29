@@ -38,7 +38,7 @@ pub fn TakeOutcome::name(self : TakeOutcome) -> String {
 pub fn VoiceDest::name(self : VoiceDest) -> String {
   match self {
     IntoNote => "note"
-    IntoStack => "queue"
+    IntoStack | PasteStack(..) => "queue"
     IntoApp(..) => "dictation"
   }
 }
@@ -119,9 +119,10 @@ fn finished_take(before : World, event : Event, after : World) -> TakeRecord? {
       let texts = raws.map(raw => trimmed(transcript_text(raw, heard~, config)))
       let outcome : TakeOutcome = if texts.iter().all(t => t.is_empty()) {
         Empty
+      } else if after.next_note > before.next_note {
+        Kept
       } else {
         match after.mode {
-          VoicePreview(..) => Kept
           Drafting(_, ..) => Drafted
           Idle => Pasted
           _ => Copied
@@ -193,6 +194,10 @@ fn note_events(
     PasteSent(id) if before.undo is Some(u) && u.sending == Some(id) =>
       Some((Pasted, ids(u.notes)))
     Paste(target_editable=false) if shown =>
+      Some((Copied, ids(after.active_stack().notes)))
+    Final(_, ..) if before.mode
+      is Transcribing(_, dest=PasteStack(editable=false), ..) &&
+      after.next_note > before.next_note =>
       Some((Copied, ids(after.active_stack().notes)))
     Clear if shown => Some((Cleared, undone))
     UndoPaste =>

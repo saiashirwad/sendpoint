@@ -15,6 +15,8 @@ pub struct AppController[H] {
   priv store : @store.Store
   priv mut clock : TakeClock
   priv mut history_epoch : Int32
+  /// The dictate key went down during a note session.
+  priv mut ending_session : Bool
   /// History that could not be written yet, oldest first.
   priv unwritten : Array[() -> Unit raise @store.StoreError]
   host : H
@@ -36,7 +38,15 @@ pub fn[H] AppController::new(
     next_note: opened.next_note,
   }
   let clock = { started_at: 0L, stopped_at: None, app: "", }
-  { world, store: opened.store, clock, history_epoch: 0, unwritten: [], host, }
+  {
+    world,
+    store: opened.store,
+    clock,
+    history_epoch: 0,
+    ending_session: false,
+    unwritten: [],
+    host,
+  }
 }
 
 ///|
@@ -337,16 +347,43 @@ fn point_aim(
 pub fn[H : Host] AppController::on_dictate(
   self : AppController[H],
   signal : @hotkeys.HoldSignal,
+  read_sel : () -> String?,
   ts_ms~ : Int64 = now_ms(),
 ) -> Unit {
+  let in_session = @core.mode_in_session(self.world.mode)
   match signal {
+    // A session ends when the key comes up: until then this may be a shortcut.
+    Press if in_session => self.ending_session = true
     Press => {
       let editable = self.world.mode.is_resting() &&
         self.world.voice == Ready &&
         self.host.begin_dictation()
       self.send(@core.DictateDown(now_ms=ts_ms, target_editable=editable))
     }
-    Release => self.send(@core.DictateUp(now_ms=ts_ms))
-    Abort => self.send(@core.DictateAbort)
+    Release if self.ending_session => {
+      self.ending_session = false
+      if in_session {
+        self.send(
+          @core.DictateDown(
+            now_ms=ts_ms,
+            target_editable=self.host.is_editable_focused(),
+          ),
+        )
+      }
+    }
+    Release => {
+      self.send(@core.DictateUp(now_ms=ts_ms))
+      // It was a tap, so what is selected is what the first note is about.
+      if !in_session &&
+        @core.mode_in_session(self.world.mode) &&
+        read_sel() is Some(text) &&
+        !text.is_empty() {
+        self.send(@core.Quoted(text))
+      }
+    }
+    Abort => {
+      self.ending_session = false
+      self.send(@core.DictateAbort)
+    }
   }
 }

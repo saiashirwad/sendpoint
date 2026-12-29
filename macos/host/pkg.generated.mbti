@@ -98,7 +98,7 @@ pub struct AppController[H] {
 }
 pub fn[H : Host] AppController::handle_ui_out(Self[H], @ui.Out) -> Unit
 pub fn[H] AppController::new(@store.Opened, host~ : H) -> Self[H]
-pub fn[H : Host] AppController::on_dictate(Self[H], @Hotkeys.HoldSignal, ts_ms? : Int64) -> Unit
+pub fn[H : Host] AppController::on_dictate(Self[H], @Hotkeys.HoldSignal, () -> String?, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::on_key(Self[H], @core.Action, Bool, () -> String?, () -> Unit, point? : () -> @core.ElementAnchor?, ts_ms? : Int64) -> Unit
 pub fn[H : Host] AppController::paste(Self[H]) -> Unit
 pub fn[H : Host] AppController::perform_effect(Self[H], @core.Effect) -> Unit

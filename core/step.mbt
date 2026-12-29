@@ -215,7 +215,15 @@ fn handle_final(
     show_notice({ ..w, meter: Meter::empty(), }, message, effects)
   }
   // A saved note starts a preview of itself: its place is in the active queue.
-  let preview = fn(notes : Array[Note]) {
+  let save = fn(notes : Array[Note]) {
+    if dest is PasteStack(editable~) {
+      let (next_w, effects) = perform_paste(
+        { ..w.keep_notes(notes), mode: Idle, meter: Meter::empty(), },
+        None,
+        editable,
+      )
+      return (next_w, [Save, ..effects])
+    }
     let first = w.active_stack().notes.length()
     let next_seq = w.toast_seq + 1
     (
@@ -253,7 +261,7 @@ fn handle_final(
       }
     }
     guard !notes.is_empty() else { return notice(nothing_recorded, []) }
-    return preview(notes)
+    return save(notes)
   }
   let next_draft = { ..draft, body: joined(draft.body, kept.join(" ")), }
   match dest {
@@ -274,7 +282,7 @@ fn handle_final(
       )
     IntoApp(editable=false) =>
       notice(no_text_field_copied, [CopyText(trimmed(next_draft.body))])
-    IntoStack => preview([draft_to_note(next_draft)])
+    IntoStack | PasteStack(..) => save([draft_to_note(next_draft)])
   }
 }
 
@@ -615,6 +623,12 @@ fn step_voice_setup(
 }
 
 ///|
+/// Whether a take is a note session: latched, and saved to the queue.
+pub fn mode_in_session(mode : Mode) -> Bool {
+  mode is Recording(_, latched=true, dest=IntoStack, ..)
+}
+
+///|
 fn step_recording(
   w : World,
   draft : Draft,
@@ -626,7 +640,7 @@ fn step_recording(
 ) -> (World, Array[Effect])? {
   // Each take answers only the key that started it.
   let dictating = dest is IntoApp(..)
-  let stop = fn() {
+  let stop = fn(dest : VoiceDest) {
     let cuts = closed.map(fn(s) { s.until_frame })
     Some(
       (
@@ -643,7 +657,9 @@ fn step_recording(
     }
     match state.step(input, hold_ms=hybrid_hold_threshold_ms) {
       Continue => None
-      Latch =>
+      Latch => {
+        // A tapped dictate key takes notes, as a tapped Speak does.
+        let dest = if dictating { IntoStack } else { dest }
         Some(
           (
             {
@@ -653,14 +669,16 @@ fn step_recording(
             [],
           ),
         )
-      Stop => stop()
+      }
+      Stop => stop(dest)
       Discard =>
         Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
     }
   }
   match event {
     SpeakDown(..) if !dictating => press(Down)
-    DictateDown(..) if dictating => press(Down)
+    DictateDown(target_editable~, ..) if mode_in_session(w.mode) =>
+      stop(PasteStack(editable=target_editable))
     SpeakUp(now_ms~) if !dictating => press(Up(now_ms~))
     DictateUp(now_ms~) if dictating => press(Up(now_ms~))
     DictateAbort if dictating => press(Abort)

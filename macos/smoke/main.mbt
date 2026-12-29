@@ -631,14 +631,38 @@ fn run_integration_smoke() -> Unit {
     "refused dictation records the clipboard fallback",
   )
   ctrl.send(@core.Cancel)
+  // The talk key alone: tap, talk, tap. Used in a shortcut it ends nothing.
+  mock.paste_outcome = Unverified(Paste, Restored(lost=[]))
+  ctrl.on_dictate(Press, () => Some("Talked about"), ts_ms=0L)
+  ctrl.on_dictate(Release, () => Some("Talked about"), ts_ms=100L)
+  ctrl.on_dictate(Press, () => None, ts_ms=500L)
+  ctrl.on_dictate(Abort, () => None, ts_ms=600L)
+  smoke_require(
+    @core.mode_in_session(ctrl.world.mode) &&
+    ctrl.world.mode.draft() is Some(d) &&
+    d.quote() == "Talked about",
+    root,
+    "a tapped talk key starts a session about the selection",
+  )
+  ctrl.on_dictate(Press, () => None, ts_ms=900L)
+  ctrl.on_dictate(Release, () => None, ts_ms=1000L)
+  ctrl.send(@core.Final(take=ctrl.world.take, heard=true, ["my remark"]))
+  smoke_require(
+    mock.pasted.last() == Some("> Talked about\n\nmy remark") &&
+    stored(root).stacks[0].notes.is_empty(),
+    root,
+    "and the next tap pastes it",
+  )
+  ctrl.send(@core.DeleteHistory)
+  ctrl.send(@core.Cancel)
   press(history, "Keep Transcription History")
   ctrl.send(@core.Capture(selection="", aim=Off))
   ctrl.send(@core.Edit("after"))
   ctrl.send(@core.Commit)
   smoke_require(
-    smoke_query(root, "SELECT count(*) FROM takes") == ["2"] &&
+    smoke_query(root, "SELECT count(*) FROM takes") == ["0"] &&
     smoke_query(root, "SELECT count(*) FROM note_events WHERE kind = 'created'") ==
-    ["1"],
+    ["0"],
     root,
     "turning history off keeps what is there and adds nothing",
   )

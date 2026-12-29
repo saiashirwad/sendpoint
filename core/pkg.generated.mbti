@@ -59,6 +59,8 @@ pub fn mode_ends_note(Mode) -> Bool
 
 pub fn mode_hides_card(Mode) -> Bool
 
+pub fn mode_in_session(Mode) -> Bool
+
 pub let no_text_field_copied : String
 
 pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool
@@ -669,6 +671,7 @@ pub fn Voice::label(Self) -> String
 pub(all) enum VoiceDest {
   IntoNote
   IntoStack
+  PasteStack(editable~ : Bool)
   IntoApp(editable~ : Bool)
 }
 pub fn VoiceDest::name(Self) -> String

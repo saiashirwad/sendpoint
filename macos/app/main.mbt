@@ -68,7 +68,9 @@ fn main {
   ignore(
     @hotkeys_macos.watch_modifier(
       key=fn() { ctrl.world.record.config.dictate },
-      on_signal=fn(signal) { ctrl.on_dictate(signal) },
+      on_signal=fn(signal) {
+        ctrl.on_dictate(signal, () => @sys.sp_selection_read())
+      },
     ),
   )
 
