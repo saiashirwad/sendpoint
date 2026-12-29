@@ -1585,11 +1585,6 @@ let aim_period_s : Double = 0.066
 let reselect_period_s : Double = 0.25
 
 ///|
-/// Longest a read may take for no answer to mean nothing is selected; the read
-/// itself gives up after 0.1 s.
-let deselect_answer_s : Double = 0.05
-
-///|
 /// Whether `mode` is a latched stack take that splits at selection changes:
 /// only those, never a held take, dictation, a note being spoken into, or a
 /// point take.
@@ -1815,11 +1810,8 @@ fn Panels::reselect(self : Panels) -> Unit {
       read
     }
     // Nothing is selected in another app now in front: that deselects nothing.
-    _ if pid != self.selection_pid => None
-    Some(_) => read
-    // Web views answer an empty selection with nothing, but at once; an app
-    // that is stuck runs into the read's time limit.
-    None => if cost < deselect_answer_s { Some("") } else { None }
+    Some(_) if pid != self.selection_pid => None
+    _ => read
   }
   let (watch, ev) = self.selection_watch.read(
     current~,

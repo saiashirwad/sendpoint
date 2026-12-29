@@ -81,8 +81,8 @@ async fn mbt_env(target : String) -> Map[String, String] {
 
 ///|
 let vendor_pins : ReadOnlyArray[(String, String)] = [
-  ("mbt-ax", "23433602ceba6046da5a886c64c27b7948caa520"),
-  ("mbt-speech", "88e2e6483d4cfb567fe320e70e8a78a1e41eed3a"),
+  ("mbt-ax", "9d686fb2a40e1dab2e022c981fe6c0704f55b6b3"),
+  ("mbt-speech", "09725a2d4edf69fe823142b5d0287046d2ea0e2b"),
   ("mbt-hotkeys", "f44071d65df914ed22cbdc317fda92dda470ff53"),
   ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
   ("mbt-ui-host", "52667c3eceab0de3597aea363477586f6aee0cda"),

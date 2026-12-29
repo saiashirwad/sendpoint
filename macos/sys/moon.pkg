@@ -1,4 +1,5 @@
 import {
+  "saiashirwad/ax/AxMacOS" @ax,
   "saiashirwad/hotkeys/Hotkeys" @hotkeys,
   "saiashirwad/hotkeys-macos" @hotkeys_macos,
   "moonbitlang/core/env",

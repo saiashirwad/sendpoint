@@ -60,11 +60,14 @@ pub fn sp_ax_trusted(prompt : Bool) -> Bool {
 }
 
 ///|
+/// The text selected in the frontmost app: "" when nothing is, `None` when the
+/// app does not say.
 pub fn sp_selection_read() -> String? {
-  @ApplicationServices.ax_focused_selection_or_empty(
-    pid=sp_frontmost_pid(),
-    timeout_sec=0.1,
-  )
+  match @ax.selected_text() {
+    Text(text) => Some(text)
+    Empty => Some("")
+    Unknown => None
+  }
 }
 
 ///|
