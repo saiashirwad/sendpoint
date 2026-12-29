@@ -342,6 +342,8 @@ pub struct Panels {
   /// Watcher ticks to sit out after a slow selection read, as `follow_skip`.
   priv mut reselect_skip : Int32
   priv mut selection_watch : @core.SelectionWatch
+  /// The app that last had text selected during the take.
+  priv mut selection_pid : Int32
 }
 
 ///|
@@ -640,6 +642,7 @@ pub fn Panels::new(
     reselect_timer: None,
     reselect_skip: 0,
     selection_watch: @core.SelectionWatch::new(),
+    selection_pid: 0,
     tally: EdgeTally::new(
       Timers::new(),
       emit~,
@@ -1582,6 +1585,11 @@ let aim_period_s : Double = 0.066
 let reselect_period_s : Double = 0.25
 
 ///|
+/// Longest a read may take for no answer to mean nothing is selected; the read
+/// itself gives up after 0.1 s.
+let deselect_answer_s : Double = 0.05
+
+///|
 /// Whether `mode` is a latched stack take that splits at selection changes:
 /// only those, never a held take, dictation, a note being spoken into, or a
 /// point take.
@@ -1772,6 +1780,7 @@ fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
   let want = !self.offscreen && reselect_wanted(world.mode)
   if want && self.reselect_timer is None {
     self.selection_watch = @core.SelectionWatch::new()
+    self.selection_pid = 0
     self.reselect_skip = 0
     self.reselect_timer = Some(
       self.timers.every(reselect_period_s, fn(_t) { self.reselect() }),
@@ -1789,18 +1798,29 @@ fn Panels::reselect(self : Panels) -> Unit {
   let mode = self.current_mode.val
   guard reselect_wanted(mode) && mode.draft() is Some(draft) else { return }
   let current = draft.quote()
-  guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
+  let pid = @sys.sp_frontmost_pid()
+  guard pid != @sys.sp_own_pid() else { return }
   if self.reselect_skip > 0 {
     self.reselect_skip -= 1
     return
   }
   let t0 = @QuartzCore.ca_current_media_time()
   let read = @sys.sp_selection_read()
+  let cost = @QuartzCore.ca_current_media_time() - t0
   // Slow apps are asked less often, as the follow poll does.
-  self.reselect_skip = @core.follow_skip_ticks(
-    @QuartzCore.ca_current_media_time() - t0,
-    period_s=reselect_period_s,
-  )
+  self.reselect_skip = @core.follow_skip_ticks(cost, period_s=reselect_period_s)
+  let read = match read {
+    Some(text) if !text.is_empty() => {
+      self.selection_pid = pid
+      read
+    }
+    // Nothing is selected in another app now in front: that deselects nothing.
+    _ if pid != self.selection_pid => None
+    Some(_) => read
+    // Web views answer an empty selection with nothing, but at once; an app
+    // that is stuck runs into the read's time limit.
+    None => if cost < deselect_answer_s { Some("") } else { None }
+  }
   let (watch, ev) = self.selection_watch.read(
     current~,
     read~,

@@ -691,7 +691,6 @@ fn step_recording(
       if latched &&
         dest is IntoStack &&
         !draft.pointing() &&
-        !trimmed(selection).is_empty() &&
         trimmed(selection) != trimmed(draft.quote()) &&
         frame > 0 &&
         frame > last_frame {

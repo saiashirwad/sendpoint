@@ -410,8 +410,8 @@ pub(all) enum Event {
   /// Another key joined the held dictate key: it was a shortcut.
   DictateAbort
   MeterTick(Double)
-  /// The selected text changed during a take; `frame` is the take's audio
-  /// frame when the new selection was first seen.
+  /// The selected text changed during a take, or was cleared (""); `frame` is
+  /// the take's audio frame when that was first seen.
   Reselect(selection~ : String, frame~ : Int32)
   /// A take's transcripts, one per part in order; `heard` is whether the
   /// voice activity detector heard speech in the take.

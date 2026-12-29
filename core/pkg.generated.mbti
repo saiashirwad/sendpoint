@@ -519,7 +519,8 @@ pub(all) struct Record {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SelectionWatch {
-  pending : (String, Int32)?
+  pending : (String, Int32, Int32)?
+  seen : Bool
 }
 pub fn SelectionWatch::new() -> Self
 pub fn SelectionWatch::read(Self, current~ : String, read~ : String?, frame~ : Int32) -> (Self, Event?)

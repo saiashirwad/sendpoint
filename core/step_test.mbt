@@ -1045,6 +1045,23 @@ test "a latched take split twice saves three notes and previews the last" {
 }
 
 ///|
+test "deselecting starts a note about nothing, and selecting again another" {
+  let (w, _) = run([
+    @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
+    @core.SpeakUp(now_ms=1100L),
+    @core.Reselect(selection="", frame=100),
+    @core.Reselect(selection="second", frame=200),
+    @core.SpeakDown(selection="", now_ms=3000L, aim=Off),
+    @core.Final(take=1, heard=true, ["one", "aside", "two"]),
+  ])
+  assert_eq(contents(w.stack(stack_id(0)).notes), [
+    @core.Note::new(anchor=Passage("first"), body="one"),
+    @core.Note::new(body="aside"),
+    @core.Note::new(anchor=Passage("second"), body="two"),
+  ])
+}
+
+///|
 test "a split take drops a silent part and keeps the rest" {
   let (w, _) = run([
     @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
@@ -1124,7 +1141,6 @@ test "a reselect to the same text, or at a non-later frame, does not split" {
     @core.SpeakDown(selection="first", now_ms=1000L, aim=Off),
     @core.SpeakUp(now_ms=1100L),
     @core.Reselect(selection=" first ", frame=100),
-    @core.Reselect(selection="", frame=100),
     @core.Reselect(selection="second", frame=0),
     @core.Reselect(selection="second", frame=100),
     @core.Reselect(selection="third", frame=100),
