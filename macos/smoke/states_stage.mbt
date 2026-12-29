@@ -200,7 +200,7 @@ fn states_view(m : StatesModel) -> @Ui.ViewNode[StatesMsg, @Ui.NoEnv] {
 
 ///|
 #borrow(dir)
-extern "C" fn cc_sp_compose_all_states(dir : Bytes) -> Unit = "mbt_sp_compose_all_states"
+extern "C" fn cc_sp_compose_all_states(dir : Bytes) -> Bool = "mbt_sp_compose_all_states"
 
 ///|
 enum StatesStageMode {
@@ -745,7 +745,10 @@ fn run_states_stage(
           win~,
         )
       (Shots(dir), _) => {
-        cc_sp_compose_all_states(@utf8.encode("\{dir}\u{00}"))
+        if !cc_sp_compose_all_states(@utf8.encode("\{dir}\u{00}")) {
+          @sys.sp_eprintln("State shots failed: cannot write all-states.png")
+          @sys.sp_exit(1)
+        }
         for _, ed in editors {
           ed.destroy()
         }

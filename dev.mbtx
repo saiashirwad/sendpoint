@@ -80,9 +80,42 @@ async fn mbt_env(target : String) -> Map[String, String] {
 }
 
 ///|
+let vendor_pins : ReadOnlyArray[(String, String)] = [
+  ("mbt-ax", "23433602ceba6046da5a886c64c27b7948caa520"),
+  ("mbt-speech", "88e2e6483d4cfb567fe320e70e8a78a1e41eed3a"),
+  ("mbt-hotkeys", "f44071d65df914ed22cbdc317fda92dda470ff53"),
+  ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
+  ("mbt-ui-host", "52667c3eceab0de3597aea363477586f6aee0cda"),
+  ("mbt-ui-kit", "ec8881fac51ab9ff8fb11519c0e5db4e783ade23"),
+  ("mbt-colors", "bea5a5a6bbb2244f7d6b86021de36cd6c7980810"),
+  ("mbt-motion", "79f4a0a7fde1a660d4991663419209b16937f7ac"),
+  ("mbt-ui", "9a7c0cdc19d33ac6474f579b953b970a911cd7e1"),
+  ("mbt-reactive", "326dff52fd03f31a3609ee2fe89c44eaeefa3d6f"),
+  ("mbt-reconciler", "d7b66e6596809c45b88109246af219913d114c5e"),
+  ("mbt-taffy", "f165e1e09a52c1b605190c5d00bf982e76ce3a92"),
+  ("mbt-tailwind", "e96242c58f040fa282193d8da4451f067f0c499e"),
+  ("mbt-fabric", "98c5f53a453bfeeebf750d6ad901bd31d1fada48"),
+  ("mbt-objc2", "4bb77965814b1f378db4d1f7c40d291ebfa8ce63"),
+  ("mbt-js", "a5a8d291115c2f8cae62f8d7caad88e90897c38d"),
+  ("mbt-film", "a3b17e6916e5d299c0a5a39d41f17ffa8ae353e2"),
+  ("mbt-text-input", "b3ad41b7c3eab10f3dd8f5971f167bf821b11322"),
+]
+
+///|
+/// Fetch what is missing. A checkout at another commit than its pin is an
+/// error, not fixed here: it may hold work, which fetch-vendor would discard.
 async fn ensure_vendor() -> Unit {
-  if !@fs.exists("vendor/mbt-hotkeys/.git") || !@fs.exists("vendor/mbt-ui-native/.git") || !@fs.exists("vendor/mbt-speech/.git") ||
-    !@fs.exists("vendor/mbt-text-input/.git") || !@fs.exists("vendor/mbt-ax/.git") || !sherpa_current() {
+  let mut missing = !sherpa_current()
+  for pin in vendor_pins {
+    let (repo, sha) = pin
+    let dir = "vendor/\{repo}"
+    if !@fs.exists("\{dir}/.git") {
+      missing = true
+    } else if out("git", ["-C", dir, "rev-parse", "HEAD"]) != sha {
+      fail("\{dir} is not at its pinned commit; run 'moon run dev.mbtx fetch-vendor'")
+    }
+  }
+  if missing {
     cmd_fetch_vendor()
   }
 }
@@ -134,28 +167,8 @@ async fn generate_objc2(dir : String) -> Unit {
 ///|
 async fn cmd_fetch_vendor() -> Unit {
   @fs.mkdir("vendor", recursive=true, allow_existing=true)
-  let repos : ReadOnlyArray[(String, String)] = [
-    ("mbt-ax", "23433602ceba6046da5a886c64c27b7948caa520"),
-    ("mbt-speech", "88e2e6483d4cfb567fe320e70e8a78a1e41eed3a"),
-    ("mbt-hotkeys", "f44071d65df914ed22cbdc317fda92dda470ff53"),
-    ("mbt-ui-native", "d183f7dec439d2e56e3314b7a17b85d93a5f5589"),
-    ("mbt-ui-host", "52667c3eceab0de3597aea363477586f6aee0cda"),
-    ("mbt-ui-kit", "ec8881fac51ab9ff8fb11519c0e5db4e783ade23"),
-    ("mbt-colors", "bea5a5a6bbb2244f7d6b86021de36cd6c7980810"),
-    ("mbt-motion", "79f4a0a7fde1a660d4991663419209b16937f7ac"),
-    ("mbt-ui", "9a7c0cdc19d33ac6474f579b953b970a911cd7e1"),
-    ("mbt-reactive", "326dff52fd03f31a3609ee2fe89c44eaeefa3d6f"),
-    ("mbt-reconciler", "d7b66e6596809c45b88109246af219913d114c5e"),
-    ("mbt-taffy", "f165e1e09a52c1b605190c5d00bf982e76ce3a92"),
-    ("mbt-tailwind", "e96242c58f040fa282193d8da4451f067f0c499e"),
-    ("mbt-fabric", "98c5f53a453bfeeebf750d6ad901bd31d1fada48"),
-    ("mbt-objc2", "4bb77965814b1f378db4d1f7c40d291ebfa8ce63"),
-    ("mbt-js", "a5a8d291115c2f8cae62f8d7caad88e90897c38d"),
-    ("mbt-film", "a3b17e6916e5d299c0a5a39d41f17ffa8ae353e2"),
-    ("mbt-text-input", "b3ad41b7c3eab10f3dd8f5971f167bf821b11322"),
-  ]
   @async.with_task_group(fn(group) {
-    for entry in repos {
+    for entry in vendor_pins {
       let (repo, sha) = entry
       group.spawn_bg(async fn() {
         let owner = if repo is ("mbt-film" | "mbt-ax" | "mbt-hotkeys" | "mbt-text-input") { "saiashirwad" } else { "opraying" }
@@ -240,10 +253,12 @@ async fn cmd_check() -> Unit {
   sh("moon", ["test", "--target", "js", "core", "ui"], extra_env=js)
   sh("moon", ["info", "--target", "native", ..moon_pkgs], extra_env=mac)
   if ok("git", ["rev-parse", "--is-inside-work-tree"]) {
-    let mbti = moon_pkgs.map(fn(p) { "\{p}/pkg.generated.mbti" })
-    if ok("git", ["ls-files", "--error-unmatch", ..mbti]) &&
-      !ok("git", ["diff", "--exit-code", "--", ..mbti]) {
-      fail("pkg.generated.mbti drifted; run 'moon info' and commit.")
+    for pkg in moon_pkgs {
+      let mbti = "\{pkg}/pkg.generated.mbti"
+      if ok("git", ["ls-files", "--error-unmatch", mbti]) &&
+        !ok("git", ["diff", "--exit-code", "--", mbti]) {
+        fail("\{mbti} drifted; run 'moon info' and commit.")
+      }
     }
   }
 }
@@ -322,6 +337,7 @@ async fn cmd_build(config : String) -> Unit {
 
 ///|
 async fn build_smoke() -> String {
+  ensure_vendor()
   sh("moon", ["build", "--target", "native", "--release", "macos/smoke"], extra_env=mbt_env("macos"))
   "_build/native/release/build/texoport/sendpoint/macos/smoke/smoke.exe"
 }

@@ -143,13 +143,14 @@ static CGImageRef sp_load_cgimage(const char *path) {
   return img;
 }
 
-static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
+static bool sp_compose_sheet(const char *dir_utf8, const char *const *names,
                              size_t n_names, const char *strip_prefix,
                              const char *out_name, size_t cols,
                              CGFloat min_col_w) {
   if (dir_utf8 == NULL || dir_utf8[0] == '\0' || n_names == 0 || cols == 0) {
-    return;
+    return false;
   }
+  bool written = false;
   @autoreleasepool {
     CGImageRef *imgs = (CGImageRef *)calloc(n_names, sizeof(CGImageRef));
     const char **labels = (const char **)calloc(n_names, sizeof(const char *));
@@ -162,7 +163,7 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
       free(rects);
       free(lpts);
       free(colY);
-      return;
+      return false;
     }
 
     size_t count = 0;
@@ -244,7 +245,7 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
         if (sheet != NULL) {
           char outPath[1024];
           snprintf(outPath, sizeof(outPath), "%s/%s", dir_utf8, out_name);
-          sp_sheet_write_png(sheet, outPath);
+          written = sp_sheet_write_png(sheet, outPath);
           CGImageRelease(sheet);
         }
       }
@@ -257,32 +258,35 @@ static void sp_compose_sheet(const char *dir_utf8, const char *const *names,
     free(lpts);
     free(colY);
   }
+  return written;
 }
 
 // Discover the captures produced by this run. The catalog checks completeness.
-static void sp_sheet_for_prefix(const char *dir, NSString *prefix, const char *out) {
-  if (!dir || !*dir) return;
+static bool sp_sheet_for_prefix(const char *dir, NSString *prefix, const char *out) {
+  if (!dir || !*dir) return false;
+  bool written = false;
   @autoreleasepool {
     NSArray *files = [[NSFileManager defaultManager]
         contentsOfDirectoryAtPath:[NSString stringWithUTF8String:dir] error:NULL];
     const char **names = calloc(files.count, sizeof(*names));
-    if (!names) return;
+    if (!names) return false;
     size_t n = 0;
     for (NSString *file in [files sortedArrayUsingSelector:@selector(compare:)]) {
       if ([file hasPrefix:prefix] && [file hasSuffix:@".png"])
         names[n++] = file.UTF8String;
     }
-    sp_compose_sheet(dir, names, n, prefix.UTF8String, out, 3, 0);
+    written = sp_compose_sheet(dir, names, n, prefix.UTF8String, out, 3, 0);
     free(names);
   }
+  return written;
 }
 
-void mbt_sp_compose_all_screens(const char *dir) {
-  sp_sheet_for_prefix(dir, @"card-", "all-screens.png");
+bool mbt_sp_compose_all_screens(const char *dir) {
+  return sp_sheet_for_prefix(dir, @"card-", "all-screens.png");
 }
 
-void mbt_sp_compose_all_states(const char *dir) {
-  sp_sheet_for_prefix(dir, @"state-", "all-states.png");
+bool mbt_sp_compose_all_states(const char *dir) {
+  return sp_sheet_for_prefix(dir, @"state-", "all-states.png");
 }
 
 static uint8_t *sp_copy_rgba(CGImageRef img, size_t *out_w, size_t *out_h) {

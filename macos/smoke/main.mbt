@@ -5,7 +5,7 @@
 
 ///|
 #borrow(dir)
-extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Unit = "mbt_sp_compose_all_screens"
+extern "C" fn cc_sp_compose_all_screens(dir : Bytes) -> Bool = "mbt_sp_compose_all_screens"
 
 ///|
 #borrow(baseline_dir, current_dir, out_dir)
@@ -1644,7 +1644,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       if temporary_dir {
         @host.rm_rf(shot_dir)
       } else {
-        cc_sp_compose_all_screens(@utf8.encode("\{shot_dir}\u{00}"))
+        if !cc_sp_compose_all_screens(@utf8.encode("\{shot_dir}\u{00}")) {
+          fail("write all-screens.png")
+        }
         println("All screens sheet: \{shot_dir}/all-screens.png")
       }
       panels.close()
@@ -1671,6 +1673,23 @@ fn parse_positive(s : String) -> Int32? {
   } else {
     None
   }
+}
+
+///|
+fn usage(message : String) -> Unit {
+  @sys.sp_eprintln(message)
+  @sys.sp_exit(2)
+}
+
+///|
+/// The number after `flag`, if it is there; anything else after it is an error.
+fn positive_option(args : Array[String], flag : String) -> Int32? {
+  guard args.search(flag) is Some(i) else { return None }
+  let value = args.get(i + 1).bind(parse_positive)
+  if value is None {
+    usage("\{flag} needs a positive number")
+  }
+  value
 }
 
 ///|
@@ -1837,7 +1856,14 @@ let stage_theme : Ref[@ui.Theme] = { val: Light, }
 fn main {
   let args = @env.args()
   if args.search("--theme") is Some(i) && i + 1 < args.length() {
-    stage_theme.val = @ui.Theme::from_name(args[i + 1])
+    stage_theme.val = match args[i + 1] {
+      "light" => Light
+      "dark" => Dark
+      other => {
+        usage("unknown theme '\{other}'")
+        return
+      }
+    }
   }
   for i, arg in args {
     if arg == "--appearance-probe" {
@@ -1866,15 +1892,8 @@ fn main {
         @sys.sp_exit(2)
         return
       }
-      let pid = match args.search("--pid") {
-        Some(j) if j + 1 < args.length() => parse_positive(args[j + 1])
-        _ => None
-      }
-      let tries = match args.search("--tries") {
-        Some(j) if j + 1 < args.length() =>
-          parse_positive(args[j + 1]).unwrap_or(6)
-        _ => 6
-      }
+      let pid = positive_option(args, "--pid")
+      let tries = positive_option(args, "--tries").unwrap_or(6)
       run_element_probe(x, y, pid, tries)
       return
     }
@@ -1983,7 +2002,10 @@ fn main {
             return
           }
           for piece in args[j + 1].split(",") {
-            let secs = @string.parse_double(piece.trim()) catch { _ => 0.0 }
+            guard parse_coord(piece.trim().to_owned()) is Some(secs) else {
+              usage("--cuts needs S1,S2,...")
+              return
+            }
             // 20 ms frames: 50 per second.
             cut_frames.push((secs * 50.0).round().to_int())
           }
