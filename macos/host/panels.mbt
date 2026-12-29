@@ -24,21 +24,27 @@ fn configure_floating_window(
 }
 
 ///|
+/// Text selection, carets and placeholders in `win` follow `theme`.
+fn set_window_theme(win : @AppKit.NSWindow, theme : @ui.Theme) -> Unit {
+  let name = match theme {
+    Light => "NSAppearanceNameAqua"
+    Dark => "NSAppearanceNameDarkAqua"
+  }
+  win
+  .as_nsappearancecustomization()
+  .set_appearance(@AppKit.NSAppearance::appearance_named(name))
+}
+
+///|
 fn style_floating_panel(
   win : @AppKit.NSWindow,
   width : Double,
   height : Double,
   live~ : Bool,
 ) -> (GlassView, @AppKit.NSView) {
-  // The card casts its own shadow, which follows it during motion. Ceramic
-  // is light: text views, carets and selection follow the light appearance.
+  // The card casts its own shadow, which follows it during motion.
   configure_floating_window(win, ignores_mouse=false)
   win.set_movable_by_window_background(true)
-  win
-  .as_nsappearancecustomization()
-  .set_appearance(
-    @AppKit.NSAppearance::appearance_named("NSAppearanceNameAqua"),
-  )
   // The window is a clear canvas a little larger than the card. The card
   // is drawn inside it: a material backdrop (with its own layer shadow) and
   // a rounded clip view that will hold the UiNative root. Card motion only
@@ -403,11 +409,10 @@ pub fn card_height_for_world(
 ) -> Double {
   let quote_hidden = tie.beside_passage()
   if @ui.shows_note(world, tie.uses_underline()) {
-    let quote = match world.mode {
-      Drafting(d, ..) | VoiceSetup(d, ..) => d.quote()
-      VoicePreview(..) =>
-        world.preview_note().map(fn(note) { note.quote() }).unwrap_or("")
-      _ => ""
+    let quote = match (world.mode.draft(), world.preview_note()) {
+      (Some(d), _) => @ui.excerpt_line(d.quote(), d.element())
+      (None, Some(note)) => @ui.excerpt_line(note.quote(), note.element())
+      (None, None) => ""
     }
     return @ui.note_height(
       content_h=note_text_h,
@@ -430,8 +435,10 @@ pub fn card_height_for_world(
     return pad + rows * 52.0 + rows + gap + footer
   }
   let quote_row = match world.mode {
-    VoiceSetup(d, ..) if @ui.note_shows_excerpt(d.quote(), quote_hidden) =>
-      24.0 + gap
+    VoiceSetup(d, ..) if @ui.note_shows_excerpt(
+        @ui.excerpt_line(d.quote(), d.element()),
+        quote_hidden,
+      ) => 24.0 + gap
     _ => 0.0
   }
   pad + quote_row + 64.0 + gap + footer
@@ -1158,6 +1165,7 @@ fn Panels::sync_theme(self : Panels) -> Bool {
   let theme = self.theme_override.unwrap_or(theme_for(appearance))
   guard self.theme != Some(theme) else { return false }
   self.theme = Some(theme)
+  set_window_theme(self.card_win, theme)
   self.backdrop.set_theme(theme)
   self.underline.set_theme(theme)
   self.tally.set_theme(theme)
@@ -1458,6 +1466,15 @@ fn Panels::rehome(self : Panels, continuous~ : Bool) -> Unit {
 }
 
 ///|
+/// The passage the card in `world` is about.
+fn passage_quote(world : @core.World) -> String {
+  match world.mode.draft() {
+    Some(d) => d.quote()
+    None => world.preview_note().map(n => n.quote()).unwrap_or("")
+  }
+}
+
+///|
 /// One follow poll: when the passage moved (scrolling, new output) or upgraded
 /// from approximate/pointer geometry to exact bounds, the card moves
 /// with it.
@@ -1473,7 +1490,12 @@ fn Panels::follow_passage(self : Panels) -> Unit {
   }
   let prev_tie = self.passage_tie
   let t0 = @QuartzCore.ca_current_media_time()
-  let moved = rail.refresh()
+  let moved = rail.refresh(
+    about=match self.last_world {
+      Some(w) => passage_quote(w)
+      None => ""
+    },
+  )
   let cost = @QuartzCore.ca_current_media_time() - t0
   // Slow apps are asked less often: Accessibility stays under ~5% of the
   // main thread.
@@ -1623,6 +1645,8 @@ fn coarse_anchor(a : @core.ElementAnchor) -> Bool {
 /// answers.
 fn Panels::aiming(self : Panels, mode : @core.Mode) -> Bool {
   match mode {
+    // Speaking into an open note keeps the element it is about.
+    Recording(d, dest=IntoNote, ..) => d.target is Seeking
     Recording(d, ..) => d.pointing() && !self.aim_locked
     Drafting(d, ..) | VoiceSetup(d, ..) => d.target is Seeking
     _ => false
@@ -1732,6 +1756,8 @@ fn Panels::aim(self : Panels) -> Unit {
   }
   if !coarse_anchor(next) {
     self.aim_retries = 0
+  } else if cur is None {
+    self.aim_retries = aim_retries_max
   }
   match cur {
     Some(c) if next.frame == c.frame && next.headline() == c.headline() => ()
@@ -1867,7 +1893,8 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
       true_prev_mode is (Recording(_, ..) | Transcribing(_, ..)) ||
       self.underline.state() is Some(Ended(_))
     ) {
-    if !(self.underline.state() is Some(Ended(_))) {
+    // A notice that replaces one still fading says its own.
+    if world.mode != true_prev_mode {
       self.nothing_heard(notice)
     }
     return

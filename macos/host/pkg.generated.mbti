@@ -223,7 +223,7 @@ pub fn SelectionRail::capture(Self, allow_enhanced_ui? : Bool) -> Unit
 pub fn SelectionRail::clear(Self) -> Unit
 pub fn SelectionRail::last_line(Self) -> @core.PanelFrame?
 pub fn SelectionRail::new() -> Self
-pub fn SelectionRail::refresh(Self) -> Bool
+pub fn SelectionRail::refresh(Self, about~ : String) -> Bool
 
 pub struct StatusMenu {
   // private fields

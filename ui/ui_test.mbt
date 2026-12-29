@@ -602,6 +602,9 @@ test "slips_app renders notes, delete, clear, and scroll" {
   root.flush()
   assert_eq(delete_opacity(0), Some(Opacity(0.6)))
   assert_eq(delete_opacity(1), Some(Opacity(1.0)))
+  root.send(@ui.CardMsg::SlipsClosed)
+  root.flush()
+  assert_eq(delete_opacity(1), Some(Opacity(0.6)))
 
   // Interactions emit the existing CardMsg / Out events.
   emitted.clear()

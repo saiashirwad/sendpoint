@@ -544,7 +544,7 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
 ///|
 /// The tab shakes once (`@core.shake_offset`).
 fn shake(layer : @QuartzCore.CALayer) -> Unit {
-  let n = 12
+  let n = 10 // a sample on each of its corners
   let values : Array[@Foundation.NSNumber] = []
   let times : Array[@Foundation.NSNumber] = []
   for i in 0..<=n {
@@ -700,6 +700,8 @@ pub fn PassageUnderline::nothing_heard(
       shake(layer)
     }
   }
+  // An earlier notice's timer must not end this one.
+  self.gen += 1
   let gen = self.gen
   let fade_s = @core.nothing_heard_fade_ms / 1000.0
   self.timers.after(@core.nothing_heard_ms() / 1000.0 - fade_s, fn() {

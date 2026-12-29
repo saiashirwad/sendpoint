@@ -79,12 +79,6 @@ fn make_slips_window(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
   let (win, _) = make_overlay_window(rect, key_behavior=AlwaysKey)
   win.set_autorecalculates_key_view_loop(false)
   win.set_initial_first_responder(None)
-  // Slips are ceramic: editing carets and selection follow the light look.
-  win
-  .as_nsappearancecustomization()
-  .set_appearance(
-    @AppKit.NSAppearance::appearance_named("NSAppearanceNameAqua"),
-  )
   win
 }
 
@@ -642,7 +636,6 @@ pub fn TallyView::update(
         layer.set_corner_radius(@core.tally_tick_radius * scale)
         layer.set_opacity(@core.lerp(0.1, 1.0, e))
       } else {
-        layer.set_corner_radius(@core.tally_tick_radius)
         layer.set_opacity(1.0)
       }
     }
@@ -984,6 +977,7 @@ fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
   self.slips_win = Some(win)
   self.slips_surface = Some(surface)
   self.slips_root = Some(root)
+  set_window_theme(win, self.theme)
   root.send(@ui.CardMsg::SetTheme(self.theme))
   self.slips_root_view = root_view
   self.slips_key_monitor = key_monitor
@@ -1147,8 +1141,7 @@ fn EdgeTally::hide_slips(self : EdgeTally, reduce_motion~ : Bool) -> Unit {
   self.slips_gen += 1
   win.set_ignores_mouse_events(true)
   if self.slips_root is Some(root) {
-    root.send(@ui.CardMsg::HoverSlip(-1, false))
-    root.send(@ui.CardMsg::SetEditingSlip(None))
+    root.send(@ui.CardMsg::SlipsClosed)
     self.flush_slips()
   }
   if self.offscreen || reduce_motion {
@@ -1308,6 +1301,9 @@ pub fn EdgeTally::set_theme(self : EdgeTally, theme : @ui.Theme) -> Unit {
     return
   }
   self.theme = theme
+  if self.slips_win is Some(win) {
+    set_window_theme(win, theme)
+  }
   if self.view is Some(view) {
     view.set_theme(theme)
   }

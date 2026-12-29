@@ -120,6 +120,7 @@ pub fn update_model(m : CardModel, msg : CardMsg) -> (CardModel, Array[Out]) {
       }
       ({ ..m, hovered_slip: next, }, [])
     }
+    SlipsClosed => ({ ..m, hovered_slip: None, editing_slip: None, }, [])
     SetEditingSlip(idx) => ({ ..m, editing_slip: idx, }, [])
     SetSlipsLayout(scroll_h, scrolls) =>
       ({ ..m, slips_scroll_h: scroll_h, slips_scrolls: scrolls, }, [])

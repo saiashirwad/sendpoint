@@ -159,6 +159,9 @@ test "slip_body_lines and slip_height account for wrapping and quotes" {
   assert_eq(@core.slip_body_lines(""), 1)
   assert_eq(@core.slip_body_lines("Fix typo"), 1)
   assert_eq(@core.slip_body_lines("Line one\nLine two"), 2)
+  // Seventeen full-width characters fill a line.
+  assert_eq(@core.slip_body_lines("漢".repeat(17)), 1)
+  assert_eq(@core.slip_body_lines("漢".repeat(30)), 2)
   assert_true(
     @core.slip_body_lines(
       "Keep Redis for rate limits; workers don't share memory across processes.",
@@ -340,6 +343,23 @@ test "SlipsHoverState handles open dwell, close grace, editing lock, queue_open,
     editing=false,
   )
   assert_true(qo1)
+  // Also when it passed over them while the queue was open.
+  let (passed, _) = q1.step(
+    dt_ms=50.0,
+    can_show=true,
+    queue_open=true,
+    over_tab=false,
+    over_slips=true,
+    editing=false,
+  )
+  let (q1, _) = passed.step(
+    dt_ms=50.0,
+    can_show=true,
+    queue_open=true,
+    over_tab=false,
+    over_slips=false,
+    editing=false,
+  )
   let (_, qo2) = q1.step(
     dt_ms=0.0,
     can_show=true,

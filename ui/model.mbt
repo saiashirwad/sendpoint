@@ -76,6 +76,8 @@ pub(all) enum CardMsg {
   SetPassageTie(@core.PassageTie)
   /// Pointer entered or left slip `index` (which brings out its `×`).
   HoverSlip(Int32, Bool)
+  /// The slips are gone: nothing in them is hovered or edited.
+  SlipsClosed
   /// Host reports which slip body is currently focused for in-place editing.
   SetEditingSlip(Int32?)
   /// Host supplies the slips list scroll viewport height and overflow flag.

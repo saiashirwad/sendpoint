@@ -127,6 +127,15 @@ test "voice tab: stays on screen" {
     screen~,
   )
   assert_eq(rec.x + rec.w, 1440.0 - @core.voice_tab_screen_margin)
+  // Under the last line of the screen there is no room: it goes above.
+  let last : @core.PanelFrame = { x: 100.0, y: 10.0, w: 300.0, h: 18.0, }
+  let rec = @core.voice_tab_frame(
+    Wave([], seconds=0),
+    Under(last),
+    label_w=28.0,
+    screen~,
+  )
+  assert_eq(rec.y, 28.0 + @core.voice_tab_drop)
 }
 
 ///|

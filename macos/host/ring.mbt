@@ -139,7 +139,8 @@ pub fn element_ring_layout(
   } else if below >= screen.y {
     below
   } else {
-    ring.y + ring.h - chip_gap - chip_h
+    // Taller than the screen: inside its top, or the screen's.
+    (ring.y + ring.h).min(screen.y + screen.h) - chip_gap - chip_h
   }
   let x = ring.x.min(screen.x + screen.w - w - 4.0).max(screen.x + 4.0)
   (ring, { x, y, w, h: chip_h, })
@@ -321,14 +322,12 @@ pub fn ElementRing::show(
   anchor : @core.ElementAnchor,
 ) -> Unit {
   let frame = element_frame(anchor)
-  let chip = anchor.chip()
-  self.show_at(
-    frame,
-    chip,
-    visible_frame_at(
-      @CoreFoundation.CGPoint::new(frame.x + frame.w * 0.5, frame.y + frame.h),
-    ),
+  // The screen its middle is on: the top may be scrolled off every screen.
+  let mid = @CoreFoundation.CGPoint::new(
+    frame.x + frame.w * 0.5,
+    frame.y + frame.h * 0.5,
   )
+  self.show_at(frame, anchor.chip(), visible_frame_at(mid))
 }
 
 ///|

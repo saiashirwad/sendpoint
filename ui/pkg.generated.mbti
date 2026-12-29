@@ -92,6 +92,7 @@ pub(all) enum CardMsg {
   SetTheme(Theme)
   SetPassageTie(@core.PassageTie)
   HoverSlip(Int32, Bool)
+  SlipsClosed
   SetEditingSlip(Int32?)
   SetSlipsLayout(Double, Bool)
 }

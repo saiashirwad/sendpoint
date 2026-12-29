@@ -17,6 +17,8 @@ pub fn approx_underline_usable(last_line~ : PanelFrame, source_h~ : Double, scre
 
 pub fn card_by_passage(Pin, PanelFrame, w~ : Double, h~ : Double, inset~ : Double, screen~ : PanelFrame) -> PanelFrame
 
+pub fn char_units(Char) -> Int32
+
 pub fn clamp01(Double) -> Double
 
 pub fn classify_transition(prev~ : Mode, next~ : Mode, prev_count~ : Int32, next_count~ : Int32) -> PanelTransition
@@ -185,6 +187,8 @@ pub let tally_undo_pad_x : Double
 
 pub let tally_undo_pad_y : Double
 
+pub fn text_units(StringView) -> Int32
+
 pub fn tick_width(Note) -> Double
 
 pub fn tick_widths(Array[Note]) -> Array[Double]
@@ -242,6 +246,8 @@ pub fn voice_tab_shimmer_alpha(Int32, Double) -> Double
 pub let voice_tab_shimmer_ms : Double
 
 pub fn voice_tab_width(Underline, label_w~ : Double) -> Double
+
+pub fn wrap_units(StringView, Int32) -> Array[String]
 
 // Errors
 

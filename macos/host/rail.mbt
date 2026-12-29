@@ -132,8 +132,9 @@ fn SelectionRail::snapshot(
 /// when the passage moved or changed (including upgrading from approximate to
 /// exact). A selection
 /// the app no longer reports keeps its last geometry, so the note stays where
-/// it is.
-pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
+/// it is, and so does the note when other text is selected now, there or in
+/// another app: `about` is the note's passage.
+pub fn SelectionRail::refresh(self : SelectionRail, about~ : String) -> Bool {
   let awaiting = self.awaiting_exact()
   if !awaiting {
     self.awaiting_exact_until = 0.0
@@ -155,18 +156,16 @@ pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
     None => self.read_selection().0
   }
   match next {
-    Some(g) => {
+    Some(g) if Some(g) != self.geometry => {
+      let now = @core.trimmed(@sys.sp_selection_read().unwrap_or(""))
+      guard now.is_empty() || now == @core.trimmed(about) else { return false }
       if !g.approximate {
         self.awaiting_exact_until = 0.0
       }
-      if Some(g) != self.geometry {
-        self.geometry = Some(g)
-        true
-      } else {
-        false
-      }
+      self.geometry = Some(g)
+      true
     }
-    None => false
+    _ => false
   }
 }
 

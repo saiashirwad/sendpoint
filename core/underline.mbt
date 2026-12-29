@@ -298,7 +298,14 @@ pub fn voice_tab_frame(
       (line.x + line.w - w, line.y + line.h + voice_tab_drop)
     }
   } else {
-    (line.x, line.y - voice_tab_drop - h)
+    let below = line.y - voice_tab_drop - h
+    // At the bottom of the screen it goes above the line instead.
+    let y = if below < screen.y {
+      line.y + line.h + voice_tab_drop
+    } else {
+      below
+    }
+    (line.x, y)
   }
   let x = x.min(right - w).max(screen.x + voice_tab_screen_margin)
   { x, y, w, h, }

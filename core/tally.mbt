@@ -255,38 +255,11 @@ pub let slip_clear_h : Double = 22.0
 ///|
 /// Estimated wrapped line count of a slip body in `slip_text_width`.
 pub fn slip_body_lines(body : String) -> Int32 {
-  let max_c = slip_body_chars_per_line
-  let mut total_lines : Int32 = 0
-  for para in body.split("\n") {
-    let mut col : Int32 = 0
-    let mut para_lines : Int32 = 1
-    for part in para.split(" ") {
-      let wlen = part.length()
-      if wlen == 0 {
-        if col > 0 {
-          if col + 1 > max_c {
-            para_lines += 1
-            col = 0
-          } else {
-            col += 1
-          }
-        }
-        continue
-      }
-      if col > 0 {
-        if col + 1 + wlen <= max_c {
-          col += 1 + wlen
-          continue
-        }
-        para_lines += 1
-      }
-      let extra = (wlen - 1) / max_c
-      para_lines += extra
-      col = wlen - extra * max_c
-    }
-    total_lines += para_lines
-  }
-  total_lines.max(1)
+  body
+  .split("\n")
+  .fold(init=0, (lines, paragraph) => {
+    lines + wrap_units(paragraph, slip_body_chars_per_line).length()
+  })
 }
 
 ///|
@@ -399,9 +372,12 @@ pub fn SlipsHoverState::step(
   guard can_show else { return (SlipsHoverState::closed(), false) }
   let dt = dt_ms.max(0.0)
   if queue_open {
-    let keep_hover = self.hover_open || over_tab || over_slips
     return (
-      { hover_open: keep_hover, open_dwell_ms: 0.0, close_idle_ms: 0.0, },
+      {
+        hover_open: over_tab || over_slips,
+        open_dwell_ms: 0.0,
+        close_idle_ms: 0.0,
+      },
       true,
     )
   }
