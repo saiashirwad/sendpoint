@@ -235,7 +235,11 @@ pub fn mode_ends_note(mode : Mode) -> Bool {
 /// (and therefore should capture the frontmost selection and tie the card to
 /// it). Decided purely from modes, never from window visibility.
 pub fn note_starts(prev~ : Mode, next~ : Mode) -> Bool {
-  mode_ends_note(prev) && !mode_ends_note(next)
+  match prev {
+    // Over a transcript preview: a new note, unless it reopens that one.
+    VoicePreview(..) => next.draft() is Some(d) && d.note_id == 0L
+    _ => mode_ends_note(prev) && !mode_ends_note(next)
+  }
 }
 
 ///|

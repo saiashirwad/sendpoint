@@ -236,7 +236,14 @@ test "note_starts decides selection capture purely from true mode transitions" {
   assert_false(@core.note_starts(prev=rec, next=rec))
   assert_false(@core.note_starts(prev=rec, next=trans))
   assert_false(@core.note_starts(prev=trans, next=preview))
-  assert_false(@core.note_starts(prev=preview, next=draft_mode()))
+  let reopened = @core.Drafting(
+    @core.Draft::new(note_id=1L),
+    queue_open=false,
+    view=Capture,
+  )
+  assert_false(@core.note_starts(prev=preview, next=reopened))
+  // Another note, started while the last one's transcript is still up.
+  assert_true(@core.note_starts(prev=preview, next=draft_mode()))
   assert_false(@core.note_starts(prev=draft_mode(), next=draft_mode()))
   // Leaving a note or staying outside a note never starts a note.
   assert_false(@core.note_starts(prev=rec, next=@core.Idle))

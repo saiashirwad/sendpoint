@@ -1249,3 +1249,58 @@ test "ShowNotice shows on a resting card and never over an open draft" {
   assert_true(w2.mode is Drafting(_, ..))
   assert_eq(fx2, [])
 }
+
+///|
+test "a slip whose text was deleted is not pasted" {
+  let queued = @core.World::default().keep_notes([
+    @core.Note::new(body="a"),
+    @core.Note::new(body="b"),
+  ])
+  let paste = @core.Event::Paste(target_editable=true)
+  let (_, fx) = run([@core.EditNote(index=1, body=""), paste], start=queued)
+  assert_true(fx.contains(@core.PasteText("a", paste=1)))
+  // Nothing left to paste: the clipboard is not touched.
+  let (_, fx) = run(
+    [@core.EditNote(index=0, body=""), @core.EditNote(index=1, body=" "), paste],
+    start=queued,
+  )
+  assert_eq(fx, [@core.Save, @core.Save])
+}
+
+///|
+test "Settings opened over nothing closes to nothing, and over a note to the note" {
+  let toggle = @core.ToggleSettings
+  assert_eq(run([toggle, toggle]).0.mode, @core.Idle)
+  let quoted = @core.Event::Capture(selection="q", aim=Off)
+  let (back, _) = run([quoted, toggle, toggle])
+  assert_eq(back.mode.draft().map(d => d.quote()), Some("q"))
+  // A notice does not take a note that has only its passage.
+  let (kept, _) = run([quoted, toggle, @core.ShowNotice("Not saved")])
+  assert_eq(kept.mode.draft().map(d => d.quote()), Some("q"))
+}
+
+///|
+test "cancelling a take spoken into an open note keeps the note" {
+  let (w, fx) = run([
+    @core.Capture(selection="", aim=Off),
+    @core.Edit("typed"),
+    @core.SpeakDown(selection="", now_ms=0L, aim=Off),
+    @core.Cancel,
+  ])
+  assert_eq(w.mode.draft().map(d => d.body), Some("typed"))
+  assert_true(w.mode is Drafting(_, ..) && fx.contains(@core.MicCancel))
+}
+
+///|
+test "dictation says why voice is unavailable, and tries again" {
+  let start = {
+    ..ready(),
+    voice: @core.Unavailable("Microphone access denied"),
+  }
+  let (w, fx) = run(
+    [@core.DictateDown(now_ms=0L, target_editable=true)],
+    start~,
+  )
+  assert_true(w.mode is Notice("Microphone access denied", ..))
+  assert_true(fx.any(f => f is ReloadVoiceModel(_)))
+}

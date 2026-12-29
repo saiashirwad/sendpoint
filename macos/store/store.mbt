@@ -93,7 +93,7 @@ pub fn Store::open(data_dir~ : String, defaults~ : @core.Config) -> Opened {
           put_setting(db, row)
         }
       }
-      store.load(db, problems)
+      store.load(db, defaults, problems)
       (next_note_id(db), first_run)
     })
     store.db = Some(db)
@@ -182,9 +182,10 @@ fn next_note_id(db : @Sqlite3.Database) -> Int64 raise StoreError {
 fn Store::load(
   self : Store,
   db : @Sqlite3.Database,
+  defaults : @core.Config,
   problems : Array[Problem],
 ) -> Unit raise StoreError {
-  let mut config = @core.Config::default()
+  let mut config = defaults
   let settings = query(db, "SELECT key, value FROM settings", [], row => {
     (row.column_text(0), row.column_text(1))
   })

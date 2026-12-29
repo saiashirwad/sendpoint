@@ -672,6 +672,11 @@ fn run_integration_smoke() -> Unit {
     root,
     "a failed save is shown and keeps the note",
   )
+  // History waits its turn too.
+  ctrl.send(@core.SetToggle(KeepHistory, true))
+  ctrl.send(@core.EditNote(index=0, body="unsaved"))
+  ctrl.send(@core.EditNote(index=0, body="unsaved, edited"))
+  ctrl.send(@core.EditNote(index=0, body="unsaved"))
   lock("ROLLBACK")
   blocker.close()
   ctrl.send(@core.SetAppearance(Dark))
@@ -681,6 +686,11 @@ fn run_integration_smoke() -> Unit {
     stored(root).config.appearance == Dark,
     root,
     "the next write that works saves what could not be",
+  )
+  smoke_require(
+    smoke_query(root, "SELECT DISTINCT kind FROM note_events") == ["edited"],
+    root,
+    "and the history that could not be written",
   )
 
   // 12. A damaged database is left alone, and the app says so

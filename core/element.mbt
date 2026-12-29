@@ -164,7 +164,9 @@ pub fn element_anchor(
       chosen = web_idx
       role_override = "page"
     } else if win_idx >= 0 {
-      label = cap_label(collapse_ws(chain[win_idx].title))
+      label = cap_label(
+        strip_app_suffix(collapse_ws(chain[win_idx].title), collapse_ws(app)),
+      )
       chosen = win_idx
       role_override = "window"
     }
@@ -222,7 +224,7 @@ pub fn element_anchor(
     window,
     page: collapse_ws(page),
     link,
-    file: collapse_ws(file),
+    file,
     dom,
     frame,
   })

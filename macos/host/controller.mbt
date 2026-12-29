@@ -15,6 +15,8 @@ pub struct AppController[H] {
   priv store : @store.Store
   priv mut clock : TakeClock
   priv mut history_epoch : Int32
+  /// History that could not be written yet, oldest first.
+  priv unwritten : Array[() -> Unit raise @store.StoreError]
   host : H
 }
 
@@ -34,7 +36,7 @@ pub fn[H] AppController::new(
     next_note: opened.next_note,
   }
   let clock = { started_at: 0L, stopped_at: None, app: "", }
-  { world, store: opened.store, clock, history_epoch: 0, host, }
+  { world, store: opened.store, clock, history_epoch: 0, unwritten: [], host, }
 }
 
 ///|
@@ -70,6 +72,7 @@ fn[H : Host] AppController::storing(
     if self.world.storage_problem is Some(_) {
       self.store.save_config(self.world.record.config)
       self.store.save_notes(self.world.persisted_stacks(), now=now_ms())
+      self.write_history()
     }
   } catch {
     err => {
@@ -93,6 +96,27 @@ fn[H : Host] AppController::storing(
       }
       true
     }
+  }
+}
+
+///|
+/// Keep something in the history. What cannot be written waits, in order, for
+/// the next write that works.
+fn[H : Host] AppController::log(
+  self : AppController[H],
+  write : () -> Unit raise @store.StoreError,
+) -> Unit {
+  self.unwritten.push(write)
+  ignore(self.storing(() => self.write_history()))
+}
+
+///|
+fn[H] AppController::write_history(
+  self : AppController[H],
+) -> Unit raise @store.StoreError {
+  while self.unwritten is [write, ..] {
+    write()
+    ignore(self.unwritten.remove(0))
   }
 }
 
@@ -151,17 +175,14 @@ pub fn[H : Host] AppController::perform_effect(
     LogTake(record) => {
       let { started_at, stopped_at, app, } = self.clock
       let duration_ms = stopped_at.unwrap_or(now_ms()) - started_at
-      ignore(
-        self.storing(() => {
-          self.store.log_take(record, started_at~, duration_ms~, app~)
-        }),
-      )
+      self.log(() => {
+        self.store.log_take(record, started_at~, duration_ms~, app~)
+      })
     }
     LogNotes(event, ids) => {
       let app = self.host.front_app()
-      ignore(
-        self.storing(() => self.store.log_notes(event, ids, app~, now=now_ms())),
-      )
+      let now = now_ms()
+      self.log(() => self.store.log_notes(event, ids, app~, now~))
     }
     DeleteHistory =>
       if self.storing(() => self.store.delete_history()) {
@@ -190,6 +211,7 @@ pub fn[H : Host] AppController::send(
       self.world.record.config.keep_history
     ) {
     self.history_epoch += 1
+    self.unwritten.clear()
   }
   self.world = next_w
   self.render()
@@ -208,11 +230,9 @@ pub fn[H : Host] AppController::send(
         _ => record
       }
       if self.history_epoch == epoch && self.world.record.config.keep_history {
-        ignore(
-          self.storing(() => {
-            self.store.log_take(delivered, started_at~, duration_ms~, app~)
-          }),
-        )
+        self.log(() => {
+          self.store.log_take(delivered, started_at~, duration_ms~, app~)
+        })
       }
     })
   } else {

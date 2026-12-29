@@ -99,10 +99,12 @@ test "replacements as editable text" {
     @core.parse_replacements("= the"),
     Err("Line 1: nothing before the ="),
   )
-  assert_eq(
-    @core.parse_replacements("teh = \"the"),
-    Err("Line 1: a quote is not closed"),
-  )
+  for line in ["teh = \"the", "x = \"b\" and \"c\"", "x = \"the\\\""] {
+    assert_eq(
+      @core.parse_replacements(line),
+      Err("Line 1: put a quoted text in one pair of quotes"),
+    )
+  }
 }
 
 ///|

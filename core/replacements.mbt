@@ -23,6 +23,18 @@ fn quote_string(s : String) -> String {
 fn parse_quoted_value(raw : StringView) -> String? {
   let s = raw.trim()
   guard s is ['"', .. inner, '"'] else { return None }
+  // The last quote has to be the one that closes the first.
+  let mut escaped = false
+  for ch in inner {
+    if escaped {
+      escaped = false
+    } else if ch == '\\' {
+      escaped = true
+    } else if ch == '"' {
+      return None
+    }
+  }
+  guard !escaped else { return None }
   Some(unescape_string(inner))
 }
 
@@ -127,7 +139,7 @@ pub fn parse_replacements(
     }
     let to = if value is ['"', ..] {
       guard parse_quoted_value(value) is Some(to) else {
-        return Err("Line \{line_no}: a quote is not closed")
+        return Err("Line \{line_no}: put a quoted text in one pair of quotes")
       }
       to
     } else {

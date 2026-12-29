@@ -85,8 +85,8 @@ fn perform_paste(
     _ => (w, false)
   }
   let cur = w1.active_stack()
-  guard !cur.notes.is_empty() else { return (w1, []) }
   let md = export_markdown(cur.notes)
+  guard !md.is_empty() else { return (w1, []) }
   if !target_editable {
     let effs : Array[Effect] = if committed {
       [CopyText(md), Save]
@@ -377,7 +377,13 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
     DictateDown(now_ms~, target_editable~) =>
       if w.voice != Ready {
         let (voice, effs) = voice_load(w)
-        Some(show_notice({ ..w, voice, }, voice.label(), effs))
+        // Why the last try failed, while this press tries again.
+        let label = if w.voice is Unavailable(why) {
+          why
+        } else {
+          voice.label()
+        }
+        Some(show_notice({ ..w, voice, }, label, effs))
       } else {
         Some(
           start_take(w, Draft::new(), IntoApp(editable=target_editable), now_ms),
@@ -447,6 +453,21 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
 }
 
 ///|
+/// Close Settings, back to the note or queue it was opened over, if any.
+fn leave_settings(
+  w : World,
+  draft : Draft,
+  queue_open : Bool,
+) -> (World, Array[Effect]) {
+  let mode : Mode = if draft.has_content() || queue_open {
+    Drafting(draft, queue_open~, view=Capture)
+  } else {
+    Idle
+  }
+  ({ ..w, mode, }, [])
+}
+
+///|
 fn step_drafting(
   w : World,
   draft : Draft,
@@ -496,14 +517,7 @@ fn step_drafting(
     }
     Cancel =>
       match view {
-        Settings =>
-          if !draft.has_content() && !queue_open {
-            Some(({ ..w, mode: Idle, }, []))
-          } else {
-            Some(
-              ({ ..w, mode: Drafting(draft, queue_open~, view=Capture), }, []),
-            )
-          }
+        Settings => Some(leave_settings(w, draft, queue_open))
         Capture =>
           if queue_open && draft.has_content() {
             Some(
@@ -536,13 +550,12 @@ fn step_drafting(
             ({ ..w, mode: Drafting(draft, queue_open=true, view=Capture), }, []),
           )
       }
-    ToggleSettings => {
-      let next_view : PanelView = match view {
-        Settings => Capture
-        Capture => Settings
+    ToggleSettings =>
+      if view is Settings {
+        Some(leave_settings(w, draft, queue_open))
+      } else {
+        Some(({ ..w, mode: Drafting(draft, queue_open~, view=Settings), }, []))
       }
-      Some(({ ..w, mode: Drafting(draft, queue_open~, view=next_view), }, []))
-    }
     _ => None
   }
 }
@@ -719,9 +732,24 @@ fn step_recording(
           [],
         ),
       )
-    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    Cancel => Some(cancel_take(w, draft, dest))
     _ => None
   }
+}
+
+///|
+/// Stop a take. One spoken into an open note goes back to that note.
+fn cancel_take(
+  w : World,
+  draft : Draft,
+  dest : VoiceDest,
+) -> (World, Array[Effect]) {
+  let mode : Mode = if dest is IntoNote {
+    Drafting(draft, queue_open=false, view=Capture)
+  } else {
+    Idle
+  }
+  ({ ..w, mode, meter: Meter::empty(), }, [MicCancel])
 }
 
 ///|
@@ -743,7 +771,7 @@ fn step_transcribing(
           Some(({ ..w, mode: Transcribing(next_draft, closed~, dest~), }, []))
         None => Some((w, []))
       }
-    Cancel => Some(({ ..w, mode: Idle, meter: Meter::empty(), }, [MicCancel]))
+    Cancel => Some(cancel_take(w, draft, dest))
     _ => None
   }
 }
@@ -878,7 +906,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       // over an empty draft (where config changes are made).
       let free = w.mode.is_resting() ||
         (match w.mode {
-          Drafting(d, view=Settings, ..) => d.body.is_empty()
+          Drafting(d, view=Settings, ..) => !d.has_content()
           _ => false
         })
       guard free else { return (w, []) }
