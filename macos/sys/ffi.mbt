@@ -2,18 +2,10 @@
 /// Low-level FFI wrappers around the native macOS C/ObjC stub.
 
 ///|
-pub(all) enum NativeEvent {
-  Hotkey(action~ : @core.Action, down~ : Bool)
-  KeyProblem(String)
-}
-
-///|
 let shortcuts : @hotkeys.Registry = @hotkeys_macos.registry()
 
 ///|
-let active_event_queue : Ref[@Objc2Runtime.MainThreadEventQueue?] = {
-  val: None,
-}
+let on_hotkey : Ref[(@core.Action, Bool) -> Unit] = { val: (_, _) => (), }
 
 ///|
 fn init {
@@ -25,16 +17,11 @@ fn init {
 }
 
 ///|
-fn frontmost_pid() -> Int32 {
+pub fn sp_frontmost_pid() -> Int32 {
   match @AppKit.NSWorkspace::shared_workspace().frontmost_application() {
     Some(app) => app.process_identifier()
     None => 0
   }
-}
-
-///|
-pub fn sp_frontmost_pid() -> Int32 {
-  frontmost_pid()
 }
 
 ///|
@@ -53,45 +40,18 @@ pub fn sp_own_pid() -> Int32 {
 }
 
 ///|
-extern "C" fn cc_exit(code : Int32) -> Unit = "exit"
+pub extern "C" fn sp_exit(code : Int32) -> Unit = "exit"
 
 ///|
 #borrow(buf)
 extern "C" fn cc_write(fd : Int32, buf : Bytes, len : UInt64) -> Int64 = "write"
 
 ///|
-fn decode_native_event(
-  kind : Int32,
-  arg1 : Int32,
-  arg2 : Int32,
-  text : String,
-) -> NativeEvent? {
-  match kind {
-    1 =>
-      @core.Action::from_index(arg1).map(action => {
-        Hotkey(action~, down=arg2 != 0)
-      })
-    2 => Some(KeyProblem(text))
-    _ => None
-  }
-}
-
-///|
-/// Register the main-thread handler receiving native bridge events via
-/// `Objc2Runtime::MainThreadEventQueue`.
-pub fn sp_on_native_event(handler : (NativeEvent) -> Unit) -> Unit {
+/// Set who hears the global shortcuts (the action, and whether its key went
+/// down or up). Runs on the main queue after the hotkey callback returns.
+pub fn sp_on_hotkey(handler : (@core.Action, Bool) -> Unit) -> Unit {
   install_speech_hooks()
-  match active_event_queue.val {
-    Some(prev) => prev.close()
-    None => ()
-  }
-  let q = @Objc2Runtime.MainThreadEventQueue::new(fn(kind, arg1, arg2, text) {
-    match decode_native_event(kind, arg1, arg2, text) {
-      Some(ev) => handler(ev)
-      None => ()
-    }
-  })
-  active_event_queue.val = Some(q)
+  on_hotkey.val = handler
 }
 
 ///|
@@ -102,22 +62,9 @@ pub fn sp_ax_trusted(prompt : Bool) -> Bool {
 ///|
 pub fn sp_selection_read() -> String? {
   @ApplicationServices.ax_focused_selection_or_empty(
-    pid=frontmost_pid(),
+    pid=sp_frontmost_pid(),
     timeout_sec=0.1,
   )
-}
-
-///|
-fn push_native_event(
-  kind : Int32,
-  arg1 : Int32,
-  arg2 : Int32,
-  text : String,
-) -> Unit {
-  match active_event_queue.val {
-    Some(q) => ignore(q.push(kind, arg1~, arg2~, text~))
-    None => ()
-  }
 }
 
 ///|
@@ -128,25 +75,17 @@ pub fn sp_keys_bind(keys : FixedArray[@core.Shortcut?]) -> Unit {
     guard index < keys.length() && keys[index] is Some(shortcut) else {
       continue
     }
-    if !shortcuts.register(
-        action.name(),
-        shortcut,
-        on_press=fn() { push_native_event(1, index, 1, "") },
-        on_release=fn() { push_native_event(1, index, 0, "") },
-      ) {
-      push_native_event(
-        2,
-        0,
-        0,
-        "\{action.name()} shortcut is taken by another app",
+    let send = down => {
+      @Objc2Runtime.dispatch_main(() => (on_hotkey.val)(action, down))
+    }
+    if !shortcuts.register(action.name(), shortcut, on_press=() => send(true), on_release=() => {
+        send(false)
+      }) {
+      sp_eprintln(
+        "shortcut \{shortcut.label()} for \{action.name()} could not be registered",
       )
     }
   }
-}
-
-///|
-pub fn sp_exit(code : Int32) -> Unit {
-  cc_exit(code)
 }
 
 ///|

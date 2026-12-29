@@ -13,7 +13,7 @@ import {
 }
 
 // Values
-pub fn approx_underline_usable(last_line~ : PanelFrame, source_h? : Double, screens~ : Array[PanelFrame]) -> Bool
+pub fn approx_underline_usable(last_line~ : PanelFrame, source_h~ : Double, screens~ : Array[PanelFrame]) -> Bool
 
 pub fn card_by_passage(Pin, PanelFrame, w~ : Double, h~ : Double, inset~ : Double, screen~ : PanelFrame) -> PanelFrame
 
@@ -22,8 +22,6 @@ pub fn clamp01(Double) -> Double
 pub fn classify_transition(prev~ : Mode, next~ : Mode, prev_count~ : Int32, next_count~ : Int32) -> PanelTransition
 
 pub let collapse_edge : Double
-
-pub fn compose(Array[Note]) -> String
 
 pub let ease_in : @MotionCore.Ease
 
@@ -41,7 +39,7 @@ pub let follow_max_skip : Int32
 
 pub fn follow_skip_ticks(Double, period_s~ : Double) -> Int32
 
-pub fn gate_level(Double, floor? : Double) -> Double
+pub fn gate_level(Double) -> Double
 
 pub let hybrid_hold_threshold_ms : Int64
 
@@ -71,11 +69,7 @@ pub fn nothing_heard_ms() -> Double
 
 pub let nothing_recorded : String
 
-pub fn parse_config(StringView) -> (Config, Array[ConfigWarning])
-
 pub fn parse_replacements(String) -> Result[FixedArray[(String, String)], String]
-
-pub fn parse_stack_json(String) -> Result[Array[Note], String]
 
 pub let passage_gap : Double
 
@@ -119,8 +113,6 @@ pub let slip_quote_gap : Double
 
 pub let slip_quote_h : Double
 
-pub let slip_radius : Double
-
 pub let slip_text_width : Double
 
 pub fn slips_bridge_frame(PanelFrame, PanelFrame) -> PanelFrame
@@ -144,8 +136,6 @@ pub let slips_slide_dx : Double
 pub let slips_slide_ms : Double
 
 pub let slips_width : Double
-
-pub fn speech_amp(Double) -> Double
 
 pub let speech_floor : Double
 
@@ -266,7 +256,6 @@ pub(all) enum Action {
   PointSpeak
 }
 pub fn Action::all() -> Array[Self]
-pub fn Action::from_index(Int32) -> Self?
 pub fn Action::index(Self) -> Int32
 pub fn Action::name(Self) -> String
 
@@ -316,7 +305,6 @@ pub(all) struct Config {
   keep_history : Bool
 }
 pub fn Config::default() -> Self
-pub fn Config::holder(Self, @Hotkeys.Shortcut) -> Action?
 pub fn Config::key(Self, Action) -> @Hotkeys.Shortcut?
 pub fn Config::rows(Self) -> Array[(String, @json.Json)]
 pub fn Config::set(Self, Action, @Hotkeys.Shortcut?) -> Self
@@ -327,21 +315,14 @@ pub fn Config::with_toggle(Self, Toggle, Bool) -> Self
 pub fn Config::with_voice_model(Self, @SpeechCore.VoiceModel) -> Self
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ConfigWarning {
-  line : Int32
-  message : String
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) struct Draft {
   target : Target
   body : String
-  shadow_quote : String?
   note_id : Int64
 }
 pub fn Draft::element(Self) -> ElementAnchor?
 pub fn Draft::has_content(Self) -> Bool
-pub fn Draft::new(target? : Target, body? : String, shadow_quote? : String, note_id? : Int64) -> Self
+pub fn Draft::new(target? : Target, body? : String, note_id? : Int64) -> Self
 pub fn Draft::pointing(Self) -> Bool
 pub fn Draft::quote(Self) -> String
 
@@ -388,7 +369,6 @@ pub(all) enum Event {
   AimElement(ElementAnchor)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
-  SpeakStopNow
   DictateDown(now_ms~ : Int64, target_editable~ : Bool)
   DictateUp(now_ms~ : Int64)
   DictateAbort
@@ -397,16 +377,12 @@ pub(all) enum Event {
   Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
-  DetachExcerpt
-  ReattachExcerpt
   Commit
   Cancel
   Select(StackId)
   ToggleDrawer
   ToggleSettings
-  CloseOverlay
   EditNote(index~ : Int32, body~ : String)
-  DetachNoteExcerpt(index~ : Int32)
   DeleteNote(index~ : Int32)
   Paste(target_editable~ : Bool)
   PasteSent(Int32)
@@ -427,7 +403,6 @@ pub(all) enum Event {
   RetryVoice
   EditVoiceSetup
   EditVoicePreview
-  DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
 }
@@ -560,9 +535,7 @@ pub fn SlipsHoverState::step(Self, dt_ms~ : Double, can_show~ : Bool, queue_open
 pub(all) struct SlipsLayout {
   frame : PanelFrame
   scroll_h : Double
-  content_h : Double
   scrolls : Bool
-  slip_heights : Array[Double]
 }
 
 #derive(Eq, @debug.Debug)
@@ -609,7 +582,6 @@ pub(all) struct TakePart {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct TakeRecord {
-  take : Int32
   model : @SpeechCore.VoiceModel
   dest : VoiceDest
   heard : Bool

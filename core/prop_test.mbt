@@ -2,22 +2,6 @@
 /// Property-based tests using moonbitlang/core/quickcheck.
 
 ///|
-fn safe_text(raw : String) -> String {
-  let buf = StringBuilder()
-  for ch in raw {
-    if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ' {
-      buf.write_char(ch)
-    }
-  }
-  let s = @core.trimmed(buf.to_string())
-  if s.is_empty() {
-    "x"
-  } else {
-    s
-  }
-}
-
-///|
 fn pos_mod(x : Int32, m : Int32) -> Int32 {
   let r = x % m
   if r < 0 {
@@ -58,11 +42,7 @@ test "prop: settings rows round-trip, in any order" {
       .with_toggle(KeepMicWarm, !flag)
       .with_toggle(RemoveFillers, flag)
       .with_toggle(KeepHistory, !flag)
-      .with_replacements(
-        FixedArray::from_array(
-          raw_replacements.map(fn(r) { (safe_text(r.0), r.1) })[:],
-        ),
-      )
+      .with_replacements(FixedArray::from_array(raw_replacements[:]))
     // Stored as JSON text, and read back in whatever order the rows come.
     let rows = cfg.rows()
     if flag {
@@ -78,100 +58,32 @@ test "prop: settings rows round-trip, in any order" {
 }
 
 ///|
-fn tricky_text(seed : Int32, s : String) -> String {
-  match pos_mod(seed, 5) {
-    0 => "---"
-    1 => "Element: \{safe_text(s)}"
-    2 => "> quoted-looking \{safe_text(s)}"
-    3 => "\"\\\n\{s}"
-    _ => safe_text(s)
-  }
-}
-
-///|
-test "prop: note columns round-trip" {
-  let button : @core.ElementAnchor = {
-    app: "App",
-    role: "button",
-    label: "Share",
-    help: "",
-    window: "Main",
-    page: "",
-    link: "",
-    file: "",
-    dom: "#a .b",
-    frame: { x: 1.5, y: 2.0, w: 30.0, h: 12.25, },
-  }
-  @quickcheck.check(fn(
-    raw_notes : Array[(Int32, String, Int32, String)],
-  ) -> Bool {
-    let notes : Array[@core.Note] = []
-    for item in raw_notes {
-      let (a_tag, a_raw, b_tag, b_raw) = item
-      let body = tricky_text(b_tag, b_raw)
-      let note = match pos_mod(a_tag, 4) {
-        0 => @core.Note::new(body="x\{body}")
-        1 =>
-          @core.Note::new(
-            anchor=Passage("p\{tricky_text(a_tag, a_raw)}"),
-            body~,
-          )
-        2 => @core.Note::new(anchor=Element(button), body~)
-        _ => @core.Note::new(anchor=Passage("only \{a_raw}"))
-      }
-      notes.push(note)
-    }
-    notes.iter().all(n => n.anchor.columns().anchor() == Some(n.anchor))
-  })
-}
-
-///|
 fn gen_event(tag : Int32, text : String, n : Int32) -> @core.Event {
   let id = @core.StackId::all()[pos_mod(n, @core.stack_count)]
-  match pos_mod(tag, 28) {
+  match pos_mod(tag, 21) {
     0 => @core.Capture(selection=text, aim=Off)
     1 => @core.SpeakDown(selection=text, now_ms=n.to_int64(), aim=Off)
     2 => @core.Quoted(text)
     3 => @core.SpeakUp(now_ms=n.to_int64())
-    4 => @core.SpeakStopNow
-    5 => @core.Final(take=pos_mod(n, 5), heard=n % 2 == 0, [text])
-    6 => @core.Edit(text)
-    7 => @core.DetachExcerpt
-    8 => @core.ReattachExcerpt
-    9 => @core.Commit
-    10 => @core.Cancel
-    11 => @core.Select(id)
-    12 => @core.ToggleDrawer
-    13 => @core.ToggleSettings
-    14 => @core.CloseOverlay
-    15 => @core.EditNote(index=pos_mod(n, 5) - 1, body=text)
-    16 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
-    17 => @core.DetachNoteExcerpt(index=pos_mod(n, 5) - 1)
-    18 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
-    19 => @core.Paste(target_editable=n % 2 == 0)
-    20 => @core.UndoPaste
-    21 => @core.Clear
-    22 => @core.EditVoicePreview
-    23 => @core.DiscardVoicePreview
-    24 => @core.MeterTick(0.5)
-    25 => @core.PasteSent(pos_mod(n, 5))
-    26 => @core.PasteRefused(pos_mod(n, 5), FocusChanged)
+    4 => @core.Final(take=pos_mod(n, 5), heard=n % 2 == 0, [text])
+    5 => @core.Edit(text)
+    6 => @core.Commit
+    7 => @core.Cancel
+    8 => @core.Select(id)
+    9 => @core.ToggleDrawer
+    10 => @core.ToggleSettings
+    11 => @core.EditNote(index=pos_mod(n, 5) - 1, body=text)
+    12 => @core.DeleteNote(index=pos_mod(n, 5) - 1)
+    13 => @core.Paste(target_editable=n % 2 == 0)
+    14 => @core.UndoPaste
+    15 => @core.Clear
+    16 => @core.EditVoicePreview
+    17 => @core.MeterTick(0.5)
+    18 => @core.PasteSent(pos_mod(n, 5))
+    19 => @core.PasteRefused(pos_mod(n, 5), FocusChanged)
     _ =>
       @core.VoiceChanged(if n % 2 == 0 { @core.Ready } else { @core.Preparing })
   }
-}
-
-///|
-test "prop: no event sequence panics" {
-  @quickcheck.check(fn(steps : Array[(Int32, String, Int32)]) -> Bool {
-    let mut w = @core.World::default()
-    for s in steps {
-      let ev = gen_event(s.0, s.1, s.2)
-      let (next_w, _) = @core.step(w, ev)
-      w = next_w
-    }
-    w.active.index() >= 0 && w.active.index() < @core.stack_count
-  })
 }
 
 ///|

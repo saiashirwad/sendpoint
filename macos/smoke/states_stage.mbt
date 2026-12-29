@@ -1,5 +1,5 @@
 ///|
-/// Staged offscreen UI states showcase (`docs/states.webp`): hosts the real
+/// Staged offscreen UI states showcase (`.build/states.webp`): hosts the real
 /// Margin views (`@ui.card_view`, `@ui.slips_view`, `@host.NoteEditor`,
 /// `@host.UnderlineView`, `@host.TallyView`) on a compact,
 /// fixed-size stage canvas so every state is shown in context with zero dead
@@ -163,7 +163,6 @@ fn states_view(m : StatesModel) -> @Ui.ViewNode[StatesMsg, @Ui.NoEnv] {
         beside_passage=m.card_beside,
         frame=m.card_frame,
         canvas_h=m.canvas_height,
-        alpha=1.0,
         fn(_msg) { StatesMsg::Ui },
       ),
     )
@@ -348,14 +347,11 @@ fn run_states_stage(
     let p_start = states_doc_text.find(passage_line).unwrap_or(0)
     let p_len = passage_line.length()
     apply_model({ ..blank, sel_start: p_start, sel_len: p_len, })
-    let (passage_bounds, passage_last_line) = match
-      query_selection_rects(p_start, p_len) {
-      Some(pair) => pair
-      None =>
-        (
-          { x: 41.0, y: 280.0, w: 480.0, h: 21.0, },
-          { x: 41.0, y: 280.0, w: 480.0, h: 21.0, },
-        )
+    guard query_selection_rects(p_start, p_len)
+      is Some((passage_bounds, passage_last_line)) else {
+      @sys.sp_eprintln("State shots failed: cannot measure the passage")
+      @sys.sp_exit(1)
+      return
     }
 
     let total_steps = 12

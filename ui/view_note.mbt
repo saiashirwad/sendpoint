@@ -36,13 +36,6 @@ let note_return_w : Double = 26.0
 let note_return_gap : Double = 8.0
 
 ///|
-/// The typing state, always shown as the slim note (whether or not the slips
-/// are open beside the edge tally).
-pub fn is_note(mode : @core.Mode) -> Bool {
-  mode is Drafting(_, view=Capture, ..)
-}
-
-///|
 /// The card is the slim note: while typing, and when voice uses the passage
 /// underline (exact or usable approximate bounds) also for the spoken
 /// transcript (read-only) and while the voice model downloads (to type
@@ -51,7 +44,7 @@ pub fn shows_note(world : @core.World, voice_underline : Bool) -> Bool {
   match world.mode {
     VoicePreview(..) => voice_underline
     VoiceSetup(_, ..) => voice_underline && !(world.voice is Unavailable(_))
-    mode => is_note(mode)
+    mode => mode is Drafting(_, view=Capture, ..)
   }
 }
 

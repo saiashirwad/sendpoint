@@ -46,101 +46,37 @@ let slips_shadow_pad : Double = 28.0
 let tally_hover_poll_s : Double = 0.05
 
 ///|
-let tally_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
-
-///|
-let slips_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
-
-///|
 let tally_undo_chip_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 
 ///|
 let tally_undo_handlers : Map[@Objc2Runtime.Object, () -> Unit] = Map([])
 
 ///|
-fn point_in_panel(pt : @CoreFoundation.CGPoint, f : @core.PanelFrame) -> Bool {
-  f.w > 0.0 &&
-  f.h > 0.0 &&
-  pt.x >= f.x &&
-  pt.x <= f.x + f.w &&
-  pt.y >= f.y &&
-  pt.y <= f.y + f.h
-}
-
-///|
-fn make_nonactivating_panel(
-  decl_slot : Ref[@Objc2Runtime.ClassDecl?],
-  class_name : String,
+/// A click-through, non-activating overlay window and its layer-backed content
+/// view.
+fn make_overlay_window(
   rect : @CoreFoundation.CGRect,
-  can_become_key~ : Bool,
-  has_shadow~ : Bool,
-) -> @AppKit.NSWindow {
-  let decl = match decl_slot.val {
-    Some(d) => d
-    None => {
-      let d = @Objc2Runtime.ClassDecl::deriving(
-          "\{class_name}_\{@Objc2Runtime.image_id()}",
-          @AppKit.NSPanel::static_class(),
-        )
-        |> @AppKit.NSWindow::on_can_become_key_window(fn(_w) { can_become_key })
-        |> @AppKit.NSWindow::on_can_become_main_window(fn(_w) { false })
-      decl_slot.val = Some(d)
-      d
-    }
-  }
-  let style = @AppKit.NSWindowStyleMask::borderless() |
-    @AppKit.NSWindowStyleMask::nonactivating_panel()
-  let panel = match
-    decl.instance_with(fn(obj) {
-      Some(
-        @AppKit.NSPanel::from_object(obj)
-        .init_with_content_rect(
-          rect,
-          style_mask=style,
-          backing=@AppKit.NSBackingStoreType::buffered(),
-          defer_=false,
-        )
-        .as_object(),
-      )
-    }) {
-    Some(obj) => @AppKit.NSPanel::from_object(obj)
-    None =>
-      @AppKit.NSPanel::alloc().init_with_content_rect(
-        rect,
-        style_mask=style,
-        backing=@AppKit.NSBackingStoreType::buffered(),
-        defer_=false,
-      )
-  }
+  key_behavior~ : @AppKit.OverlayKeyBehavior = NeverKey,
+) -> (@AppKit.NSWindow, @AppKit.NSView) {
+  let panel = @AppKit.NSPanel::create_overlay(
+    rect,
+    key_behavior~,
+    ignores_mouse_events=true,
+  )
   panel.set_becomes_key_only_if_needed(true)
   let win = panel.as_nswindow()
-  configure_floating_window(win, has_shadow~)
-  win
-}
-
-///|
-fn make_tally_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
-  make_nonactivating_panel(
-    tally_panel_decl,
-    "SendpointTallyPanel",
-    rect,
-    can_become_key=false,
-    has_shadow=false,
-  )
+  let content = @AppKit.NSView::with_frame(rect)
+  content.set_wants_layer(true)
+  win.set_view(view=content)
+  (win, content)
 }
 
 ///|
 /// Non-activating sibling panel for the slips column: only becomes key when
 /// the user clicks an editable slip body (`becomes_key_only_if_needed = true`),
 /// never becomes main, and never activates the app.
-fn make_slips_panel(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
-  let win = make_nonactivating_panel(
-    slips_panel_decl,
-    "SendpointSlipsPanel",
-    rect,
-    can_become_key=true,
-    has_shadow=false,
-  )
+fn make_slips_window(rect : @CoreFoundation.CGRect) -> @AppKit.NSWindow {
+  let (win, _) = make_overlay_window(rect, key_behavior=AlwaysKey)
   win.set_autorecalculates_key_view_loop(false)
   win.set_initial_first_responder(None)
   // Slips are ceramic: editing carets and selection follow the light look.
@@ -204,110 +140,68 @@ fn make_undo_chip_view(
 }
 
 ///|
-fn pop_tick(layer : @QuartzCore.CALayer) -> Unit {
-  let timing = @QuartzCore.CAMediaTimingFunction::function_with_control_points(
-    0.2, 0.8, 0.2, 1.0,
-  )
-  let dur = @core.tally_pop_ms / 1000.0
-  let scale = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("transform.scale")),
-  )
-  scale.set_from_value(
-    Some(
-      @Foundation.NSNumber::number_with_double(@core.tally_pop_scale).as_nsobject(),
+/// Animate `key_path` of `layer` from `from` to `to` over `s` seconds, on the
+/// tally's ease-out curve unless `timing` is given.
+fn animate_layer(
+  layer : @QuartzCore.CALayer,
+  key_path : String,
+  from : Double,
+  to : Double,
+  s : Double,
+  timing~ : @QuartzCore.CAMediaTimingFunction? = Some(
+    @QuartzCore.CAMediaTimingFunction::function_with_control_points(
+      0.2, 0.8, 0.2, 1.0,
     ),
+  ),
+) -> Unit {
+  let anim = @QuartzCore.CABasicAnimation::animation_with_key_path(
+    Some(ns_str(key_path)),
   )
-  scale.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(1.0).as_nsobject()),
+  anim.set_from_value(
+    Some(@Foundation.NSNumber::number_with_double(from).as_nsobject()),
   )
-  scale.as_camediatiming().set_duration(dur)
-  scale.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(scale.as_caanimation(), for_key=ns_str("tallyPopScale"))
-  let alpha = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("opacity")),
+  anim.set_to_value(
+    Some(@Foundation.NSNumber::number_with_double(to).as_nsobject()),
   )
-  alpha.set_from_value(
-    Some(@Foundation.NSNumber::number_with_double(0.1).as_nsobject()),
-  )
-  alpha.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(1.0).as_nsobject()),
-  )
-  alpha.as_camediatiming().set_duration(dur)
-  alpha.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(alpha.as_caanimation(), for_key=ns_str("tallyPopOpacity"))
+  anim.as_camediatiming().set_duration(s)
+  anim.as_caanimation().set_timing_function(timing)
+  layer.add_animation(anim.as_caanimation(), for_key=ns_str(key_path))
+}
+
+///|
+fn pop_tick(layer : @QuartzCore.CALayer) -> Unit {
+  let dur = @core.tally_pop_ms / 1000.0
+  animate_layer(layer, "transform.scale", @core.tally_pop_scale, 1.0, dur)
+  animate_layer(layer, "opacity", 0.1, 1.0, dur)
 }
 
 ///|
 fn animate_slips_in(layer : @QuartzCore.CALayer) -> Unit {
-  let timing = @QuartzCore.CAMediaTimingFunction::function_with_control_points(
-    0.2, 0.8, 0.2, 1.0,
-  )
   layer.remove_all_animations()
   @QuartzCore.CATransaction::without_actions(fn() { layer.set_opacity(1.0) })
-  let alpha = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("opacity")),
+  animate_layer(layer, "opacity", 0.0, 1.0, @core.slips_fade_ms / 1000.0)
+  animate_layer(
+    layer,
+    "transform.translation.x",
+    @core.slips_slide_dx,
+    0.0,
+    @core.slips_slide_ms / 1000.0,
   )
-  alpha.set_from_value(
-    Some(@Foundation.NSNumber::number_with_double(0.0).as_nsobject()),
-  )
-  alpha.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(1.0).as_nsobject()),
-  )
-  alpha.as_camediatiming().set_duration(@core.slips_fade_ms / 1000.0)
-  alpha.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(alpha.as_caanimation(), for_key=ns_str("slipsFadeIn"))
-
-  let slide = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("transform.translation.x")),
-  )
-  slide.set_from_value(
-    Some(
-      @Foundation.NSNumber::number_with_double(@core.slips_slide_dx).as_nsobject(),
-    ),
-  )
-  slide.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(0.0).as_nsobject()),
-  )
-  slide.as_camediatiming().set_duration(@core.slips_slide_ms / 1000.0)
-  slide.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(slide.as_caanimation(), for_key=ns_str("slipsSlideIn"))
 }
 
 ///|
 fn animate_slips_out(layer : @QuartzCore.CALayer) -> Unit {
-  let timing = @QuartzCore.CAMediaTimingFunction::function_with_control_points(
-    0.2, 0.8, 0.2, 1.0,
-  )
   let from_op = layer.opacity()
   layer.remove_all_animations()
   @QuartzCore.CATransaction::without_actions(fn() { layer.set_opacity(0.0) })
-  let alpha = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("opacity")),
+  animate_layer(layer, "opacity", from_op, 0.0, @core.slips_fade_ms / 1000.0)
+  animate_layer(
+    layer,
+    "transform.translation.x",
+    0.0,
+    @core.slips_slide_dx,
+    @core.slips_fade_ms / 1000.0,
   )
-  alpha.set_from_value(
-    Some(@Foundation.NSNumber::number_with_double(from_op).as_nsobject()),
-  )
-  alpha.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(0.0).as_nsobject()),
-  )
-  alpha.as_camediatiming().set_duration(@core.slips_fade_ms / 1000.0)
-  alpha.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(alpha.as_caanimation(), for_key=ns_str("slipsFadeOut"))
-
-  let slide = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("transform.translation.x")),
-  )
-  slide.set_from_value(
-    Some(@Foundation.NSNumber::number_with_double(0.0).as_nsobject()),
-  )
-  slide.set_to_value(
-    Some(
-      @Foundation.NSNumber::number_with_double(@core.slips_slide_dx).as_nsobject(),
-    ),
-  )
-  slide.as_camediatiming().set_duration(@core.slips_fade_ms / 1000.0)
-  slide.as_caanimation().set_timing_function(Some(timing))
-  layer.add_animation(slide.as_caanimation(), for_key=ns_str("slipsSlideOut"))
 }
 
 ///|
@@ -626,12 +520,7 @@ fn TallyView::layout_in(
   let tab = @core.tally_frame(screen, widths.length())
   let (chip_w, chip_h) = self.undo_chip_size()
   let mid_y = tab.y + tab.h * 0.5
-  let tab_local = @CoreFoundation.CGRect::new(
-    tab.x - origin_x,
-    tab.y - origin_y,
-    tab.w,
-    tab.h,
-  )
+  let tab_local = rect_of(tab.offset(-origin_x, -origin_y))
   self.tab_clip.set_frame(tab_local)
   self.ticks_view.set_frame(tab_local)
 
@@ -725,13 +614,12 @@ fn TallyView::layout_in(
 ///|
 /// Draw `tally` flush with `screen`'s right edge inside a parent view
 /// (AppKit bottom-left coordinates) with deterministic film-clock `pop_t`
-/// (`0..=1`) on the newest tick and `alpha`.
+/// (`0..=1`) on the newest tick.
 pub fn TallyView::update(
   self : TallyView,
   tally : @core.Tally,
   screen~ : @core.PanelFrame,
   pop_t~ : Double = 1.0,
-  alpha~ : Double = 1.0,
 ) -> @core.PanelFrame {
   let tab = self.layout_in(tally, screen~, origin_x=0.0, origin_y=0.0)
   let last_idx = self.ticks.length() - 1
@@ -759,10 +647,10 @@ pub fn TallyView::update(
       }
     }
     if self.root.layer() is Some(layer) {
-      layer.set_opacity(alpha)
+      layer.set_opacity(1.0)
     }
   })
-  self.root.set_hidden(alpha <= 0.001)
+  self.root.set_hidden(false)
   tab
 }
 
@@ -897,14 +785,6 @@ pub fn EdgeTally::slips_frame(self : EdgeTally) -> @core.PanelFrame {
 }
 
 ///|
-/// Exercise the undo chip's click callback (used by offscreen smoke checks).
-pub fn EdgeTally::trigger_undo(self : EdgeTally) -> Unit {
-  if self.state is Some(Undo(_)) {
-    (self.emit)(@ui.Core(@core.UndoPaste))
-  }
-}
-
-///|
 /// Deliver a `CardMsg` directly to the slips UI (used by offscreen smoke/shots).
 pub fn EdgeTally::send_slips(self : EdgeTally, msg : @ui.CardMsg) -> Unit {
   if self.slips_root is Some(root) {
@@ -927,10 +807,7 @@ pub fn EdgeTally::flush_slips(self : EdgeTally) -> Unit {
 fn EdgeTally::ensure_window(self : EdgeTally) -> Unit {
   guard self.win is None else { return }
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 64.0, 40.0)
-  let win = make_tally_panel(rect)
-  let content = @AppKit.NSView::with_frame(rect)
-  content.set_wants_layer(true)
-  win.set_view(view=content)
+  let (win, content) = make_overlay_window(rect)
 
   let emit = self.emit
   let view = TallyView::new(
@@ -964,10 +841,7 @@ fn EdgeTally::end_slip_edit(self : EdgeTally) -> Unit {
 fn EdgeTally::ensure_slips(self : EdgeTally) -> Unit {
   guard self.slips_win is None else { return }
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, @core.slips_width, 64.0)
-  let win = make_slips_panel(rect)
-  let content = @AppKit.NSView::with_frame(rect)
-  content.set_wants_layer(true)
-  win.set_view(view=content)
+  let win = make_slips_window(rect)
 
   let surface = @UiAppKit.AppKitSurface::new(win)
   register_glass_view(surface, live=!self.offscreen)
@@ -1290,13 +1164,18 @@ fn EdgeTally::pointer_hits(self : EdgeTally) -> (Bool, Bool) {
     return (false, false)
   }
   let pt = @AppKit.NSEvent::mouse_location()
-  let over_tab = point_in_panel(pt, self.tab_screen_frame)
+  let over_tab = point_in_rect(pt, rect_of(self.tab_screen_frame))
   let over_slips = self.slips_shown &&
     (
-      point_in_panel(pt, self.slips_screen_frame) ||
-      point_in_panel(
+      point_in_rect(pt, rect_of(self.slips_screen_frame)) ||
+      point_in_rect(
         pt,
-        @core.slips_bridge_frame(self.slips_screen_frame, self.tab_screen_frame),
+        rect_of(
+          @core.slips_bridge_frame(
+            self.slips_screen_frame,
+            self.tab_screen_frame,
+          ),
+        ),
       )
     )
   (over_tab, over_slips)
@@ -1448,10 +1327,7 @@ pub fn EdgeTally::sync(
   match next {
     None => {
       self.last_screen = None
-      self.hover_state = @core.SlipsHoverState::closed()
-      self.hide_slips(reduce_motion~)
       self.hide(reduce_motion~)
-      self.sync_hover_timer()
     }
     Some(tally) => {
       let screen = self.screen_frame()

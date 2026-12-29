@@ -8,11 +8,9 @@ pub struct NoteEditor {
   priv scroll : @AppKit.NSScrollView
   priv text_view : @AppKit.NSTextView
   priv placeholder : @AppKit.NSTextField
-  priv suppress_change : Ref[Bool]
   priv mut typing_attrs : @Foundation.NSDictionary
   /// Line box of the text; the placeholder is centred in the first one.
   priv mut line_h : Double
-  priv mut font_size : Double
   /// Light or dark: the text, caret and placeholder inks follow it.
   priv mut theme : @ui.Theme
   priv subs : Array[@Objc2Runtime.Subscription]
@@ -106,21 +104,10 @@ pub fn NoteEditor::attach(
     @AppKit.NSAutoresizingMaskOptions::view_width_sizable(),
   )
 
-  let (init_font, init_attrs) = make_typing_attrs(
-    14.0,
-    ink_color(@ui.Theme::Light.inks().primary),
-  )
-  text_view.as_nstext().set_font(Some(init_font))
-  text_view.set_typing_attributes(init_attrs)
-
   scroll.set_document_view(Some(text_view.as_nsview()))
   container.add_subview(scroll.as_nsview())
 
   let placeholder = @AppKit.NSTextField::label("Add a note…")
-  placeholder.as_nscontrol().set_font(Some(init_font))
-  placeholder
-  .as_nsview()
-  .set_frame(@CoreFoundation.CGRect::new(-2.0, 0.0, w + 2.0, 22.0))
   placeholder
   .as_nsview()
   .set_autoresizing_mask(
@@ -128,7 +115,6 @@ pub fn NoteEditor::attach(
   )
   text_view.as_nsview().add_subview(placeholder.as_nsview())
 
-  let suppress_change : Ref[Bool] = { val: false, }
   let subs : Array[@Objc2Runtime.Subscription] = []
   subs.push(
     @Foundation.NSNotificationCenter::default_center().on_notification(
@@ -139,8 +125,7 @@ pub fn NoteEditor::attach(
         placeholder.as_nsview().set_hidden(!cur.is_empty())
         // Before `Edit`, so the render it causes sizes the card to the text.
         on_height(text_height(text_view))
-        if !suppress_change.val &&
-          !text_view.as_nstextinputclient().has_marked_text() {
+        if !text_view.as_nstextinputclient().has_marked_text() {
           on_edit(cur)
         }
       },
@@ -172,21 +157,12 @@ pub fn NoteEditor::attach(
         emit(@ui.Core(@core.Cancel))
         None
       } else if flags == cmd &&
-        (
-          code == @hotkeys.KEY_1 ||
-          code == @hotkeys.KEY_2 ||
-          code == @hotkeys.KEY_3 ||
-          code == @hotkeys.KEY_4
-        ) {
-        let idx : Int32 = match code {
-          c if c == @hotkeys.KEY_1 => 0
-          c if c == @hotkeys.KEY_2 => 1
-          c if c == @hotkeys.KEY_3 => 2
-          _ => 3
-        }
-        if @core.StackId::from_int(idx) is Some(id) {
-          emit(@ui.Core(@core.Select(id)))
-        }
+        [@hotkeys.KEY_1, @hotkeys.KEY_2, @hotkeys.KEY_3, @hotkeys.KEY_4].search(
+          code,
+        )
+        is Some(i) &&
+        @core.StackId::from_int(i) is Some(id) {
+        emit(@ui.Core(@core.Select(id)))
         None
       } else if (
           code == @hotkeys.KEY_RETURN || code == @hotkeys.KEY_KEYPAD_ENTER
@@ -220,10 +196,8 @@ pub fn NoteEditor::attach(
     scroll,
     text_view,
     placeholder,
-    suppress_change,
-    typing_attrs: init_attrs,
-    line_h: (14.0 * 22.0 / 15.0).round(),
-    font_size: 14.0,
+    typing_attrs: @Foundation.NSDictionary::new(),
+    line_h: 0.0,
     theme: Light,
     subs,
     key_monitor,
@@ -285,7 +259,6 @@ pub fn NoteEditor::set_value(self : NoteEditor, value : String) -> Unit {
     self.text_view.as_nstext().string() == value {
     return
   }
-  self.suppress_change.val = true
   let as_str = @Foundation.NSAttributedString::alloc().init_with_string_attributes(
     value,
     attrs=self.typing_attrs,
@@ -295,7 +268,6 @@ pub fn NoteEditor::set_value(self : NoteEditor, value : String) -> Unit {
     None => self.text_view.as_nstext().set_string(value)
   }
   self.text_view.set_typing_attributes(self.typing_attrs)
-  self.suppress_change.val = false
   self.sync_height(self.container.bounds().size.height)
 }
 
@@ -303,12 +275,6 @@ pub fn NoteEditor::set_value(self : NoteEditor, value : String) -> Unit {
 pub fn NoteEditor::set_placeholder(self : NoteEditor, text : String) -> Unit {
   self.placeholder.set_text(text)
   self.layout_fill()
-}
-
-///|
-pub fn NoteEditor::set_font_size(self : NoteEditor, size : Double) -> Unit {
-  self.font_size = size
-  self.restyle()
 }
 
 ///|
@@ -322,7 +288,7 @@ pub fn NoteEditor::set_theme(self : NoteEditor, theme : @ui.Theme) -> Unit {
 /// Apply the font size and the theme's inks to the text, caret and
 /// placeholder.
 fn NoteEditor::restyle(self : NoteEditor) -> Unit {
-  let size = self.font_size
+  let size = @ui.note_font_size
   let k = self.theme.inks()
   let fg = ink_color(k.primary)
   let (font, attrs) = make_typing_attrs(size, fg)

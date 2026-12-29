@@ -1,7 +1,7 @@
 ///|
 /// Ceramic: the materials every Sendpoint surface is drawn on, one
 /// `GlassView` each (`@ui.Material` names them), in a light and a dark cast
-/// (`@ui.Theme`, following the system appearance). In light, everything is
+/// (`@ui.Theme`). In light, everything is
 /// light: smoked glass turns to a pale frost with graphite type. In dark,
 /// the ceramic is charcoal, keys and wells are cast from it, and clear glass
 /// is a lighter smoke.
@@ -181,26 +181,17 @@ let clear_tint : Rgba = Rgba::from_u24(0xC4BEB4, alpha=0.55)
 
 ///|
 let clear_finish : Finish = {
+  ..smoke_finish,
   fill: [clear_tint, clear_tint],
-  fill_stops: [0.0, 1.0],
   sheen: [white(0.5), white(0.15), white(0.4)],
   sheen_stops: [0.0, 0.44, 1.0],
   shine: 0.9,
   pool: 0.4,
-  band_w: 2.0,
   band: shade(0.1),
-  groove: white(0.0),
   edge_light: 1.0,
-  glint: 0.0,
-  rim_w: 0.5,
   rim: shade(0.36),
   rim_lit: shade(0.6),
-  shadow: shade(1.0),
   shadow_opacity: 0.36,
-  shadow_radius: 5.0,
-  shadow_y: -4.0,
-  shadow_inset: 4.0,
-  system: true,
   offscreen_alpha: 0.94,
 }
 
@@ -235,27 +226,14 @@ let key_finish : Finish = {
 /// Recessed well; its inner top shadow is set per height, and its "shadow"
 /// is the light ledge below it.
 let well_finish : Finish = {
+  ..key_finish,
   fill: [Rgba::from_u24(0xE5E0D6), Rgba::from_u24(0xE5E0D6)],
-  fill_stops: [0.0, 1.0],
-  sheen: [],
-  sheen_stops: [],
-  shine: 0.0,
-  pool: 0.0,
-  band_w: 0.0,
-  band: white(0.0),
-  groove: white(0.0),
-  edge_light: 0.0,
-  glint: 0.0,
-  rim_w: 0.5,
   rim: shade(0.16),
   rim_lit: @ui.Theme::Light.inks().primary.to_rgba().with_alpha(0.5),
   shadow: white(1.0),
   shadow_opacity: 0.9,
   shadow_radius: 0.0,
   shadow_y: -1.0,
-  shadow_inset: 0.0,
-  system: false,
-  offscreen_alpha: 1.0,
 }
 
 ///|
@@ -275,27 +253,15 @@ let sphere_rim : Rgba = Rgba::from_u24(0x78001C, alpha=0.5)
 
 ///|
 let sphere_finish : Finish = {
+  ..key_finish,
   fill: sphere_colors,
   fill_stops: sphere_stops,
-  sheen: [],
-  sheen_stops: [],
-  shine: 0.0,
-  pool: 0.0,
-  band_w: 0.0,
-  band: white(0.0),
-  groove: white(0.0),
-  edge_light: 0.0,
-  glint: 0.0,
-  rim_w: 0.5,
   rim: sphere_rim,
   rim_lit: sphere_rim,
   shadow: Rgba::from_u24(0x6E0018),
   shadow_opacity: 0.45,
   shadow_radius: 1.5,
   shadow_y: -1.0,
-  shadow_inset: 0.0,
-  system: false,
-  offscreen_alpha: 1.0,
 }
 
 ///|
@@ -305,26 +271,17 @@ let frost_tint : Rgba = Rgba::from_u24(0xFAF8F3, alpha=0.74)
 
 ///|
 let frost_finish : Finish = {
+  ..smoke_finish,
   fill: [frost_tint, frost_tint],
-  fill_stops: [0.0, 1.0],
   sheen: [white(0.6), white(0.12), white(0.0), white(0.3)],
   sheen_stops: [0.0, 0.4, 0.6, 1.0],
   shine: 0.95,
   pool: 0.35,
-  band_w: 2.0,
   band: shade(0.06),
-  groove: white(0.0),
   edge_light: 1.0,
-  glint: 0.0,
-  rim_w: 0.5,
   rim: shade(0.3),
   rim_lit: shade(0.55),
-  shadow: shade(1.0),
   shadow_opacity: 0.34,
-  shadow_radius: 5.0,
-  shadow_y: -4.0,
-  shadow_inset: 4.0,
-  system: true,
   offscreen_alpha: 0.96,
 }
 
@@ -332,31 +289,21 @@ let frost_finish : Finish = {
 /// Dark ceramic: a charcoal plate lit from the top left, a slightly lighter
 /// raised lip, a black engraved groove and a faint light along the top.
 let dark_ceramic_finish : Finish = {
+  ..ceramic_finish,
   fill: [
     Rgba::from_u24(0x3A3734),
     Rgba::from_u24(0x312F2C),
     Rgba::from_u24(0x2A2826),
   ],
-  fill_stops: [0.0, 0.46, 1.0],
-  sheen: [],
-  sheen_stops: [],
-  shine: 0.0,
-  pool: 0.0,
-  band_w: 3.5,
   band: Rgba::from_u24(0x3F3C38),
   groove: black(0.42),
   edge_light: 0.16,
   glint: 0.07,
-  rim_w: 0.5,
   rim: black(0.6),
   rim_lit: white(0.45),
   shadow: black(1.0),
   shadow_opacity: 0.5,
   shadow_radius: 9.0,
-  shadow_y: -5.0,
-  shadow_inset: 0.0,
-  system: false,
-  offscreen_alpha: 1.0,
 }
 
 ///|
@@ -456,7 +403,7 @@ fn TopRing::new() -> TopRing {
 
 ///|
 /// Place the ring `inset` in from `w` x `h` (corner `radius`), `width` wide,
-/// `alpha` white, dropped `drop` points; it fades out within ~9 pt.
+/// `alpha` white; it fades out within ~9 pt.
 fn TopRing::place(
   self : TopRing,
   w : Double,
@@ -465,12 +412,11 @@ fn TopRing::place(
   inset~ : Double,
   width~ : Double,
   alpha~ : Double,
-  drop~ : Double,
 ) -> Unit {
   let iw = (w - 2.0 * inset).max(0.0)
   let ih = (h - 2.0 * inset).max(0.0)
   self.ring.set_hidden(alpha <= 0.0 || ih <= 0.0)
-  self.ring.set_frame(@CoreFoundation.CGRect::new(inset, inset - drop, iw, ih))
+  self.ring.set_frame(@CoreFoundation.CGRect::new(inset, inset, iw, ih))
   self.ring.set_corner_radius((radius - inset).max(0.0))
   self.ring.set_border_width(width)
   self.ring.set_border_color(Some(cg_rgba(white(alpha))))
@@ -485,7 +431,6 @@ fn TopRing::place(
 pub struct GlassView {
   priv root : @AppKit.NSView
   priv glass : @AppKit.NSGlassEffectView?
-  priv blur : @AppKit.NSView?
   priv live : Bool
   priv fill : @QuartzCore.CAGradientLayer
   priv sheen : @QuartzCore.CAGradientLayer
@@ -499,7 +444,6 @@ pub struct GlassView {
   priv mut material : @ui.Material
   priv mut theme : @ui.Theme
   priv mut lit : Bool
-  priv mut opacity : Double
   priv mut shadow_on : Bool
   priv mut w : Double
   priv mut h : Double
@@ -537,11 +481,6 @@ fn fit_corner_curve(
 fn make_system_glass(
   rect : @CoreFoundation.CGRect,
 ) -> @AppKit.NSGlassEffectView? {
-  guard @AppKit.NSGlassEffectView::alloc_available() &&
-    @AppKit.NSGlassEffectView::init_with_frame_available() &&
-    @AppKit.NSGlassEffectView::set_style_available() else {
-    return None
-  }
   Some(
     {
       let g = @AppKit.NSGlassEffectView::alloc().init_with_frame(rect)
@@ -566,47 +505,20 @@ pub fn GlassView::new(
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
   let root = make_passthrough_view(rect)
   let mut glass = None
-  let mut blur = None
   if live {
-    match make_system_glass(rect) {
-      Some(g) => {
-        let v = g.as_nsview()
-        v.set_autoresizing_mask(
-          @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-          @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-        )
-        root.add_subview(v)
-        glass = Some(g)
-      }
-      None => {
-        let v = @AppKit.make_visual_effect_view(
-          rect,
-          material=@AppKit.NSVisualEffectMaterial::hud_window(),
-          blending_mode=@AppKit.NSVisualEffectBlendingMode::behind_window(),
-          passthrough_hit_test=true,
-        )
-        v.set_autoresizing_mask(
-          @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-          @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-        )
-        if v.layer() is Some(l) {
-          l.set_masks_to_bounds(true)
-          continuous_corners(l)
-        }
-        root.add_subview(v)
-        blur = Some(v)
-      }
+    if make_system_glass(rect) is Some(g) {
+      let v = g.as_nsview()
+      root.add_subview(v)
+      v.fill_superview()
+      glass = Some(g)
     }
   }
   // The material's own layers live in a view above the system glass. As
   // sublayers of `root` they sat beside the glass view's layer, and on
   // screen the system glass covered them: only its tint showed.
   let paint = make_passthrough_view(rect)
-  paint.set_autoresizing_mask(
-    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-  )
   root.add_subview(paint)
+  paint.fill_superview()
   let fill = @QuartzCore.CAGradientLayer::new()
   let sheen = @QuartzCore.CAGradientLayer::new()
   let shine = @QuartzCore.CAGradientLayer::new()
@@ -634,7 +546,6 @@ pub fn GlassView::new(
       edge.ring,
       rim,
     ] {
-    continuous_corners(l)
     l.set_contents_scale(2.0)
     if paint.layer() is Some(host) {
       host.add_sublayer(l)
@@ -643,7 +554,6 @@ pub fn GlassView::new(
   let view = {
     root,
     glass,
-    blur,
     live,
     fill,
     sheen,
@@ -657,7 +567,6 @@ pub fn GlassView::new(
     material,
     theme,
     lit: false,
-    opacity: 1.0,
     shadow_on: false,
     w: 28.0,
     h: 28.0,
@@ -709,15 +618,10 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
   )
   if self.glass is Some(g) {
     g.as_nsview().set_hidden(!f.system)
-    if @AppKit.NSGlassEffectView::set_tint_color_available() {
-      let tint = f.fill[0].with_alpha(if dark { 0.6 } else { 0.35 })
-      g.set_tint_color(Some(ns_color(tint))) catch {
-        _ => ()
-      }
+    let tint = f.fill[0].with_alpha(if dark { 0.6 } else { 0.35 })
+    g.set_tint_color(Some(ns_color(tint))) catch {
+      _ => ()
     }
-  }
-  if self.blur is Some(v) {
-    v.set_hidden(!f.system)
   }
   @QuartzCore.CATransaction::without_actions(fn() {
     // Offscreen there is no blur to hold text back: the tint is denser.
@@ -728,9 +632,7 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
         c.with_alpha(c.a.max(f.offscreen_alpha))
       }
     })
-    if self.material is Sphere {
-      style_sphere(self.fill, self.w.min(self.h))
-    } else {
+    if !(self.material is Sphere) {
       self.fill.set_type(
         @QuartzCore.k_ca_gradient_layer_axial().unwrap_or("axial"),
       )
@@ -740,9 +642,6 @@ fn GlassView::apply_material(self : GlassView) -> Unit {
       self.fill.set_end_point(@CoreFoundation.CGPoint::new(0.5, 0.0))
       self.fill.as_calayer().set_border_width(0.0)
     }
-    self.fill
-    .as_calayer()
-    .set_opacity(if f.system { self.opacity } else { 1.0 })
     self.band.set_border_color(Some(cg_rgba(f.band)))
     self.groove.set_border_color(Some(cg_rgba(f.groove)))
     self.groove.set_hidden(f.groove.a <= 0.0)
@@ -893,24 +792,8 @@ fn GlassView::layout(self : GlassView) -> Unit {
     )
     self.groove.set_corner_radius((radius - gi).max(0.0))
     self.groove.set_border_width(0.6)
-    self.edge.place(
-      w,
-      h,
-      radius,
-      inset=f.rim_w,
-      width=1.0,
-      alpha=f.edge_light,
-      drop=0.0,
-    )
-    self.glint.place(
-      w,
-      h,
-      radius,
-      inset=gi + 0.6,
-      width=1.2,
-      alpha=f.glint,
-      drop=0.0,
-    )
+    self.edge.place(w, h, radius, inset=f.rim_w, width=1.0, alpha=f.edge_light)
+    self.glint.place(w, h, radius, inset=gi + 0.6, width=1.2, alpha=f.glint)
     for
       l in [
         self.fill.as_calayer(),
@@ -924,19 +807,14 @@ fn GlassView::layout(self : GlassView) -> Unit {
       fit_corner_curve(l, w, h, radius)
     }
     self.fit_gloss(f)
-    if self.blur is Some(b) && b.layer() is Some(l) {
-      l.set_corner_radius(radius)
-      fit_corner_curve(l, w, h, radius)
-    }
   })
   self.fit_sheen()
-  if self.glass is Some(g) &&
-    @AppKit.NSGlassEffectView::set_corner_radius_available() {
+  if self.glass is Some(g) {
     g.set_corner_radius(radius) catch {
       _ => ()
     }
   }
-  self.fit_shadow(w, h, radius)
+  self.fit_shadow()
 }
 
 ///|
@@ -958,19 +836,6 @@ pub fn GlassView::set_frame(
 }
 
 ///|
-/// Scale the translucent tint of smoked and clear glass by `opacity` (the
-/// config's `opacity`, 0 … 1). Ceramic is opaque by design and ignores it.
-pub fn GlassView::set_opacity(self : GlassView, opacity : Double) -> Unit {
-  self.opacity = opacity.max(0.0).min(1.0)
-  let f = finish_of(self.material, self.theme)
-  @QuartzCore.CATransaction::without_actions(fn() {
-    self.fill
-    .as_calayer()
-    .set_opacity(if f.system { self.opacity } else { 1.0 })
-  })
-}
-
-///|
 /// Cast the material's shadow under the surface, following its shape.
 pub fn GlassView::set_shadow(self : GlassView, on : Bool) -> Unit {
   if self.shadow_on != on {
@@ -982,29 +847,21 @@ pub fn GlassView::set_shadow(self : GlassView, on : Bool) -> Unit {
 ///|
 /// Keep the shadow on the surface's rounded shape (`w` x `h`, corner
 /// `radius`) so Core Animation never has to render the shape offscreen.
-fn GlassView::fit_shadow(
-  self : GlassView,
-  w : Double,
-  h : Double,
-  radius : Double,
-) -> Unit {
+fn GlassView::fit_shadow(self : GlassView) -> Unit {
   guard self.root.layer() is Some(layer) && layer.shadow_opacity() > 0.0 else {
     return
   }
+  let (w, h, radius) = (self.w, self.h, self.radius)
   let inset = finish_of(self.material, self.theme).shadow_inset
     .min(w * 0.25)
     .min(h * 0.25)
   let (cw, ch) = (w - 2.0 * inset, h - 2.0 * inset)
-  let r = (radius - inset).max(0.0).min(cw * 0.5).min(ch * 0.5)
-  match
-    @CoreGraphics.cg_path_create_with_rounded_rect(
+  if rounded_path(
       @CoreFoundation.CGRect::new(inset, inset, cw, ch),
-      r,
-      r,
-      None,
-    ) {
-    Some(path) => path.with_raw(p => layer.set_shadow_path(Some(p)))
-    None => ()
+      radius - inset,
+    )
+    is Some(path) {
+    path.with_raw(p => layer.set_shadow_path(Some(p)))
   }
 }
 

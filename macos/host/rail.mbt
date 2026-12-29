@@ -34,23 +34,6 @@ pub fn SelectionRail::new() -> SelectionRail {
 }
 
 ///|
-let rail_capture_count : Ref[Int32] = { val: 0, }
-
-///|
-let rail_refresh_count : Ref[Int32] = { val: 0, }
-
-///|
-pub fn rail_query_counts() -> (Int32, Int32) {
-  (rail_capture_count.val, rail_refresh_count.val)
-}
-
-///|
-pub fn reset_rail_query_counts() -> Unit {
-  rail_capture_count.val = 0
-  rail_refresh_count.val = 0
-}
-
-///|
 fn to_appkit_frame_with_h(
   r : @axcore.Rect,
   screen_h : Double,
@@ -95,7 +78,6 @@ pub fn SelectionRail::capture(
   allow_enhanced_ui~ : Bool = true,
 ) -> Unit {
   self.allow_enhanced_ui = allow_enhanced_ui
-  rail_capture_count.val += 1
   let (geom, awaiting_exact) = self.read_selection()
   self.geometry = geom
   self.awaiting_exact_until = if awaiting_exact {
@@ -114,33 +96,11 @@ pub fn SelectionRail::clear(self : SelectionRail) -> Unit {
 }
 
 ///|
-pub fn SelectionRail::has_geometry(self : SelectionRail) -> Bool {
-  self.geometry is Some(_)
-}
-
-///|
-/// True when the captured geometry is approximate (derived from element frames
-/// rather than exact text-box bounds).
-pub fn SelectionRail::is_approximate(self : SelectionRail) -> Bool {
-  match self.geometry {
-    Some(g) => g.approximate
-    None => false
-  }
-}
-
-///|
 /// True while waiting for exact bounds to arrive after enabling
 /// `AXEnhancedUserInterface` on a Chromium-family browser.
 pub fn SelectionRail::awaiting_exact(self : SelectionRail) -> Bool {
   self.awaiting_exact_until > 0.0 &&
   @QuartzCore.ca_current_media_time() < self.awaiting_exact_until
-}
-
-///|
-/// The selected passage's bounding box in AppKit screen points (y up), or
-/// `None` when the app reported no geometry for the selection.
-pub fn SelectionRail::bounds(self : SelectionRail) -> @core.PanelFrame? {
-  self.geometry.map(fn(g) { to_appkit_frame(g.bounds) })
 }
 
 ///|
@@ -179,7 +139,6 @@ pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
     self.awaiting_exact_until = 0.0
   }
   guard self.geometry is Some(_) || awaiting else { return false }
-  rail_refresh_count.val += 1
   let next = match self.target {
     Some(t) => {
       let again = t.refresh()
@@ -213,13 +172,7 @@ pub fn SelectionRail::refresh(self : SelectionRail) -> Bool {
 
 ///|
 fn primary_screen_height() -> Double {
-  let screens = @AppKit.NSScreen::screens()
-  let first : @AppKit.NSScreen? = if screens.len() > 0 {
-    screens.get_as(0)
-  } else {
-    None
-  }
-  match first {
+  match @AppKit.NSScreen::primary_screen() {
     Some(sc) => sc.frame().size.height
     None => 900.0
   }
@@ -231,14 +184,6 @@ fn ns_str(s : String) -> @Foundation.NSString {
 }
 
 ///|
-fn timing_named(name : String?) -> @QuartzCore.CAMediaTimingFunction? {
-  match name {
-    Some(n) => Some(@QuartzCore.CAMediaTimingFunction::function_with_name(n))
-    None => None
-  }
-}
-
-///|
 fn fade(
   layer : @QuartzCore.CALayer,
   from : Double,
@@ -246,25 +191,14 @@ fn fade(
   s : Double,
 ) -> Unit {
   @QuartzCore.CATransaction::without_actions(fn() { layer.set_opacity(to) })
-  let anim = @QuartzCore.CABasicAnimation::animation_with_key_path(
-    Some(ns_str("opacity")),
+  animate_layer(
+    layer,
+    "opacity",
+    from,
+    to,
+    s,
+    timing=@QuartzCore.k_ca_media_timing_function_ease_out().map(
+      @QuartzCore.CAMediaTimingFunction::function_with_name,
+    ),
   )
-  anim.set_from_value(
-    Some(@Foundation.NSNumber::number_with_double(from).as_nsobject()),
-  )
-  anim.set_to_value(
-    Some(@Foundation.NSNumber::number_with_double(to).as_nsobject()),
-  )
-  anim.as_camediatiming().set_duration(s)
-  anim
-  .as_caanimation()
-  .set_timing_function(
-    timing_named(@QuartzCore.k_ca_media_timing_function_ease_out()),
-  )
-  layer.add_animation(anim.as_caanimation(), for_key=ns_str("fade"))
-}
-
-///|
-pub fn SelectionRail::close(self : SelectionRail) -> Unit {
-  self.drop_target()
 }

@@ -39,13 +39,8 @@ fn read(path : String) -> Bytes {
 }
 
 ///|
-fn open(dir : String, now~ : Int64 = 1000L) -> @store.Opened {
-  @store.Store::open(
-    data_dir=dir,
-    config_path="\{dir}/config.toml",
-    defaults=@core.Config::default(),
-    now~,
-  )
+fn open(dir : String) -> @store.Opened {
+  @store.Store::open(data_dir=dir, defaults=@core.Config::default())
 }
 
 ///|
@@ -88,34 +83,11 @@ fn note(id : Int64, body : String) -> @core.Note {
 }
 
 ///|
-let sample_config =
-  #|[keys]
-  #|note = "cmd+k"
-  #|speak = ""
-  #|[voice]
-  #|model = "qwen3-asr-0.6b-int8"
-  #|keep_mic_warm = false
-  #|[ui]
-  #|appearance = "dark"
-  #|[browser]
-  #|enhanced_accessibility = false
-  #|[replacements]
-  #|"🚀 git hub" = "GitHub"
-  #|
-
-///|
-fn sample_stack(body : String) -> String {
-  "{\"version\":1,\"notes\":[{\"anchor\":{\"passage\":\"q\"},\"body\":\"\{body}\"}]}\n"
-}
-
-///|
 test "a new user: defaults are stored, and it is the first run only once" {
   with_dir(dir => {
     let opened = @store.Store::open(
       data_dir="\{dir}/made/on demand",
-      config_path="\{dir}/config.toml",
       defaults=@core.Config::default().with_voice_model(Qwen3),
-      now=1L,
     )
     assert_eq(opened.failure, None)
     assert_eq(opened.problems, [])
@@ -128,113 +100,14 @@ test "a new user: defaults are stored, and it is the first run only once" {
     assert_false(again.first_run)
     assert_eq(again.record, opened.record)
     again.store.close()
-    assert_eq(ask("\{dir}/made/on demand", "PRAGMA user_version"), ["1"])
+    assert_eq(ask("\{dir}/made/on demand", "PRAGMA user_version"), ["2"])
     assert_eq(ask("\{dir}/made/on demand", "PRAGMA journal_mode"), ["wal"])
-  })
-}
-
-///|
-test "legacy settings and stacks are imported once, and the files are untouched" {
-  with_dir(dir => {
-    write("\{dir}/config.toml", sample_config)
-    write("\{dir}/stack-1.json", sample_stack("one"))
-    write("\{dir}/stack-3.json", sample_stack("three"))
-    let first = open(dir)
-    assert_eq(first.failure, None)
-    assert_eq(first.problems, [])
-    assert_false(first.first_run)
-    assert_eq(first.record.config, @core.parse_config(sample_config).0)
-    assert_eq(first.record.config.replacements, [("🚀 git hub", "GitHub")])
-    assert_false(first.record.config.keep_history)
-    assert_eq(first.record.stacks.map(s => s.notes), [
-      [@core.Note::new(id=1L, anchor=Passage("q"), body="one")],
-      [],
-      [@core.Note::new(id=2L, anchor=Passage("q"), body="three")],
-      [],
-    ])
-    assert_eq(first.next_note, 3L)
-    // Cleared notes stay cleared, and later edits to the old files (or an
-    // old Sendpoint writing a new one) are not picked up.
-    first.store.save_notes(@core.Stack::default_all(), now=2L)
-    first.store.close()
-    write("\{dir}/stack-2.json", sample_stack("late"))
-    let second = open(dir)
-    assert_eq(second.problems, [])
-    assert_true(second.record.stacks.iter().all(s => s.notes.is_empty()))
-    assert_eq(second.record.config, first.record.config)
-    second.store.close()
-    assert_eq(read("\{dir}/config.toml"), @utf8.encode(sample_config))
-    assert_eq(read("\{dir}/stack-1.json"), @utf8.encode(sample_stack("one")))
-    assert_eq(read("\{dir}/stack-3.json"), @utf8.encode(sample_stack("three")))
-  })
-}
-
-///|
-test "a stack file that cannot be read is reported, kept, and imported once repaired" {
-  with_dir(dir => {
-    let broken = b"{\"version\":1,\"notes\":[{\"anchor\":\"free\",\"body\":\"\xff\"}]}"
-    write("\{dir}/stack-1.json", "{\"version\":1,\"notes\":[")
-    write("\{dir}/stack-2.json", sample_stack("fine"))
-    write_bytes("\{dir}/stack-3.json", broken)
-    let first = open(dir)
-    assert_eq(first.failure, None)
-    assert_eq(first.problems.map(p => p.notice), [
-      "Couldn't import stack-1.json — file left in place", "Couldn't import stack-3.json — file left in place",
-    ])
-    assert_eq(bodies(first, 1), ["fine"])
-    let kept = note(first.next_note, "kept since")
-    let stacks = first.record.stacks.copy()
-    stacks[0] = @core.Stack::with_notes([kept])
-    first.store.save_notes(stacks, now=2L)
-    first.store.close()
-    assert_eq(read("\{dir}/stack-3.json"), broken)
-
-    write("\{dir}/stack-1.json", sample_stack("repaired"))
-    let second = open(dir)
-    assert_eq(second.problems.length(), 1)
-    assert_eq(bodies(second, 0), ["kept since", "repaired"])
-    assert_eq(bodies(second, 1), ["fine"])
-    second.store.close()
-    let third = open(dir)
-    assert_eq(bodies(third, 0), ["kept since", "repaired"])
-    third.store.close()
-  })
-}
-
-///|
-test "settings changed while config.toml could not be read win over it later" {
-  with_dir(dir => {
-    write_bytes("\{dir}/config.toml", b"[ui]\nappearance = \"\xff\"\n")
-    let first = open(dir)
-    assert_eq(first.problems.length(), 1)
-    assert_false(first.first_run)
-    first.store.save_config({ ..first.record.config, appearance: Light, })
-    first.store.close()
-    write("\{dir}/config.toml", sample_config)
-    let second = open(dir)
-    assert_eq(second.problems, [])
-    assert_eq(second.record.config.appearance, Light)
-    assert_eq(second.record.config.voice_model, Qwen3)
-    second.store.close()
-  })
-}
-
-///|
-test "config.toml lines that are not understood are reported" {
-  with_dir(dir => {
-    write("\{dir}/config.toml", "[ui]\nappearance = \"sepia\"\n")
-    let opened = open(dir)
-    assert_eq(opened.problems.map(p => p.notice), [
-      "config.toml line 2 wasn't imported",
-    ])
-    opened.store.close()
   })
 }
 
 ///|
 test "a database that cannot be used is left exactly as it is" {
   let refused = (dir : String, failure : (@store.StoreError) -> Bool) => {
-    write("\{dir}/stack-1.json", sample_stack("old"))
     let path = @store.database_path(dir)
     let before = read(path)
     let opened = open(dir)
@@ -430,7 +303,6 @@ test "rows that cannot be read are reported and survive every save" {
 ///|
 fn spoken(note_id : Int64?, raw : String) -> @core.TakeRecord {
   {
-    take: 1,
     model: ParakeetEn,
     dest: IntoStack,
     heard: true,

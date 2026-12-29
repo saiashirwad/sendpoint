@@ -1,5 +1,5 @@
 ///|
-/// Floating Graphite card window hosting `@ui.card_app`.
+/// The floating card window hosting `@ui.card_app`.
 
 ///|
 let card_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
@@ -8,7 +8,6 @@ let card_panel_decl : Ref[@Objc2Runtime.ClassDecl?] = { val: None, }
 fn configure_floating_window(
   win : @AppKit.NSWindow,
   ignores_mouse~ : Bool = true,
-  has_shadow~ : Bool = false,
 ) -> Unit {
   win.set_level(3L) // NSFloatingWindowLevel
   win.set_collection_behavior(
@@ -17,7 +16,7 @@ fn configure_floating_window(
   )
   win.set_opaque(false)
   win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_has_shadow(has_shadow)
+  win.set_has_shadow(false)
   win.set_ignores_mouse_events(ignores_mouse)
   win.set_hides_on_deactivate(false)
   win.set_released_when_closed(false)
@@ -138,51 +137,41 @@ fn point_in_rect(
 }
 
 ///|
+/// Used when no display is connected.
+let fallback_screen : @core.PanelFrame = {
+  x: 0.0,
+  y: 0.0,
+  w: 1440.0,
+  h: 900.0,
+}
+
+///|
+fn visible_frame_of(sc : @AppKit.NSScreen) -> @core.PanelFrame {
+  let vf = sc.visible_frame()
+  { x: vf.origin.x, y: vf.origin.y, w: vf.size.width, h: vf.size.height, }
+}
+
+///|
 /// Visible frame of the screen holding `pt` (the main screen when none does).
 fn visible_frame_at(pt : @CoreFoundation.CGPoint) -> @core.PanelFrame {
-  let screens = @AppKit.NSScreen::screens()
-  let mut target : @AppKit.NSScreen? = None
-  for i in 0..<screens.len() {
-    let sc_opt : @AppKit.NSScreen? = screens.get_as(i)
-    if sc_opt is Some(sc) && point_in_rect(pt, sc.frame()) {
-      target = Some(sc)
-      break
-    }
-  }
-  let chosen = match target {
+  let screens = @AppKit.NSScreen::all_screens()
+  let chosen = match
+    screens.iter().find_first(sc => point_in_rect(pt, sc.frame())) {
     Some(sc) => Some(sc)
     None => @AppKit.NSScreen::main_screen()
   }
-  match chosen {
-    Some(sc) => {
-      let vf = sc.visible_frame()
-      { x: vf.origin.x, y: vf.origin.y, w: vf.size.width, h: vf.size.height, }
-    }
-    None => { x: 0.0, y: 0.0, w: 1440.0, h: 900.0, }
-  }
+  chosen.map(visible_frame_of).unwrap_or(fallback_screen)
 }
 
 ///|
 /// Visible frames of all connected displays in AppKit screen points (y up).
 fn visible_screen_frames() -> Array[@core.PanelFrame] {
-  let screens = @AppKit.NSScreen::screens()
-  let frames : Array[@core.PanelFrame] = []
-  for i in 0..<screens.len() {
-    let sc_opt : @AppKit.NSScreen? = screens.get_as(i)
-    if sc_opt is Some(sc) {
-      let vf = sc.visible_frame()
-      frames.push({
-        x: vf.origin.x,
-        y: vf.origin.y,
-        w: vf.size.width,
-        h: vf.size.height,
-      })
-    }
-  }
+  let frames = @AppKit.NSScreen::all_screens().map(visible_frame_of)
   if frames.is_empty() {
-    frames.push({ x: 0.0, y: 0.0, w: 1440.0, h: 900.0, })
+    [fallback_screen]
+  } else {
+    frames
   }
-  frames
 }
 
 ///|
@@ -221,7 +210,7 @@ pub let passage_inset : Double = 18.0
 
 ///|
 /// How far left of the passage's first column the note starts: just enough
-/// to frame the text while staying clear of the bracket 9 pt out.
+/// to frame the text.
 pub let note_inset : Double = 2.0
 
 ///|
@@ -264,8 +253,6 @@ pub struct Panels {
   priv root_view : @AppKit.NSView?
   /// Size the UiNative tree is laid out at: the card's target size.
   priv layout_size : Ref[(Double, Double)]
-  /// Active-stack note count of the last rendered world.
-  priv mut note_count : Int32
   /// Transparent canvas margin around the card (shadow, shake, overshoot).
   priv margin : Double
   priv mut canvas_w : Double
@@ -289,8 +276,7 @@ pub struct Panels {
   priv mut hint_timer : @Foundation.NSTimer?
   /// Last `SetHintsVisible` sent: -1 unknown, 0 hidden, 1 shown.
   priv mut hints_state : Int32
-  priv reduce_motion : Ref[Bool]
-  priv mut reduce_motion_sent : Bool?
+  priv mut reduce_motion : Bool
   /// Light or dark: the system appearance, or `theme_override` when set.
   priv mut theme : @ui.Theme?
   /// Offscreen shots only: render in this theme regardless of the system.
@@ -298,7 +284,7 @@ pub struct Panels {
   priv mut unsubscribe_wakeup : () -> Unit
   /// Termination observer ensuring `Panels::close` (and AX restore) runs on quit.
   priv mut terminate_sub : @Objc2Runtime.Subscription?
-  /// Margin rail beside the selected text (on screen only).
+  /// The selected text and where it is (on screen only).
   priv rail : SelectionRail?
   /// Height of the note editor's laid-out text, as it last reported.
   priv note_text_h : Ref[Double]
@@ -442,20 +428,12 @@ pub fn card_height_for_world(
     let rows = (@core.Action::all().length() + 3).to_double()
     return pad + rows * 52.0 + rows + gap + footer
   }
-  let line_h = @ui.note_line_h
-  let (quote_row, body) = match world.mode {
-    VoiceSetup(d, ..) =>
-      (
-        if @ui.note_shows_excerpt(d.quote(), quote_hidden) {
-          24.0 + gap
-        } else {
-          0.0
-        },
-        64.0,
-      )
-    _ => (0.0, (@ui.note_max_lines.to_double() * line_h).max(64.0))
+  let quote_row = match world.mode {
+    VoiceSetup(d, ..) if @ui.note_shows_excerpt(d.quote(), quote_hidden) =>
+      24.0 + gap
+    _ => 0.0
   }
-  pad + quote_row + body + gap + footer
+  pad + quote_row + 64.0 + gap + footer
 }
 
 ///|
@@ -482,7 +460,6 @@ pub fn Panels::new(
     )
     clip.add_subview(rv)
   }
-  let reduce_motion : Ref[Bool] = { val: false, }
   let layout_size : Ref[(Double, Double)] = { val: (460.0, 148.0), }
   let ops = card_surface.host_ops()
   let editors : Map[Int32, NoteEditor] = Map([])
@@ -516,11 +493,8 @@ pub fn Panels::new(
         guard editors.get(id) is Some(ed) else { return }
         ed.layout_fill()
         match prop {
-          Value(s) | CustomProp("value", Str(s)) => ed.set_value(s)
-          Placeholder(s) | CustomProp("placeholder", Str(s)) =>
-            ed.set_placeholder(s)
-          FontSize(sz) | CustomProp("font_size", Num(sz)) =>
-            ed.set_font_size(sz)
+          Value(s) => ed.set_value(s)
+          Placeholder(s) => ed.set_placeholder(s)
           CustomProp("editable", Bool(b)) => ed.set_editable(b)
           CustomProp("theme", Str(name)) =>
             ed.set_theme(@ui.Theme::from_name(name))
@@ -608,7 +582,6 @@ pub fn Panels::new(
     clip,
     root_view,
     layout_size,
-    note_count: 0,
     margin: if offscreen {
       0.0
     } else {
@@ -629,8 +602,7 @@ pub fn Panels::new(
     on_screen: false,
     hint_timer: None,
     hints_state: -1,
-    reduce_motion,
-    reduce_motion_sent: None,
+    reduce_motion: false,
     theme: None,
     theme_override: None,
     unsubscribe_wakeup: fn() {  },
@@ -913,16 +885,12 @@ fn Panels::start_transition(
     current=self.presented,
     current_alpha=self.presented_alpha,
     target~,
-    reduce_motion=self.reduce_motion.val,
+    reduce_motion=self.reduce_motion,
   )
   self.tweens.clear()
   self.tweens.push_iter(plan.iter())
   self.tween_start_s = @QuartzCore.ca_current_media_time()
   self.tween_exits = transition is (Dismiss | CollapseToDeck)
-  if plan.is_empty() {
-    self.finish_tweens()
-    return
-  }
   let (f, a) = plan[0].sample(0.0)
   self.apply_card(f, a)
   self.ensure_frames()
@@ -966,15 +934,10 @@ fn Panels::finish_tweens(self : Panels) -> Unit {
 }
 
 ///|
-fn is_live_voice(mode : @core.Mode) -> Bool {
-  mode is (Recording(_, ..) | Transcribing(_, ..))
-}
-
-///|
 /// Live voice is on screen, as the capsule or as the line under a passage:
 /// the meter is polled.
 fn Panels::voice_live(self : Panels) -> Bool {
-  is_live_voice(self.current_mode.val) &&
+  self.current_mode.val is (Recording(_, ..) | Transcribing(_, ..)) &&
   (self.card_visible || self.underline.is_shown())
 }
 
@@ -1102,12 +1065,7 @@ fn Panels::tick(self : Panels, now_s : Double) -> Unit {
 /// The card's rect on screen.
 fn Panels::card_screen_rect(self : Panels) -> @CoreFoundation.CGRect {
   let o = self.card_win.frame().origin
-  @CoreFoundation.CGRect::new(
-    o.x + self.presented.x,
-    o.y + self.presented.y,
-    self.presented.w,
-    self.presented.h,
-  )
+  rect_of(self.presented.offset(o.x, o.y))
 }
 
 ///|
@@ -1150,9 +1108,8 @@ fn Panels::stop_hints(self : Panels) -> Unit {
 /// Read macOS "Reduce motion" and tell the UI when it changes.
 fn Panels::sync_reduce_motion(self : Panels) -> Unit {
   let v = @AppKit.NSWorkspace::shared_workspace().accessibility_display_should_reduce_motion()
-  self.reduce_motion.val = v
-  if self.reduce_motion_sent != Some(v) {
-    self.reduce_motion_sent = Some(v)
+  if self.reduce_motion != v {
+    self.reduce_motion = v
     self.card_root.send(@ui.CardMsg::SetReduceMotion(v))
   }
 }
@@ -1375,21 +1332,9 @@ pub fn Panels::capture_tally_png(self : Panels, path : String) -> Bool {
 }
 
 ///|
-/// What the edge tally shows, if it is up.
-pub fn Panels::tally_state(self : Panels) -> @core.Tally? {
-  self.tally.state()
-}
-
-///|
-/// The edge tally is currently visible.
-pub fn Panels::tally_shown(self : Panels) -> Bool {
-  self.tally.is_shown()
-}
-
-///|
-/// Exercise the tally's `⌘Z` chip click handler (offscreen smoke checks).
-pub fn Panels::click_tally_undo(self : Panels) -> Unit {
-  self.tally.trigger_undo()
+/// The edge tally and its slips, for the offscreen checks.
+pub fn Panels::tally(self : Panels) -> EdgeTally {
+  self.tally
 }
 
 ///|
@@ -1408,48 +1353,6 @@ pub fn Panels::handle_preview_click(
     }
     None => false
   }
-}
-
-///|
-/// Whether the edge tally's slips panel is currently unfurled.
-pub fn Panels::slips_shown(self : Panels) -> Bool {
-  self.tally.slips_shown()
-}
-
-///|
-/// The slips `AppKitSurface`, once created (used by offscreen smoke checks).
-pub fn Panels::slips_surface(self : Panels) -> @UiAppKit.AppKitSurface? {
-  self.tally.slips_surface()
-}
-
-///|
-/// Send a `CardMsg` to the slips UI (used by offscreen smoke/shots).
-pub fn Panels::send_slips(self : Panels, msg : @ui.CardMsg) -> Unit {
-  self.tally.send_slips(msg)
-}
-
-///|
-/// Flush and relayout the slips UI (used by offscreen smoke/shots).
-pub fn Panels::flush_slips(self : Panels) -> Unit {
-  self.tally.flush_slips()
-}
-
-///|
-/// Offscreen shots only: stage slip `idx` as actively being edited in place.
-pub fn Panels::stage_editing_slip(self : Panels, idx : Int32?) -> Unit {
-  self.tally.stage_editing_slip(idx)
-}
-
-///|
-/// Screen frame of the tally tab (AppKit points, y up).
-pub fn Panels::tally_frame(self : Panels) -> @core.PanelFrame {
-  self.tally.tab_frame()
-}
-
-///|
-/// Screen frame of the slips column (AppKit points, y up).
-pub fn Panels::slips_frame(self : Panels) -> @core.PanelFrame {
-  self.tally.slips_frame()
 }
 
 ///|
@@ -1504,7 +1407,7 @@ fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
   })
   match under {
     Some((u, anchor)) => {
-      self.underline.set(u, anchor, reduce_motion=self.reduce_motion.val)
+      self.underline.set(u, anchor, reduce_motion=self.reduce_motion)
       u.hides_card()
     }
     None => {
@@ -1516,9 +1419,9 @@ fn Panels::sync_underline(self : Panels, world : @core.World) -> Bool {
 
 ///|
 /// A passage-tied recording ended in a notice: no pill. The tab shakes and
-/// fades with `nothing heard` or the failure notice; the bracket goes with it.
+/// fades with `nothing heard` or the failure notice.
 fn Panels::nothing_heard(self : Panels, notice : String) -> Unit {
-  self.underline.nothing_heard(notice, reduce_motion=self.reduce_motion.val, fn() {
+  self.underline.nothing_heard(notice, reduce_motion=self.reduce_motion, fn() {
     if self.current_mode.val is Notice(_, ..) && self.rail is Some(rail) {
       rail.clear()
     }
@@ -1548,8 +1451,8 @@ fn Panels::rehome(self : Panels, continuous~ : Bool) -> Unit {
 
 ///|
 /// One follow poll: when the passage moved (scrolling, new output) or upgraded
-/// from approximate/pointer geometry to exact bounds, the rail and the card
-/// move with it.
+/// from approximate/pointer geometry to exact bounds, the card moves
+/// with it.
 fn Panels::follow_passage(self : Panels) -> Unit {
   guard self.rail is Some(rail) &&
     self.passage_tie.should_follow(awaiting_exact=rail.awaiting_exact()) &&
@@ -1576,8 +1479,8 @@ fn Panels::follow_passage(self : Panels) -> Unit {
     )
     if next_tie != prev_tie {
       // One-time upgrade from approximate or pointer geometry to exact bounds
-      // (or approximate usability change while scrolling): re-anchor the note
-      // and bracket, then re-render. When the underline is already showing and
+      // (or approximate usability change while scrolling): re-anchor the
+      // note, then re-render. When the underline is already showing and
       // stays enabled (Approximate(underline=true) -> Exact), render moves the
       // underline directly without flashing the capsule or restarting the
       // waveform.
@@ -1598,7 +1501,7 @@ fn Panels::follow_passage(self : Panels) -> Unit {
       }
       if self.underline.state() is Some(Ended(_)) &&
         self.passage_tie.uses_underline() {
-        self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
+        self.underline.move_to(line, reduce_motion=self.reduce_motion)
       }
     } else {
       self.passage = Some(b)
@@ -1606,7 +1509,7 @@ fn Panels::follow_passage(self : Panels) -> Unit {
         self.rehome(continuous=false)
       }
       if self.passage_tie.uses_underline() {
-        self.underline.move_to(line, reduce_motion=self.reduce_motion.val)
+        self.underline.move_to(line, reduce_motion=self.reduce_motion)
       }
     }
   } else if !self.passage_tie.should_follow(
@@ -1679,16 +1582,9 @@ let aim_retries_max : Int32 = 15
 ///|
 /// What the note in `mode` points at (`Off` for every mode without a draft).
 pub fn mode_aim(mode : @core.Mode) -> @core.Aim {
-  match mode {
-    Recording(d, ..)
-    | Transcribing(d, ..)
-    | Drafting(d, ..)
-    | VoiceSetup(d, ..) =>
-      match d.target {
-        Seeking => Seeking
-        Element(el) => On(el)
-        Free | Passage(_) => Off
-      }
+  match mode.draft() {
+    Some({ target: Seeking, .. }) => Seeking
+    Some({ target: Element(el), .. }) => On(el)
     _ => Off
   }
 }
@@ -1697,10 +1593,7 @@ pub fn mode_aim(mode : @core.Mode) -> @core.Aim {
 /// The element a point note is about while it is being taken or typed, once
 /// one has answered.
 pub fn mode_element(mode : @core.Mode) -> @core.ElementAnchor? {
-  match mode_aim(mode) {
-    On(el) => Some(el)
-    Off | Seeking => None
-  }
+  mode.draft().bind(d => d.element())
 }
 
 ///|
@@ -1860,11 +1753,8 @@ fn Panels::sync_reselect(self : Panels, world : @core.World) -> Unit {
 /// emit a `Reselect` once two reads agree, dated by the watch to the first.
 fn Panels::reselect(self : Panels) -> Unit {
   let mode = self.current_mode.val
-  guard reselect_wanted(mode) else { return }
-  let current = match mode {
-    Recording(d, ..) => d.quote()
-    _ => return
-  }
+  guard reselect_wanted(mode) && mode.draft() is Some(draft) else { return }
+  let current = draft.quote()
   guard @sys.sp_frontmost_pid() != @sys.sp_own_pid() else { return }
   if self.reselect_skip > 0 {
     self.reselect_skip -= 1
@@ -1909,25 +1799,11 @@ pub fn Panels::capture_ring_png(self : Panels, path : String) -> Bool {
 }
 
 ///|
-/// Whether the element ring is up.
-pub fn Panels::ring_shown(self : Panels) -> Bool {
-  self.ring.is_shown()
-}
-
-///|
 /// Modes whose card is about the captured selection.
 pub fn rail_wanted(world : @core.World) -> Bool {
-  match world.mode {
-    Recording(d, ..)
-    | Transcribing(d, ..)
-    | Drafting(d, ..)
-    | VoiceSetup(d, ..) => !d.quote().is_empty()
-    VoicePreview(..) =>
-      world
-      .preview_note()
-      .map(fn(note) { !note.quote().is_empty() })
-      .unwrap_or(false)
-    _ => false
+  match world.mode.draft() {
+    Some(d) => !d.quote().is_empty()
+    None => world.preview_note() is Some(note) && !note.quote().is_empty()
   }
 }
 
@@ -1968,14 +1844,13 @@ pub fn Panels::render(self : Panels, world : @core.World) -> Unit {
   // `true_prev_mode` so a hidden card/underline never re-triggers capture.
   let was_shown = was_visible || self.underline.is_shown()
   let motion_prev_mode = if was_shown { true_prev_mode } else { @core.Idle }
-  let prev_count = self.note_count
+  let prev_count = prev_world.map_or(0, w => w.active_stack().notes.length())
   let next_count = world.active_stack().notes.length()
-  self.note_count = next_count
   self.current_mode.val = world.mode
   self.last_world = Some(world)
   self.sync_reduce_motion()
   ignore(self.sync_theme())
-  self.tally.sync(world, reduce_motion=self.reduce_motion.val)
+  self.tally.sync(world, reduce_motion=self.reduce_motion)
   self.sync_element(world)
   self.sync_reselect(world)
   if self.underline.is_shown() &&
@@ -2170,66 +2045,6 @@ pub fn Panels::flush(self : Panels) -> Unit {
 }
 
 ///|
-/// Average cost in ms of (one card motion frame, one UiNative relayout at an
-/// intermediate size, one window resize + shadow invalidation) over `frames` samples of a 260ms morph on the
-/// current card. Used by the
-/// smoke runner to check motion frames stay far below a 120Hz budget.
-pub fn Panels::measure_motion_cost(
-  self : Panels,
-  frames~ : Int32 = 120,
-) -> (Double, Double, Double) {
-  let rest = self.resting_card()
-  let small = rest.bottom_anchored(rest.w * 0.6, rest.h * 0.5)
-  let tween = @core.plan_transition(
-      Morph,
-      current=small,
-      current_alpha=1.0,
-      target=rest,
-    )[0]
-  let t0 = @QuartzCore.ca_current_media_time()
-  for i in 0..<frames {
-    let (f, a) = tween.sample(260.0 * i.to_double() / frames.to_double())
-    self.apply_card(f, a)
-    @QuartzCore.CATransaction::flush()
-  }
-  // The old approach: re-lay out the tree at every intermediate size.
-  let t1 = @QuartzCore.ca_current_media_time()
-  for i in 0..<frames {
-    let (f, _) = tween.sample(260.0 * i.to_double() / frames.to_double())
-    self.layout_size.val = (f.w, f.h)
-    self.relayout_content()
-    @QuartzCore.CATransaction::flush()
-  }
-  let t2 = @QuartzCore.ca_current_media_time()
-  // The old window path: resize the window itself every frame.
-  let origin = self.card_win.frame().origin
-  for i in 0..<frames {
-    let (f, _) = tween.sample(260.0 * i.to_double() / frames.to_double())
-    self.card_win.set_frame(
-      @CoreFoundation.CGRect::new(origin.x, origin.y, f.w, f.h),
-      display=true,
-    )
-    self.card_win.invalidate_shadow()
-    @QuartzCore.CATransaction::flush()
-  }
-  let t3 = @QuartzCore.ca_current_media_time()
-  self.card_win.set_frame(
-    @CoreFoundation.CGRect::new(
-      origin.x,
-      origin.y,
-      self.canvas_w,
-      self.canvas_h,
-    ),
-    display=true,
-  )
-  self.layout_size.val = (rest.w, rest.h)
-  self.relayout_content()
-  self.apply_card(rest, 1.0)
-  let n = frames.to_double()
-  ((t1 - t0) * 1000.0 / n, (t2 - t1) * 1000.0 / n, (t3 - t2) * 1000.0 / n)
-}
-
-///|
 pub fn Panels::send_card(self : Panels, msg : @ui.CardMsg) -> Unit {
   self.card_root.send(msg)
 }
@@ -2272,19 +2087,11 @@ pub fn Panels::close(self : Panels) -> Unit {
   self.editors.clear()
   self.card_win.order_out()
   if self.rail is Some(rail) {
-    rail.close()
+    rail.clear()
   }
   @ax.restore_enhanced_ui()
   self.underline.close()
   self.ring.close()
-  if self.aim_timer is Some(t) {
-    t.invalidate()
-    self.aim_timer = None
-  }
-  if self.reselect_timer is Some(t) {
-    t.invalidate()
-    self.reselect_timer = None
-  }
   self.tally.close()
   self.card_root.dispose()
   self.card_surface.close()

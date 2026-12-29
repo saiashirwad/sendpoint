@@ -25,8 +25,7 @@ pub(open) trait Host {
   /// The name of the app in front, for the history; "" when unknown.
   fn front_app(Self) -> String
   fn bind_keys(Self, FixedArray[@core.Shortcut?]) -> Unit
-  fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
-  fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
+  fn schedule(Self, Double, () -> Unit) -> Unit
 }
 
 ///|
@@ -75,16 +74,6 @@ pub fn LiveHost::set_status_menu(
   status_menu : StatusMenu,
 ) -> Unit {
   self.status_menu = Some(status_menu)
-}
-
-///|
-pub fn LiveHost::render_status_menu(
-  self : LiveHost,
-  world : @core.World,
-) -> Unit {
-  if self.status_menu is Some(sm) {
-    sm.render(world)
-  }
 }
 
 ///|
@@ -229,11 +218,6 @@ pub impl Host for LiveHost with fn bind_keys(_self, keys) {
 }
 
 ///|
-pub impl Host for LiveHost with fn schedule_preview_expiry(self, _id, on_expire) {
-  self.timers.after(1.8, on_expire)
-}
-
-///|
-pub impl Host for LiveHost with fn schedule_toast_expiry(self, _id, on_expire) {
-  self.timers.after(4.0, on_expire)
+pub impl Host for LiveHost with fn schedule(self, seconds, f) {
+  self.timers.after(seconds, f)
 }

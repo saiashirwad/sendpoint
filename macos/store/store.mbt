@@ -45,7 +45,7 @@ pub struct Store {
 }
 
 ///|
-/// Something in the database or the old files that could not be used.
+/// Something in the database that could not be used.
 #derive(Eq, Debug)
 pub(all) struct Problem {
   /// One short line for the user.
@@ -60,7 +60,7 @@ pub struct Opened {
   record : @core.Record
   /// Past every note id the database mentions.
   next_note : Int64
-  /// There was no earlier Sendpoint on this Mac.
+  /// The database was just made.
   first_run : Bool
   /// Why the database cannot be used; `record` is then the defaults.
   failure : StoreError?
@@ -73,15 +73,9 @@ pub fn database_path(data_dir : String) -> String {
 }
 
 ///|
-/// Open the database in `data_dir`, making it on first use and importing the
-/// files from before it. `defaults` are the settings of a new user. Never
-/// raises: without a database the app still runs, and says it is not saving.
-pub fn Store::open(
-  data_dir~ : String,
-  config_path~ : String,
-  defaults~ : @core.Config,
-  now~ : Int64,
-) -> Opened {
+/// Open the database in `data_dir`, making it on first use. `defaults` are the
+/// settings of a new user. Never raises: without a database the app still runs, and says it is not saving.
+pub fn Store::open(data_dir~ : String, defaults~ : @core.Config) -> Opened {
   let problems : Array[Problem] = []
   let blank : @core.Record = {
     stacks: @core.Stack::default_all(),
@@ -92,15 +86,13 @@ pub fn Store::open(
     let db = open_database(data_dir)
     errdefer db.close()
     let opened = transact(db, () => {
+      let first_run = user_version(db) == 0
       migrate(db, migrations)
-      let first_run = import_legacy(
-        db,
-        data_dir~,
-        config_path~,
-        defaults~,
-        now~,
-        problems~,
-      )
+      if first_run {
+        for row in defaults.rows() {
+          put_setting(db, row)
+        }
+      }
       store.load(db, problems)
       (next_note_id(db), first_run)
     })
@@ -256,6 +248,20 @@ fn Store::write(
 }
 
 ///|
+fn put_setting(
+  db : @Sqlite3.Database,
+  row : (String, Json),
+) -> Unit raise StoreError {
+  ignore(
+    run(
+      db,
+      "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      [Text(row.0), Text(row.1.stringify())],
+    ),
+  )
+}
+
+///|
 /// Write the settings that changed since the last save.
 pub fn Store::save_config(
   self : Store,
@@ -265,13 +271,7 @@ pub fn Store::save_config(
     let saved = self.saved.config.rows()
     for row in config.rows() {
       if !saved.contains(row) {
-        ignore(
-          run(
-            db,
-            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [Text(row.0), Text(row.1.stringify())],
-          ),
-        )
+        put_setting(db, row)
       }
     }
   })

@@ -46,9 +46,6 @@ pub fn Target::passage(text : String) -> Target {
 pub(all) struct Draft {
   target : Target
   body : String
-  /// The excerpt detached from a `Free` draft, which `ReattachExcerpt` puts
-  /// back. Session-only: a saved note has no shadow.
-  shadow_quote : String?
   /// The id of the saved note reopened in this draft, which keeps it when
   /// committed; 0 for a new note.
   note_id : Int64
@@ -58,10 +55,9 @@ pub(all) struct Draft {
 pub fn Draft::new(
   target~ : Target = Free,
   body~ : String = "",
-  shadow_quote? : String,
   note_id~ : Int64 = 0L,
 ) -> Draft {
-  { target, body, shadow_quote, note_id, }
+  { target, body, note_id, }
 }
 
 ///|
@@ -402,7 +398,6 @@ pub(all) enum Event {
   AimElement(ElementAnchor)
   Quoted(String)
   SpeakUp(now_ms~ : Int64)
-  SpeakStopNow
   /// The dictate key went down on its own; `target_editable` is whether a
   /// text field has focus.
   DictateDown(now_ms~ : Int64, target_editable~ : Bool)
@@ -418,16 +413,12 @@ pub(all) enum Event {
   Final(take~ : Int32, heard~ : Bool, Array[String])
   VoiceFailed(take~ : Int32, VoiceFailure)
   Edit(String)
-  DetachExcerpt
-  ReattachExcerpt
   Commit
   Cancel
   Select(StackId)
   ToggleDrawer
   ToggleSettings
-  CloseOverlay
   EditNote(index~ : Int32, body~ : String)
-  DetachNoteExcerpt(index~ : Int32)
   DeleteNote(index~ : Int32)
   Paste(target_editable~ : Bool)
   /// What became of `PasteText`, by its id: the text went out, or nothing did.
@@ -455,7 +446,6 @@ pub(all) enum Event {
   RetryVoice
   EditVoiceSetup
   EditVoicePreview
-  DiscardVoicePreview
   PreviewElapsed(Int32)
   ToastElapsed(Int32)
 }

@@ -388,9 +388,7 @@ fn UnderlineView::layout_in(
   let lw = self.label_w()
   let f = @core.voice_tab_frame(state, anchor, label_w=lw, screen~)
   let h = f.h
-  self.tab.set_frame(
-    @CoreFoundation.CGRect::new(f.x - origin_x, f.y - origin_y, f.w, h),
-  )
+  self.tab.set_frame(rect_of(f.offset(-origin_x, -origin_y)))
   let radius = h * 0.5
   self.glass.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, f.w, h), radius)
   self.parts.set_frame(@CoreFoundation.CGRect::new(0.0, 0.0, f.w, h))
@@ -441,14 +439,12 @@ fn UnderlineView::layout_in(
 
 ///|
 /// Draw `state` at `anchor` inside a parent view (AppKit
-/// bottom-left coordinates) with a deterministic film-clock shimmer `phase`
-/// and `alpha`.
+/// bottom-left coordinates) with a deterministic film-clock shimmer `phase`.
 pub fn UnderlineView::update(
   self : UnderlineView,
   state : @core.Underline,
   anchor : @core.TabAnchor,
   phase~ : Double = 0.5,
-  alpha~ : Double = 1.0,
 ) -> Unit {
   ignore(self.apply_state(state, shimmer=false))
   // The parent view stands in for the screen.
@@ -467,10 +463,10 @@ pub fn UnderlineView::update(
       }
     }
     if self.ink.layer() is Some(layer) {
-      layer.set_opacity(alpha)
+      layer.set_opacity(1.0)
     }
   })
-  self.ink.set_hidden(alpha <= 0.001)
+  self.ink.set_hidden(false)
 }
 
 ///|
@@ -494,7 +490,6 @@ pub struct PassageUnderline {
   /// Offscreen shots only: a stand-in page drawn under the tab, and its
   /// rect in screen points.
   priv mut backdrop : (@AppKit.NSView, @core.PanelFrame)?
-  priv mut state : @core.Underline?
   /// Where the tab sits.
   priv mut anchor : @core.TabAnchor
   /// The visible frame of the screen the tab is on, picked when the anchor
@@ -514,7 +509,6 @@ pub fn PassageUnderline::new(timers : Timers, live~ : Bool) -> PassageUnderline 
     win: None,
     view: None,
     backdrop: None,
-    state: None,
     anchor: Floor,
     screen: { x: 0.0, y: 0.0, w: 0.0, h: 0.0, },
     shown: false,
@@ -531,26 +525,14 @@ pub fn PassageUnderline::is_shown(self : PassageUnderline) -> Bool {
 
 ///|
 pub fn PassageUnderline::state(self : PassageUnderline) -> @core.Underline? {
-  self.state
+  self.view.bind(v => v.state)
 }
 
 ///|
 fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
   guard self.win is None else { return }
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
-  let panel = @AppKit.NSPanel::alloc().init_with_content_rect(
-    rect,
-    style_mask=@AppKit.NSWindowStyleMask::borderless() |
-      @AppKit.NSWindowStyleMask::nonactivating_panel(),
-    backing=@AppKit.NSBackingStoreType::buffered(),
-    defer_=false,
-  )
-  panel.set_becomes_key_only_if_needed(true)
-  let win = panel.as_nswindow()
-  configure_floating_window(win)
-  let content = @AppKit.NSView::with_frame(rect)
-  content.set_wants_layer(true)
-  win.set_view(view=content)
+  let (win, content) = make_overlay_window(rect)
   let view = UnderlineView::new(live=self.live)
   view.set_theme(self.theme)
   view.ink.set_frame(rect)
@@ -560,7 +542,7 @@ fn PassageUnderline::ensure_window(self : PassageUnderline) -> Unit {
 }
 
 ///|
-/// The tab shakes once, as the notice pill used to (`@core.shake_offset`).
+/// The tab shakes once (`@core.shake_offset`).
 fn shake(layer : @QuartzCore.CALayer) -> Unit {
   let n = 12
   let values : Array[@Foundation.NSNumber] = []
@@ -598,7 +580,6 @@ pub fn PassageUnderline::set(
   self.ensure_window()
   guard self.view is Some(view) else { return }
   let moved = !self.shown || anchor != self.anchor
-  self.state = Some(state)
   if moved {
     self.anchor = anchor
     // Offscreen anchors and floor tabs must stay on the synthetic display.
@@ -618,7 +599,6 @@ pub fn PassageUnderline::set(
     self.layout()
   }
   if !self.shown {
-    self.layout()
     self.show()
   }
 }
@@ -630,7 +610,7 @@ pub fn PassageUnderline::move_to(
   line : @core.PanelFrame,
   reduce_motion~ : Bool,
 ) -> Unit {
-  if self.shown && self.state is Some(s) {
+  if self.shown && self.state() is Some(s) {
     self.set(s, Under(line), reduce_motion~)
   }
 }
@@ -640,7 +620,7 @@ pub fn PassageUnderline::move_to(
 fn PassageUnderline::layout(self : PassageUnderline) -> Unit {
   guard self.win is Some(win) &&
     self.view is Some(view) &&
-    self.state is Some(state) else {
+    self.state() is Some(state) else {
     return
   }
   let screen = self.screen
@@ -688,7 +668,6 @@ fn PassageUnderline::fade_out(self : PassageUnderline, s : Double) -> Unit {
     return
   }
   self.shown = false
-  self.state = None
   view.state = None
   self.gen += 1
   let gen = self.gen
@@ -724,7 +703,7 @@ pub fn PassageUnderline::nothing_heard(
   let gen = self.gen
   let fade_s = @core.nothing_heard_fade_ms / 1000.0
   self.timers.after(@core.nothing_heard_ms() / 1000.0 - fade_s, fn() {
-    if self.gen == gen && self.state is Some(Ended(_)) {
+    if self.gen == gen && self.state() is Some(Ended(_)) {
       self.fade_out(fade_s)
       let faded = self.gen
       self.timers.after(fade_s, fn() { if self.gen == faded { done() } })
@@ -795,7 +774,6 @@ pub fn PassageUnderline::capture_png(
 ///|
 pub fn PassageUnderline::close(self : PassageUnderline) -> Unit {
   self.shown = false
-  self.state = None
   if self.view is Some(view) {
     view.state = None
   }

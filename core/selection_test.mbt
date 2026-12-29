@@ -75,7 +75,7 @@ test "approx_underline_usable accepts normal elements and rejects bad rects" {
   }
   let screens = [primary, secondary]
   let usable = (line : @core.PanelFrame) => {
-    @core.approx_underline_usable(last_line=line, screens~)
+    @core.approx_underline_usable(last_line=line, source_h=line.h, screens~)
   }
   let usable_h = (line : @core.PanelFrame, source_h : Double) => {
     @core.approx_underline_usable(last_line=line, source_h~, screens~)
@@ -123,5 +123,7 @@ test "approx_underline_usable accepts normal elements and rejects bad rects" {
   assert_false(usable({ x: 1480.0, y: 500.0, w: 400.0, h: 20.0, }))
 
   // No screens -> unusable.
-  assert_false(@core.approx_underline_usable(last_line=word, screens=[]))
+  assert_false(
+    @core.approx_underline_usable(last_line=word, source_h=word.h, screens=[]),
+  )
 }

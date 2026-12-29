@@ -248,6 +248,9 @@ test "element anchors round-trip through their columns" {
   for el in [full, file] {
     let anchor : @core.Anchor = Element(el)
     assert_eq(anchor.columns().anchor(), Some(anchor))
+    // A stored quote keeps its edge spaces.
+    let passage : @core.Anchor = Passage("  \{el.label}\n ")
+    assert_eq(passage.columns().anchor(), Some(passage))
   }
 }
 

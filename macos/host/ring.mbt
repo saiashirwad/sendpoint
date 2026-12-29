@@ -195,35 +195,15 @@ pub fn ElementRing::new(timers : Timers, live~ : Bool) -> ElementRing {
 }
 
 ///|
-pub fn ElementRing::is_shown(self : ElementRing) -> Bool {
-  self.shown
-}
-
-///|
 fn ElementRing::ensure(self : ElementRing) -> RingParts {
   if self.parts is Some(p) {
     return p
   }
   let rect = @CoreFoundation.CGRect::new(0.0, 0.0, 28.0, 28.0)
-  let panel = @AppKit.NSPanel::alloc().init_with_content_rect(
-    rect,
-    style_mask=@AppKit.NSWindowStyleMask::borderless() |
-      @AppKit.NSWindowStyleMask::nonactivating_panel(),
-    backing=@AppKit.NSBackingStoreType::buffered(),
-    defer_=false,
-  )
-  panel.set_becomes_key_only_if_needed(true)
-  let win = panel.as_nswindow()
-  configure_floating_window(win)
-  let content = @AppKit.NSView::with_frame(rect)
-  content.set_wants_layer(true)
-  win.set_view(view=content)
+  let (win, content) = make_overlay_window(rect)
   let ink = make_passthrough_view(rect)
-  ink.set_autoresizing_mask(
-    @AppKit.NSAutoresizingMaskOptions::view_width_sizable() |
-    @AppKit.NSAutoresizingMaskOptions::view_height_sizable(),
-  )
   content.add_subview(ink)
+  ink.fill_superview()
   let hair = @QuartzCore.CAShapeLayer::new()
   hair.set_fill_color(None)
   hair.set_line_width(ring_hair_w)
@@ -320,15 +300,7 @@ fn ElementRing::layout(
       path.with_raw(fn(raw) { p.hair.set_path(Some(raw)) })
     }
   })
-  p.chip.set_frame(
-    @CoreFoundation.CGRect::new(
-      chip_f.x - x0,
-      chip_f.y - y0,
-      chip_f.w,
-      chip_f.h,
-    ),
-    chip_h * 0.5,
-  )
+  p.chip.set_frame(rect_of(chip_f.offset(-x0, -y0)), chip_h * 0.5)
   let lw = (chip_f.w - chip_pad_x * 2.0 + 4.0).max(0.0)
   p.label
   .as_nsview()

@@ -172,13 +172,9 @@ pub fn[H : Host] AppController::perform_effect(
       self.render()
     }
     ExpirePreview(n) =>
-      self.host.schedule_preview_expiry(n, fn() {
-        self.send(@core.PreviewElapsed(n))
-      })
+      self.host.schedule(1.8, fn() { self.send(@core.PreviewElapsed(n)) })
     ExpireToast(n) =>
-      self.host.schedule_toast_expiry(n, fn() {
-        self.send(@core.ToastElapsed(n))
-      })
+      self.host.schedule(4.0, fn() { self.send(@core.ToastElapsed(n)) })
   }
 }
 
@@ -234,7 +230,7 @@ pub fn[H : Host] AppController::handle_ui_out(
 ) -> Unit {
   match out {
     Core(ev) => self.send(ev)
-    OpenMicSettings => open_microphone_settings()
+    OpenMicSettings => open_privacy_settings("Microphone")
     RecordingShortcut(_) => ()
   }
 }

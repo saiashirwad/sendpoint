@@ -394,23 +394,12 @@ pub fn plan_transition(
 pub let speech_floor : Double = 0.2
 
 ///|
-/// Noise gate for voice input: levels at or below `floor` become 0, the rest
+/// Noise gate for voice input: levels at or below `speech_floor` become 0, the rest
 /// is rescaled to 0..1, so silence draws a perfectly flat line.
-pub fn gate_level(level : Double, floor~ : Double = speech_floor) -> Double {
-  if level <= floor || floor >= 1.0 {
+pub fn gate_level(level : Double) -> Double {
+  if level <= speech_floor {
     0.0
   } else {
-    clamp01((level - floor) / (1.0 - floor))
-  }
-}
-
-///|
-/// Display amplitude for a gated level: a gentle boost so ordinary speech
-/// fills most of the range (0 stays 0, 1 stays 1).
-pub fn speech_amp(gated : Double) -> Double {
-  if gated <= 0.0 {
-    0.0
-  } else {
-    clamp01(@math.pow(gated, 0.6) * 1.15)
+    clamp01((level - speech_floor) / (1.0 - speech_floor))
   }
 }

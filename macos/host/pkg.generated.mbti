@@ -41,8 +41,6 @@ pub fn element_tab_line(@core.ElementAnchor, screens~ : Array[@core.PanelFrame])
 
 pub fn history_menu(@core.Config, on_event~ : (@core.Event) -> Unit, on_dialog~ : (MenuDialog) -> Unit, subs~ : Array[@Objc2Runtime.Subscription]) -> @AppKit.NSMenu
 
-pub fn legacy_config_path() -> String
-
 pub fn mkdir_p(String) -> Unit raise IoError
 
 pub fn mkdtemp(String) -> String raise IoError
@@ -55,9 +53,7 @@ pub let note_inset : Double
 
 pub fn now_ms() -> Int64
 
-pub fn open_accessibility_settings() -> Unit
-
-pub fn open_microphone_settings() -> Unit
+pub fn open_privacy_settings(String) -> Unit
 
 pub fn panel_corner_radius(Double) -> Double
 
@@ -69,8 +65,6 @@ pub fn pointer_ax_point() -> (Double, Double)
 
 pub fn preferences_menu(@core.Config, on_event~ : (@core.Event) -> Unit, on_dialog~ : (MenuDialog) -> Unit, subs~ : Array[@Objc2Runtime.Subscription]) -> @AppKit.NSMenu
 
-pub fn rail_query_counts() -> (Int32, Int32)
-
 pub fn rail_wanted(@core.World) -> Bool
 
 pub fn read_text_file(String) -> String?
@@ -78,8 +72,6 @@ pub fn read_text_file(String) -> String?
 pub fn register_glass_view(@UiAppKit.AppKitSurface, live~ : Bool) -> Unit
 
 pub fn replacements_alert(String, problem~ : String?) -> (@AppKit.NSAlert, @AppKit.NSTextView)
-
-pub fn reset_rail_query_counts() -> Unit
 
 pub fn rm_rf(String) -> Unit
 
@@ -91,14 +83,10 @@ pub fn system_theme() -> @ui.Theme
 
 pub fn unbezel_slip_fields(@UiAppKit.AppKitSurface) -> Unit
 
-pub fn write_text_atomic(String, String) -> Unit raise IoError
-
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror IoError {
-  EmptyPath
   MkdirFailed(String)
-  WriteFailed(String)
 }
 pub impl Show for IoError
 
@@ -136,7 +124,6 @@ pub fn EdgeTally::stage_editing_slip(Self, Int32?) -> Unit
 pub fn EdgeTally::state(Self) -> @core.Tally?
 pub fn EdgeTally::sync(Self, @core.World, reduce_motion~ : Bool) -> Unit
 pub fn EdgeTally::tab_frame(Self) -> @core.PanelFrame
-pub fn EdgeTally::trigger_undo(Self) -> Unit
 
 pub struct ElementRing {
   // private fields
@@ -144,7 +131,6 @@ pub struct ElementRing {
 pub fn ElementRing::capture_png(Self, String) -> Bool
 pub fn ElementRing::close(Self) -> Unit
 pub fn ElementRing::hide(Self) -> Unit
-pub fn ElementRing::is_shown(Self) -> Bool
 pub fn ElementRing::new(Timers, live~ : Bool) -> Self
 pub fn ElementRing::show(Self, @core.ElementAnchor) -> Unit
 pub fn ElementRing::show_seeking(Self, @CoreFoundation.CGPoint) -> Unit
@@ -157,7 +143,6 @@ pub fn GlassView::new(live~ : Bool, material? : @ui.Material, theme? : @ui.Theme
 pub fn GlassView::set_frame(Self, @CoreFoundation.CGRect, Double) -> Unit
 pub fn GlassView::set_lit(Self, Bool) -> Unit
 pub fn GlassView::set_material(Self, @ui.Material) -> Unit
-pub fn GlassView::set_opacity(Self, Double) -> Unit
 pub fn GlassView::set_shadow(Self, Bool) -> Unit
 pub fn GlassView::set_theme(Self, @ui.Theme) -> Unit
 pub fn GlassView::view(Self) -> @AppKit.NSView
@@ -169,7 +154,6 @@ pub fn LiveHost::copy_selection(Self, (String) -> Unit) -> Unit
 pub fn LiveHost::new(Timers) -> Self
 pub fn LiveHost::on_speech(Self, (@core.Event) -> Unit) -> Unit
 pub fn LiveHost::prepare_speech(Self, @SpeechCore.VoiceModel, download? : Bool) -> Unit
-pub fn LiveHost::render_status_menu(Self, @core.World) -> Unit
 pub fn LiveHost::set_panels(Self, Panels) -> Unit
 pub fn LiveHost::set_status_menu(Self, StatusMenu) -> Unit
 pub impl Host for LiveHost
@@ -187,7 +171,6 @@ pub fn NoteEditor::destroy(Self) -> Unit
 pub fn NoteEditor::focus(Self, @AppKit.NSWindow) -> Unit
 pub fn NoteEditor::layout_fill(Self) -> Unit
 pub fn NoteEditor::set_editable(Self, Bool) -> Unit
-pub fn NoteEditor::set_font_size(Self, Double) -> Unit
 pub fn NoteEditor::set_placeholder(Self, String) -> Unit
 pub fn NoteEditor::set_theme(Self, @ui.Theme) -> Unit
 pub fn NoteEditor::set_value(Self, String) -> Unit
@@ -200,30 +183,19 @@ pub fn Panels::capture_tally_png(Self, String) -> Bool
 pub fn Panels::capture_underline_png(Self, String) -> Bool
 pub fn Panels::card_shown(Self) -> Bool
 pub fn Panels::card_surface(Self) -> @UiAppKit.AppKitSurface
-pub fn Panels::click_tally_undo(Self) -> Unit
 pub fn Panels::close(Self) -> Unit
 pub fn Panels::flush(Self) -> Unit
-pub fn Panels::flush_slips(Self) -> Unit
 pub fn Panels::follow_appearance(Self) -> Unit
 pub fn Panels::force_theme(Self, @ui.Theme) -> Unit
 pub fn Panels::handle_preview_click(Self, inside_preview~ : Bool) -> Bool
-pub fn Panels::measure_motion_cost(Self, frames? : Int32) -> (Double, Double, Double)
 pub fn Panels::new(@AppKit.NSApplication, emit~ : (@ui.Out) -> Unit, on_meter_tick? : (Double) -> Unit, offscreen? : Bool) -> Self
 pub fn Panels::render(Self, @core.World) -> Unit
-pub fn Panels::ring_shown(Self) -> Bool
 pub fn Panels::send_card(Self, @ui.CardMsg) -> Unit
-pub fn Panels::send_slips(Self, @ui.CardMsg) -> Unit
-pub fn Panels::slips_frame(Self) -> @core.PanelFrame
-pub fn Panels::slips_shown(Self) -> Bool
-pub fn Panels::slips_surface(Self) -> @UiAppKit.AppKitSurface?
 pub fn Panels::stage_backdrop(Self, @AppKit.NSView, @core.PanelFrame) -> Unit
-pub fn Panels::stage_editing_slip(Self, Int32?) -> Unit
 pub fn Panels::stage_element_ring(Self, @core.PanelFrame, String, screen~ : @core.PanelFrame, backdrop? : (@AppKit.NSView, @core.PanelFrame)) -> Unit
 pub fn Panels::stage_passage(Self, Double?, last_line? : @core.PanelFrame, approximate? : Bool) -> Unit
 pub fn Panels::stage_tally_backdrop(Self, @AppKit.NSView, @core.PanelFrame, screen~ : @core.PanelFrame) -> Unit
-pub fn Panels::tally_frame(Self) -> @core.PanelFrame
-pub fn Panels::tally_shown(Self) -> Bool
-pub fn Panels::tally_state(Self) -> @core.Tally?
+pub fn Panels::tally(Self) -> EdgeTally
 pub fn Panels::underline_state(Self) -> @core.Underline?
 pub fn Panels::voice_dot_opacity(Self) -> Double?
 
@@ -247,12 +219,8 @@ pub struct SelectionRail {
   // private fields
 }
 pub fn SelectionRail::awaiting_exact(Self) -> Bool
-pub fn SelectionRail::bounds(Self) -> @core.PanelFrame?
 pub fn SelectionRail::capture(Self, allow_enhanced_ui? : Bool) -> Unit
 pub fn SelectionRail::clear(Self) -> Unit
-pub fn SelectionRail::close(Self) -> Unit
-pub fn SelectionRail::has_geometry(Self) -> Bool
-pub fn SelectionRail::is_approximate(Self) -> Bool
 pub fn SelectionRail::last_line(Self) -> @core.PanelFrame?
 pub fn SelectionRail::new() -> Self
 pub fn SelectionRail::refresh(Self) -> Bool
@@ -269,7 +237,7 @@ pub struct TallyView {
 pub fn TallyView::hide(Self) -> Unit
 pub fn TallyView::new(on_undo? : () -> Unit, live? : Bool) -> Self
 pub fn TallyView::set_theme(Self, @ui.Theme) -> Unit
-pub fn TallyView::update(Self, @core.Tally, screen~ : @core.PanelFrame, pop_t? : Double, alpha? : Double) -> @core.PanelFrame
+pub fn TallyView::update(Self, @core.Tally, screen~ : @core.PanelFrame, pop_t? : Double) -> @core.PanelFrame
 pub fn TallyView::view(Self) -> @AppKit.NSView
 
 pub struct Timers {
@@ -286,7 +254,7 @@ pub struct UnderlineView {
 pub fn UnderlineView::hide(Self) -> Unit
 pub fn UnderlineView::new(live? : Bool) -> Self
 pub fn UnderlineView::set_theme(Self, @ui.Theme) -> Unit
-pub fn UnderlineView::update(Self, @core.Underline, @core.TabAnchor, phase? : Double, alpha? : Double) -> Unit
+pub fn UnderlineView::update(Self, @core.Underline, @core.TabAnchor, phase? : Double) -> Unit
 pub fn UnderlineView::view(Self) -> @AppKit.NSView
 
 // Type aliases
@@ -306,6 +274,5 @@ pub(open) trait Host {
   fn begin_dictation(Self) -> Bool
   fn front_app(Self) -> String
   fn bind_keys(Self, FixedArray[@Hotkeys.Shortcut?]) -> Unit
-  fn schedule_preview_expiry(Self, Int32, () -> Unit) -> Unit
-  fn schedule_toast_expiry(Self, Int32, () -> Unit) -> Unit
+  fn schedule(Self, Double, () -> Unit) -> Unit
 }

@@ -313,7 +313,7 @@ pub fn voice_tab_bar_heights(levels : Array[Double]) -> Array[Double] {
   let start = levels.length() - n
   Array::makei(n, fn(k) {
     let i = start + k
-    let v = if i >= 0 { clamp01(gate_level(levels[i])) } else { 0.0 }
+    let v = if i >= 0 { gate_level(levels[i]) } else { 0.0 }
     lerp(voice_tab_bar_min_h, voice_tab_bar_max_h, v)
   })
 }

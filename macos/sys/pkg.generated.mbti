@@ -20,7 +20,7 @@ pub fn sp_frontmost_pid() -> Int32
 
 pub fn sp_keys_bind(FixedArray[@Hotkeys.Shortcut?]) -> Unit
 
-pub fn sp_on_native_event((NativeEvent) -> Unit) -> Unit
+pub fn sp_on_hotkey((@core.Action, Bool) -> Unit) -> Unit
 
 pub fn sp_own_pid() -> Int32
 
@@ -33,10 +33,6 @@ pub fn speech_marks(ArrayView[Int32]) -> Array[Int32]
 // Errors
 
 // Types and methods
-pub(all) enum NativeEvent {
-  Hotkey(action~ : @core.Action, down~ : Bool)
-  KeyProblem(String)
-}
 
 // Type aliases
 

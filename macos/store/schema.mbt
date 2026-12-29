@@ -61,6 +61,7 @@ let migrations : ReadOnlyArray[String] = [
     #|  found INTEGER NOT NULL
     #|);
   ),
+  "DROP TABLE imports",
 ]
 
 ///|

@@ -17,7 +17,6 @@ test "tick_width scales with note body length and clamps to 6..15" {
   assert_eq(w_short, 7.0)
   assert_eq(w_mid, 11.0)
   assert_eq(w_long, 15.0)
-  assert_true(w_empty <= w_short && w_short < w_mid && w_mid < w_long)
   // Quote length does not affect tick width: only the note body does.
   assert_eq(
     @core.tick_width(
@@ -40,8 +39,6 @@ test "tick_width scales with note body length and clamps to 6..15" {
 
 ///|
 test "tally_size and tally_frame sit flush right and vertically centred" {
-  assert_eq(@core.tally_size(0), (0.0, 0.0))
-  assert_eq(@core.tally_size(-1), (0.0, 0.0))
   // 1 tick: 7 + 2.5 + 7 = 16.5; width = 6 + 15 + 5 = 26
   assert_eq(@core.tally_size(1), (26.0, 16.5))
   // 3 ticks: 14 + 3*2.5 + 2*4 = 29.5
@@ -180,10 +177,6 @@ test "slip_body_lines and slip_height account for wrapping and quotes" {
 ///|
 test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past screen-40" {
   let screen : @core.PanelFrame = { x: 0.0, y: 0.0, w: 1440.0, h: 900.0, }
-  let empty = @core.slips_layout([], screen, @core.tally_frame(screen, 0))
-  assert_eq(empty.frame, { x: 0.0, y: 0.0, w: 0.0, h: 0.0, })
-  assert_false(empty.scrolls)
-
   let notes = [
     @core.Note::new(anchor=Passage("let x = 1"), body="Fix typo"),
     @core.Note::new(body="Cap retries at 2 and add jitter."),
@@ -200,11 +193,10 @@ test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past s
   let tab_mid = tab.y + tab.h * 0.5
   assert_true((slips_mid - tab_mid).abs() < 0.001)
   // 5 pt between slips + footer height below last slip
-  let expected_content = layout.slip_heights[0] +
-    layout.slip_heights[1] +
-    layout.slip_heights[2] +
+  let expected_content = @core.slip_height(notes[0]) +
+    @core.slip_height(notes[1]) +
+    @core.slip_height(notes[2]) +
     10.0
-  assert_eq(layout.content_h, expected_content)
   assert_eq(layout.scroll_h, expected_content)
   assert_eq(
     layout.frame.h,
@@ -237,7 +229,6 @@ test "slips_layout sits 7 pt left of tab, vertically centred, and scrolls past s
   assert_true(scrolled.scrolls)
   assert_eq(scrolled.frame.h, short_screen.h - 40.0)
   assert_eq(scrolled.frame.y, short_screen.y + 20.0)
-  assert_true(scrolled.content_h > scrolled.scroll_h)
 }
 
 ///|

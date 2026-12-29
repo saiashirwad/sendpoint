@@ -17,7 +17,6 @@ import {
   "opraying/objc2/AppKit",
   "opraying/objc2/CoreFoundation",
   "opraying/objc2/Foundation",
-  "opraying/objc2/Objc2Runtime",
   "opraying/objc2/Sqlite3",
   "opraying/ui/Ui",
   "opraying/ui-native/UiNative",

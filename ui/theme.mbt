@@ -7,7 +7,7 @@
 using @Colors {type Color}
 
 ///|
-/// Sendpoint follows the system appearance. Light is Ceramic Light, where
+/// The Appearance setting picks one, or follows the system. Light is Ceramic Light, where
 /// everything is light (smoked glass turns to a pale frost). Dark is the same
 /// set of materials cast dark: charcoal ceramic, smoked glass, bone type.
 #derive(Eq, Debug)

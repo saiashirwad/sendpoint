@@ -143,12 +143,8 @@ pub fn tally_should_pop(
 }
 
 ///|
-/// Size `(width, height)` of the tally tab for `count` ticks (`(0, 0)` when
-/// `count <= 0`).
+/// Size `(width, height)` of the tally tab for `count` ticks.
 pub fn tally_size(count : Int32) -> (Double, Double) {
-  if count <= 0 {
-    return (0.0, 0.0)
-  }
   let n = count.to_double()
   let h = 2.0 * tally_pad_y +
     n * tally_tick_h +
@@ -217,11 +213,7 @@ pub let slips_open_delay_ms : Double = 150.0
 pub let slips_close_delay_ms : Double = 300.0
 
 ///|
-/// Corner radius and padding of one slip card (the padding clears the
-/// ceramic lip).
-pub let slip_radius : Double = 8.0
-
-///|
+/// Padding of one slip card (it clears the ceramic lip).
 pub let slip_pad_top : Double = 10.0
 
 ///|
@@ -263,9 +255,6 @@ pub let slip_clear_h : Double = 22.0
 ///|
 /// Estimated wrapped line count of a slip body in `slip_text_width`.
 pub fn slip_body_lines(body : String) -> Int32 {
-  if body.is_empty() {
-    return 1
-  }
   let max_c = slip_body_chars_per_line
   let mut total_lines : Int32 = 0
   for para in body.split("\n") {
@@ -284,26 +273,16 @@ pub fn slip_body_lines(body : String) -> Int32 {
         }
         continue
       }
-      if col == 0 {
-        if wlen <= max_c {
-          col = wlen
-        } else {
-          let extra = (wlen - 1) / max_c
-          para_lines += extra
-          col = wlen - extra * max_c
+      if col > 0 {
+        if col + 1 + wlen <= max_c {
+          col += 1 + wlen
+          continue
         }
-      } else if col + 1 + wlen <= max_c {
-        col += 1 + wlen
-      } else {
         para_lines += 1
-        if wlen <= max_c {
-          col = wlen
-        } else {
-          let extra = (wlen - 1) / max_c
-          para_lines += extra
-          col = wlen - extra * max_c
-        }
       }
+      let extra = (wlen - 1) / max_c
+      para_lines += extra
+      col = wlen - extra * max_c
     }
     total_lines += para_lines
   }
@@ -334,12 +313,8 @@ pub(all) struct SlipsLayout {
   frame : PanelFrame
   /// Height of the slips list viewport inside the column.
   scroll_h : Double
-  /// Natural height of all slips stacked with `slips_item_gap` (before clamping).
-  content_h : Double
   /// Whether the column exceeds `screen.h - 40` and scrolls.
   scrolls : Bool
-  /// Height of each slip, in note order.
-  slip_heights : Array[Double]
 }
 
 ///|
@@ -351,16 +326,6 @@ pub fn slips_layout(
   screen : PanelFrame,
   tab : PanelFrame,
 ) -> SlipsLayout {
-  let zero : PanelFrame = { x: 0.0, y: 0.0, w: 0.0, h: 0.0, }
-  if notes.is_empty() {
-    return {
-      frame: zero,
-      scroll_h: 0.0,
-      content_h: 0.0,
-      scrolls: false,
-      slip_heights: [],
-    }
-  }
   let slip_heights = notes.map(slip_height)
   let mut content_h = 0.0
   for i in 0..<slip_heights.length() {
@@ -380,13 +345,7 @@ pub fn slips_layout(
   let min_y = screen.y + slips_screen_margin_y
   let max_y = (screen.y + screen.h - slips_screen_margin_y - col_h).max(min_y)
   let y = (tab_mid_y - col_h * 0.5).max(min_y).min(max_y)
-  {
-    frame: { x, y, w: slips_width, h: col_h, },
-    scroll_h,
-    content_h,
-    scrolls,
-    slip_heights,
-  }
+  { frame: { x, y, w: slips_width, h: col_h, }, scroll_h, scrolls, }
 }
 
 ///|

@@ -104,3 +104,18 @@ test "replacements as editable text" {
     Err("Line 1: a quote is not closed"),
   )
 }
+
+///|
+test "an empty passage is a free note" {
+  assert_eq(@core.Anchor::passage(""), Free)
+  assert_eq(@core.Anchor::passage("x"), Passage("x"))
+}
+
+///|
+test "Config::set is newest wins and clears the action it displaced" {
+  let sc = @core.Shortcut::parse("cmd+e")
+  let next = @core.Config::default().set(Note, Some(sc))
+  assert_eq(next.key(Note), Some(sc))
+  assert_eq(next.key(Speak), None)
+  assert_eq(next.set(Note, None).key(Note), None)
+}

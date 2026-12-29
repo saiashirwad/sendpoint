@@ -46,7 +46,6 @@ test "a kept take has raw and final text, its passage and its note" {
   let (w, effects) = logs(spoken, start=recording())
   assert_eq(effects, [
     @core.LogTake({
-      take: 1,
       model: ParakeetEn,
       dest: IntoStack,
       heard: true,
@@ -73,7 +72,7 @@ test "a split take links each spoken part to its own note" {
       SpeakUp(now_ms=100L),
       Reselect(selection="second", frame=50),
       Reselect(selection="third", frame=90),
-      SpeakStopNow,
+      SpeakDown(selection="", now_ms=200L, aim=Off),
       Final(take=1, heard=true, ["One.", "", "Three."]),
     ],
     start=recording(),
@@ -141,7 +140,6 @@ test "note events follow a note from spoken to undone" {
   let after = fn(events : Array[@core.Event]) { logs(events, start=w).1 }
   assert_eq(after([EditNote(index=0, body="x")]), [LogNotes(Edited, [1L])])
   assert_eq(after([DeleteNote(index=0)]), [LogNotes(Deleted, [1L])])
-  assert_eq(after([DiscardVoicePreview]), [LogNotes(Deleted, [1L])])
   assert_eq(after([Paste(target_editable=false)]), [LogNotes(Copied, [1L])])
   let id = w.toast_seq + 1
   let paste = @core.Event::Paste(target_editable=true)

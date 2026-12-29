@@ -252,11 +252,10 @@ test "follow_skip_ticks backs off slow queries up to follow_max_skip" {
   assert_eq(@core.follow_skip_ticks(-0.1, period_s=0.25), 0)
   // 40 ms query at 0.25 s period -> skip 3 ticks (~1 s interval, <5% CPU).
   assert_eq(@core.follow_skip_ticks(0.04, period_s=0.25), 3)
-  // 1 s query -> skip 80 ticks (20 s interval, <5% CPU); previously capped at 20.
+  // 1 s query -> skip 80 ticks (20 s interval, <5% CPU).
   assert_eq(@core.follow_skip_ticks(1.0, period_s=0.25), 80)
   // Very slow queries clamp at follow_max_skip (240 ticks = 60 s).
-  assert_eq(@core.follow_skip_ticks(10.0, period_s=0.25), @core.follow_max_skip)
-  assert_eq(@core.follow_max_skip, 240)
+  assert_eq(@core.follow_skip_ticks(10.0, period_s=0.25), 240)
 }
 
 ///|
@@ -353,12 +352,4 @@ test "noise gate flattens silence and rescales speech" {
   assert_true(near(@core.gate_level(@core.speech_floor), 0.0))
   assert_true(near(@core.gate_level(1.0), 1.0))
   assert_true(near(@core.gate_level(0.6), 0.5))
-  assert_true(near(@core.gate_level(0.5, floor=0.0), 0.5))
-}
-
-///|
-test "speech_amp keeps silence flat and boosts speech" {
-  assert_eq(@core.speech_amp(0.0), 0.0)
-  assert_true(@core.speech_amp(0.3) > 0.3)
-  assert_eq(@core.speech_amp(1.0), 1.0)
 }

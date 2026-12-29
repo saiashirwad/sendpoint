@@ -4,7 +4,7 @@
 
 ///|
 /// Format notes for pasting/exporting as clean Markdown.
-pub fn compose(notes : Array[Note]) -> String {
+pub fn export_markdown(notes : Array[Note]) -> String {
   notes
   .map(fn(note) {
     let head = match note.anchor {
@@ -25,10 +25,4 @@ fn blockquote(quote : String) -> String {
   .split("\n")
   .map(fn(line) { if line.is_empty() { ">" } else { "> \{line}" } })
   .join("\n")
-}
-
-///|
-/// Format notes for clipboard paste.
-pub fn export_markdown(notes : Array[Note]) -> String {
-  compose(notes)
 }

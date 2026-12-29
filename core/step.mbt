@@ -19,7 +19,7 @@ fn joined(body : String, spoken : String) -> String {
 
 ///|
 fn fill_quote_if_empty(draft : Draft, text : String) -> Draft? {
-  if draft.target is Free && draft.shadow_quote is None {
+  if draft.target is Free {
     Some({ ..draft, target: Target::passage(text), })
   } else {
     None
@@ -59,6 +59,21 @@ fn draft_to_note(draft : Draft) -> Note {
 }
 
 ///|
+/// Show a brief notice, and close it after its time.
+fn show_notice(
+  w : World,
+  message : String,
+  effects : Array[Effect],
+) -> (World, Array[Effect]) {
+  let next_seq = w.toast_seq + 1
+  effects.push(ExpirePreview(next_seq))
+  (
+    { ..w, toast_seq: next_seq, mode: Notice(message, notice_id=next_seq), },
+    effects,
+  )
+}
+
+///|
 fn perform_paste(
   w : World,
   draft_opt : Draft?,
@@ -72,22 +87,15 @@ fn perform_paste(
   let cur = w1.active_stack()
   guard !cur.notes.is_empty() else { return (w1, []) }
   let md = export_markdown(cur.notes)
-  let next_seq = w1.toast_seq + 1
   if !target_editable {
     let effs : Array[Effect] = if committed {
-      [CopyText(md), Save, ExpirePreview(next_seq)]
+      [CopyText(md), Save]
     } else {
-      [CopyText(md), ExpirePreview(next_seq)]
+      [CopyText(md)]
     }
-    return (
-      {
-        ..w1,
-        toast_seq: next_seq,
-        mode: Notice(no_text_field_copied, notice_id=next_seq),
-      },
-      effs,
-    )
+    return show_notice(w1, no_text_field_copied, effs)
   }
+  let next_seq = w1.toast_seq + 1
   let undo : Undo = {
     stack: w1.active,
     notes: cur.notes.copy(),
@@ -114,12 +122,27 @@ fn World::sending(self : World) -> Bool {
 }
 
 ///|
-/// Preserve pending notes if another save runs before paste delivery.
-pub fn World::persisted_stacks(self : World) -> FixedArray[Stack] {
-  guard self.undo is Some(undo) && undo.sending is Some(_) else {
-    return self.record.stacks
+/// The saved note reopened in the draft, as it reads now.
+fn World::reopened_note(self : World) -> Note? {
+  guard self.mode.draft() is Some(d) && d.note_id != 0L && d.has_content() else {
+    return None
   }
-  put_back(self, undo).record.stacks
+  Some(draft_to_note(d))
+}
+
+///|
+/// The queues to save: also the notes of a paste still on its way and the note
+/// reopened in the draft, so quitting loses neither.
+pub fn World::persisted_stacks(self : World) -> FixedArray[Stack] {
+  let w = if self.undo is Some(undo) && undo.sending is Some(_) {
+    put_back(self, undo)
+  } else {
+    self
+  }
+  match self.reopened_note() {
+    Some(note) => w.keep_notes([note]).record.stacks
+    None => w.record.stacks
+  }
 }
 
 ///|
@@ -141,22 +164,21 @@ fn refusal_notice(
   kept : String,
 ) -> (World, Array[Effect]) {
   guard w.mode.is_resting() else { return (w, []) }
-  let next_seq = w.toast_seq + 1
-  (
-    {
-      ..w,
-      toast_seq: next_seq,
-      mode: Notice("\{refusal_reason(why)} — \{kept}", notice_id=next_seq),
-    },
-    [ExpirePreview(next_seq)],
-  )
+  show_notice(w, "\{refusal_reason(why)} — \{kept}", [])
 }
 
 ///|
-fn perform_clear(w : World) -> (World, Array[Effect]) {
-  guard !w.sending() else { return (w, []) }
+/// Empty the active queue. Like a paste, it takes an open draft along, so undo
+/// brings that back too.
+fn perform_clear(w : World, draft : Draft?) -> (World, Array[Effect]) {
+  guard !w.sending() && !w.active_stack().notes.is_empty() else {
+    return (w, [])
+  }
+  let w = match draft {
+    Some(d) if d.has_content() => w.keep_notes([draft_to_note(d)])
+    _ => w
+  }
   let cur = w.active_stack()
-  guard !cur.notes.is_empty() else { return (w, []) }
   let undo : Undo = {
     stack: w.active,
     notes: cur.notes.copy(),
@@ -190,17 +212,7 @@ fn handle_final(
   let cleaned = parts.map(fn(p) { transcript_text(p, heard~, w.record.config) })
   let kept = cleaned.filter(fn(p) { !trimmed(p).is_empty() })
   let notice = fn(message : String, effects : Array[Effect]) {
-    let next_seq = w.toast_seq + 1
-    effects.push(ExpirePreview(next_seq))
-    (
-      {
-        ..w,
-        toast_seq: next_seq,
-        mode: Notice(message, notice_id=next_seq),
-        meter: Meter::empty(),
-      },
-      effects,
-    )
+    show_notice({ ..w, meter: Meter::empty(), }, message, effects)
   }
   // A saved note starts a preview of itself: its place is in the active queue.
   let preview = fn(notes : Array[Note]) {
@@ -281,17 +293,7 @@ fn handle_voice_failure(
   guard take == w.take else { return (w, []) }
   let voice = Unavailable(failure.message())
   if dest != IntoNote {
-    let next_seq = w.toast_seq + 1
-    (
-      {
-        ..w,
-        voice,
-        toast_seq: next_seq,
-        mode: Notice(failure.message(), notice_id=next_seq),
-        meter: Meter::empty(),
-      },
-      [ExpirePreview(next_seq)],
-    )
+    show_notice({ ..w, voice, meter: Meter::empty(), }, failure.message(), [])
   } else {
     (
       {
@@ -323,13 +325,14 @@ fn start_take(
   draft : Draft,
   dest : VoiceDest,
   down_ms : Int64,
+  latched~ : Bool = false,
 ) -> (World, Array[Effect]) {
   let next_take = w.take + 1
   (
     {
       ..w,
       take: next_take,
-      mode: Recording(draft, closed=[], dest~, latched=false, down_ms~),
+      mode: Recording(draft, closed=[], dest~, latched~, down_ms~),
       meter: Meter::empty(),
     },
     [MicStart(take=next_take)],
@@ -374,19 +377,7 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
     DictateDown(now_ms~, target_editable~) =>
       if w.voice != Ready {
         let (voice, effs) = voice_load(w)
-        let next_seq = w.toast_seq + 1
-        effs.push(ExpirePreview(next_seq))
-        Some(
-          (
-            {
-              ..w,
-              voice,
-              toast_seq: next_seq,
-              mode: Notice(voice.label(), notice_id=next_seq),
-            },
-            effs,
-          ),
-        )
+        Some(show_notice({ ..w, voice, }, voice.label(), effs))
       } else {
         Some(
           start_take(w, Draft::new(), IntoApp(editable=target_editable), now_ms),
@@ -410,14 +401,13 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
         ),
       )
     Paste(target_editable~) => Some(perform_paste(w, None, target_editable))
-    Clear => Some(perform_clear(w))
+    Clear => Some(perform_clear(w, None))
     Cancel if w.mode != Idle => Some(({ ..w, mode: Idle, }, []))
     EditVoicePreview =>
       match (w.mode, w.preview_note()) {
         (VoicePreview(stack~, index~, ..), Some(note)) => {
-          let (updated_stack, removed) = w.stack(stack).remove_note(index)
+          let (updated_stack, _) = w.stack(stack).remove_note(index)
           let next_w = w.with_stack(stack, fn(_) { updated_stack })
-          let effs = if removed is Some(_) { [Save] } else { [] }
           let target = match note.anchor {
             Passage(q) => Target::Passage(q)
             Element(el) => Target::Element(el)
@@ -431,21 +421,11 @@ fn step_resting(w : World, event : Event) -> (World, Array[Effect])? {
                 active: stack,
                 mode: Drafting(draft, queue_open=false, view=Capture),
               },
-              effs,
+              [Save],
             ),
           )
         }
         (VoicePreview(..), None) => Some(({ ..w, mode: Idle, }, []))
-        _ => None
-      }
-    DiscardVoicePreview =>
-      match w.mode {
-        VoicePreview(stack~, index~, ..) => {
-          let (updated_stack, removed) = w.stack(stack).remove_note(index)
-          let next_w = w.with_stack(stack, fn(_) { updated_stack })
-          let effs = if removed is Some(_) { [Save] } else { [] }
-          Some(({ ..next_w, mode: Idle, }, effs))
-        }
         _ => None
       }
     PreviewElapsed(id) =>
@@ -499,42 +479,6 @@ fn step_drafting(
           [],
         ),
       )
-    DetachExcerpt =>
-      if draft.target is Passage(q) {
-        Some(
-          (
-            {
-              ..w,
-              mode: Drafting(
-                { ..draft, target: Free, shadow_quote: Some(q), },
-                queue_open~,
-                view~,
-              ),
-            },
-            [],
-          ),
-        )
-      } else {
-        Some((w, []))
-      }
-    ReattachExcerpt =>
-      if draft.target is Free && draft.shadow_quote is Some(q) {
-        Some(
-          (
-            {
-              ..w,
-              mode: Drafting(
-                { ..draft, target: Passage(q), shadow_quote: None, },
-                queue_open~,
-                view~,
-              ),
-            },
-            [],
-          ),
-        )
-      } else {
-        Some((w, []))
-      }
     Commit => {
       let has_content = draft.has_content()
       let next_w = if has_content {
@@ -574,7 +518,7 @@ fn step_drafting(
       }
     Paste(target_editable~) =>
       Some(perform_paste(w, Some(draft), target_editable))
-    Clear => Some(perform_clear(w))
+    Clear => Some(perform_clear(w, Some(draft)))
     ToggleDrawer =>
       match view {
         Capture =>
@@ -599,10 +543,6 @@ fn step_drafting(
       }
       Some(({ ..w, mode: Drafting(draft, queue_open~, view=next_view), }, []))
     }
-    CloseOverlay =>
-      Some(
-        ({ ..w, mode: Drafting(draft, queue_open=false, view=Capture), }, []),
-      )
     _ => None
   }
 }
@@ -615,27 +555,20 @@ fn step_voice_setup(
   event : Event,
 ) -> (World, Array[Effect])? {
   match event {
-    VoiceChanged(Ready) => {
-      let next_take = w.take + 1
+    VoiceChanged(Ready) =>
       Some(
-        (
-          {
-            ..w,
-            voice: Ready,
-            take: next_take,
-            mode: Recording(
-              draft,
-              closed=[],
-              dest=if save { IntoStack } else { IntoNote },
-              latched=true,
-              down_ms=0L,
-            ),
-            meter: Meter::empty(),
+        start_take(
+          { ..w, voice: Ready, },
+          draft,
+          if save {
+            IntoStack
+          } else {
+            IntoNote
           },
-          [MicStart(take=next_take)],
+          0L,
+          latched=true,
         ),
       )
-    }
     VoiceChanged(v) => Some(({ ..w, voice: v, }, []))
     RetryVoice =>
       Some(
@@ -718,7 +651,6 @@ fn step_recording(
     SpeakUp(now_ms~) if !dictating => press(Up(now_ms~))
     DictateUp(now_ms~) if dictating => press(Up(now_ms~))
     DictateAbort if dictating => press(Abort)
-    SpeakStopNow => stop()
     MeterTick(level) => Some(({ ..w, meter: w.meter.push(level), }, []))
     Reselect(selection~, frame~) => {
       let last_frame = match closed.last() {
@@ -842,30 +774,10 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
       })
       ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
     }
-    DetachNoteExcerpt(index~) => {
-      let notes = w.active_stack().notes
-      guard index >= 0 && index < notes.length() else { return (w, []) }
-      let cur = notes[index]
-      guard cur.anchor is Passage(_) else { return (w, []) }
-      let next_w = w.with_active_stack(fn(s) {
-        let next_notes = s.notes.copy()
-        if trimmed(cur.body).is_empty() {
-          ignore(next_notes.remove(index))
-        } else {
-          next_notes[index] = { ..cur, anchor: Free, }
-        }
-        { notes: next_notes, }
-      })
-      ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
-    }
     DeleteNote(index~) => {
-      let notes = w.active_stack().notes
-      guard index >= 0 && index < notes.length() else { return (w, []) }
-      let next_w = w.with_active_stack(fn(s) {
-        let next_notes = s.notes.copy()
-        ignore(next_notes.remove(index))
-        { notes: next_notes, }
-      })
+      let (stack, removed) = w.active_stack().remove_note(index)
+      guard removed is Some(_) else { return (w, []) }
+      let next_w = w.with_active_stack(fn(_) { stack })
       ({ ..next_w, mode: without_preview_of(w, w.active), }, [Save])
     }
     UndoPaste => {
@@ -970,11 +882,7 @@ fn step_shared(w : World, event : Event) -> (World, Array[Effect]) {
           _ => false
         })
       guard free else { return (w, []) }
-      let next_seq = w.toast_seq + 1
-      (
-        { ..w, toast_seq: next_seq, mode: Notice(message, notice_id=next_seq), },
-        [ExpirePreview(next_seq)],
-      )
+      show_notice(w, message, [])
     }
     VoiceChanged(v) => ({ ..w, voice: v, }, [])
     _ => (w, [])
@@ -1019,6 +927,13 @@ pub fn step(w : World, event : Event) -> (World, Array[Effect]) {
   let (next_w, effects) = match mode_result {
     Some(res) => res
     None => step_shared(w, event)
+  }
+  // A reopened note is saved as it is typed, and gone once it is discarded.
+  let effects = if w.reopened_note() != next_w.reopened_note() &&
+    !effects.contains(Save) {
+    effects + [Save]
+  } else {
+    effects
   }
   (next_w, effects + history_effects(w, event, next_w))
 }

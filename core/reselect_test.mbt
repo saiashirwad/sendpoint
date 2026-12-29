@@ -11,11 +11,11 @@ test "an unchanged, empty or missing read never emits and clears pending" {
     frame=100,
   )
   assert_eq(ev, None)
-  let (_, ev) = watch.read(current="first", read=Some(" first "), frame=110)
-  assert_eq(ev, None)
-  let (watch, _) = watch.read(current="first", read=None, frame=120)
-  let (_, ev) = watch.read(current="first", read=Some(""), frame=130)
-  assert_eq(ev, None)
+  for read in [Some(" first "), None, Some("")] {
+    let (after, ev) = watch.read(current="first", read~, frame=110)
+    assert_eq(ev, None)
+    assert_eq(after, @core.SelectionWatch::new())
+  }
 }
 
 ///|

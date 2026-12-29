@@ -231,18 +231,10 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         },
         on_glass(
           theme=t,
-          @UiNative.hstack(
-            padding=@UiNative.Insets::make(
-              top=3.0,
-              right=3.0,
-              bottom=3.0,
-              left=3.0,
-            ),
-            [
-              segment(ParakeetEn, "English", 0),
-              segment(Qwen3, "Multilingual", 1),
-            ],
-          ),
+          @UiNative.hstack(padding=@UiNative.Insets::all(3.0), [
+            segment(ParakeetEn, "English", 0),
+            segment(Qwen3, "Multilingual", 1),
+          ]),
           width=2.0 * seg_w + 6.0,
           height=seg_h + 6.0,
           radius=8.5,
@@ -258,12 +250,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
         on_glass(
           theme=t,
           @UiNative.hstack(
-            padding=@UiNative.Insets::make(
-              top=3.0,
-              right=3.0,
-              bottom=3.0,
-              left=3.0,
-            ),
+            padding=@UiNative.Insets::all(3.0),
             [@core.System, @core.Light, @core.Dark].mapi(fn(i, a) {
               look_segment(a, i)
             }),
@@ -280,7 +267,7 @@ fn settings_view(m : CardModel) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
       hint(
         "⌘,",
         "Done",
-        Some(ToggleSettings),
+        ToggleSettings,
         "settings-done",
         theme=t,
         fade=m.hints,

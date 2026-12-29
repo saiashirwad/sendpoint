@@ -8,7 +8,6 @@ fn ink_text(
   size : Double,
   ink : Color,
   weight~ : @UiNative.FontWeight = Regular,
-  grow~ : Bool = false,
   flex_shrink? : Double,
   testid? : String,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
@@ -16,7 +15,6 @@ fn ink_text(
     text,
     font_size=size,
     weight~,
-    grow~,
     flex_shrink?,
     class="text-[\{ink.to_hex()}]",
     testid?,
@@ -187,30 +185,25 @@ fn smoke_pill(
 }
 
 ///|
-/// "keycap + word" hint; pressable when it has an action. With `fade`, the
-/// hint's opacity follows that value (shortcut hints show only while ⌘ is
-/// held or the pointer is over the card); it stays clickable when hidden.
+/// "keycap + word" hint that sends `on_press`. Its opacity follows `fade`
+/// (hints show only while ⌘ is held or the pointer is over the card); it stays
+/// clickable when hidden.
 fn hint(
   key : String,
   word : String,
-  on_press : CardMsg?,
+  on_press : CardMsg,
   testid : String,
   theme~ : Theme,
-  fade? : @UiNative.AnimValue,
+  fade~ : @UiNative.AnimValue,
 ) -> @Ui.ViewNode[CardMsg, @Ui.NoEnv] {
   let k = theme.inks()
   let content = @UiNative.hstack(spacing=6.0, align=Center, [
     keycap(key, theme~, ink=k.secondary),
     ink_text(word, 12.0, k.tertiary, weight=Medium),
   ])
-  let node = match on_press {
-    Some(msg) => @UiNative.pressable(on_press=msg, testid~, [content])
-    None => @UiNative.hstack(testid~, [content])
-  }
-  match fade {
-    Some(v) => @UiNative.bind_opacity(node, fn() { v.get() })
-    None => node
-  }
+  @UiNative.bind_opacity(@UiNative.pressable(on_press~, testid~, [content]), fn() {
+    fade.get()
+  })
 }
 
 ///|
@@ -274,7 +267,6 @@ fn note_editor(
       ("value", @Ui.PropValue::Str(body)),
       ("placeholder", @Ui.PropValue::Str(placeholder)),
       ("editable", @Ui.PropValue::Bool(editable)),
-      ("font_size", @Ui.PropValue::Num(note_font_size)),
       ("focus_seq", @Ui.PropValue::Num(m.focus_seq.to_double())),
       ("theme", @Ui.PropValue::Str(m.theme.name())),
     ],

@@ -99,44 +99,9 @@ fn is_boundary_role(role : String) -> Bool {
 }
 
 ///|
-fn percent_decode(s : String) -> String {
-  let bytes = @utf8.encode(s)
-  let out : Array[Byte] = []
-  let hex = fn(b : Byte) -> Int32? {
-    let v = b.to_int()
-    if v >= 48 && v <= 57 {
-      Some(v - 48)
-    } else if v >= 97 && v <= 102 {
-      Some(v - 87)
-    } else if v >= 65 && v <= 70 {
-      Some(v - 55)
-    } else {
-      None
-    }
-  }
-  let mut i = 0
-  while i < bytes.length() {
-    let b = bytes[i]
-    if b.to_int() == 37 && i + 2 < bytes.length() {
-      match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-        (Some(h), Some(l)) => {
-          out.push((h * 16 + l).to_byte())
-          i += 3
-          continue
-        }
-        _ => ()
-      }
-    }
-    out.push(b)
-    i += 1
-  }
-  @utf8.decode_lossy(Bytes::from_array(out[:]))
-}
-
-///|
 fn file_path_of(url : String) -> String? {
   match url.strip_prefix("file://") {
-    Some(rest) => Some(percent_decode(rest.to_owned()))
+    Some(rest) => Some(@percent.decode_lossy(rest))
     None => None
   }
 }
@@ -151,20 +116,7 @@ fn dom_token(n : @axcore.Node) -> String {
   if keep_dom_id(n.dom_id) {
     return "#\{n.dom_id}"
   }
-  let kept = n.classes.filter(fn(c) { keep_class(c) })
-  if kept.is_empty() {
-    return ""
-  }
-  let sb = StringBuilder()
-  let mut taken = 0
-  for c in kept {
-    if taken >= 3 {
-      break
-    }
-    sb.write_string(".\{c}")
-    taken += 1
-  }
-  sb.to_string()
+  n.classes.iter().filter(keep_class).take(3).map(c => ".\{c}").join("")
 }
 
 ///|

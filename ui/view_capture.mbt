@@ -261,7 +261,7 @@ fn voice_setup_card_view(
       hint(
         "↩",
         "Type instead",
-        Some(EditVoiceSetup),
+        EditVoiceSetup,
         "voice-type-instead",
         theme=m.theme,
         fade=m.hints,

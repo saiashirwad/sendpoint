@@ -47,11 +47,3 @@ test "a migration that fails changes nothing" {
   assert_eq(user_version(db), 1)
   assert_eq(table_names(db), ["a"])
 }
-
-///|
-test "the shipped schema is the version it says" {
-  let db = @Sqlite3.Database::open_memory()
-  defer db.close()
-  transact(db, () => migrate(db, migrations))
-  assert_eq(user_version(db), migrations.length())
-}

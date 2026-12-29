@@ -16,7 +16,7 @@ pub(all) struct CardModel {
   /// quote; `Exact` and `Approximate(underline=true)` use the slim note for
   /// voice setup and transcript preview).
   passage_tie : @core.PassageTie
-  /// Index of the slip currently under the pointer (reveals its `×` delete button).
+  /// Index of the slip currently under the pointer (its `×` is at full strength).
   hovered_slip : Int32?
   /// Index of the slip whose body is currently being edited in place.
   editing_slip : Int32?
@@ -24,7 +24,7 @@ pub(all) struct CardModel {
   slips_scroll_h : Double
   /// Whether the slips column overflows the screen and scrolls.
   slips_scrolls : Bool
-  /// Light or dark, following the system appearance.
+  /// Light or dark, as the Appearance setting says.
   theme : Theme
 }
 
@@ -70,11 +70,11 @@ pub(all) enum CardMsg {
   SetHintsVisible(Bool)
   /// Host reports macOS "Reduce motion"; views fall back to plain fades.
   SetReduceMotion(Bool)
-  /// The system appearance changed.
+  /// The app is light or dark now.
   SetTheme(Theme)
   /// Host reports how the card is anchored to the quoted passage.
   SetPassageTie(@core.PassageTie)
-  /// Pointer entered or left slip `index` (reveals its hover-only `×` delete).
+  /// Pointer entered or left slip `index` (which brings out its `×`).
   HoverSlip(Int32, Bool)
   /// Host reports which slip body is currently focused for in-place editing.
   SetEditingSlip(Int32?)

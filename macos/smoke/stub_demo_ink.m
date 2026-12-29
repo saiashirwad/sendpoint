@@ -1,4 +1,4 @@
-/* Offscreen demo-only helpers for docs/demo.webp and the shot sheets (non-ARC). */
+/* Offscreen helpers for the state shots and the shot sheets (non-ARC). */
 
 #include <moonbit.h>
 #import <AppKit/AppKit.h>

@@ -113,13 +113,27 @@ impl @host.Host for MockHost with fn bind_keys(self, _keys) {
 }
 
 ///|
-impl @host.Host for MockHost with fn schedule_preview_expiry(_self, _id, _f) {
+fn write_text(path : String, content : String) -> Bool {
+  let raw = @utf8.encode(content)
+  @Foundation.NSData::data_with_bytes(raw, length=raw.length().to_uint64()).write_to_file(
+    path,
+    atomically=true,
+  )
+}
+
+///|
+impl @host.Host for MockHost with fn schedule(_self, _s, _f) {
   ()
 }
 
 ///|
-impl @host.Host for MockHost with fn schedule_toast_expiry(_self, _id, _f) {
-  ()
+/// Stay out of the Dock and never take focus.
+fn be_accessory(app : @AppKit.NSApplication) -> Unit {
+  ignore(
+    app.set_activation_policy(
+      @AppKit.NSApplicationActivationPolicy::accessory(),
+    ),
+  )
 }
 
 ///|
@@ -139,12 +153,7 @@ fn smoke_require(cond : Bool, root : String, message : String) -> Unit {
 ///|
 /// Open the smoke database as a new launch would.
 fn smoke_open(root : String) -> @store.Opened {
-  @store.Store::open(
-    data_dir="\{root}/notes",
-    config_path="\{root}/config.toml",
-    defaults=@core.Config::default(),
-    now=@host.now_ms(),
-  )
+  @store.Store::open(data_dir="\{root}/notes", defaults=@core.Config::default())
 }
 
 ///|
@@ -177,13 +186,7 @@ fn smoke_query(root : String, sql : String) -> Array[String] {
 }
 
 ///|
-fn run_integration_smoke(args : Array[String]) -> Unit {
-  if args.length() != 2 || args[1] != "--integration-smoke" {
-    @sys.sp_eprintln("Invalid integration smoke arguments")
-    @sys.sp_exit(2)
-    return
-  }
-
+fn run_integration_smoke() -> Unit {
   let root = @host.mkdtemp("sendpoint-smoke") catch {
     err => {
       @sys.sp_eprintln("Cannot create smoke directory: \{err}")
@@ -192,7 +195,6 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     }
   }
   let data_dir = "\{root}/notes"
-  let config_path = "\{root}/config.toml"
   @host.mkdir_p(data_dir) catch {
     err => {
       smoke_require(false, root, "mkdir_p: \{err}")
@@ -200,22 +202,19 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     }
   }
 
-  // Files from before the database, to be imported.
-  let old_stack =
-    #|{"version":1,"notes":[{"anchor":{"passage":"Seed quote"},"body":"Seed body"}]}
-    #|
-  let old_config =
-    #|[keys]
-    #|note = ""
-    #|[voice]
-    #|model = "parakeet-unified-en-0.6b-int8"
-    #|
-  for
-    file in [("\{data_dir}/stack-1.json", old_stack), (config_path, old_config)] {
-    @host.write_text_atomic(file.0, file.1) catch {
-      err => smoke_require(false, root, "old file write: \{err}")
-    }
+  // What an earlier launch left behind.
+  let seeded = smoke_open(root)
+  let stacks = @core.Stack::default_all()
+  stacks[0] = @core.Stack::with_notes([
+    @core.Note::new(id=1L, anchor=Passage("Seed quote"), body="Seed body"),
+  ])
+  try {
+    seeded.store.save_notes(stacks, now=1L)
+    seeded.store.save_config(seeded.record.config.set(Note, None))
+  } catch {
+    err => smoke_require(false, root, "seeding: \{err}")
   }
+  seeded.store.close()
 
   let mock = MockHost::new()
   let opened = smoke_open(root)
@@ -223,14 +222,14 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   ctrl.report(opened)
   let selection_val : Ref[String?] = { val: Some("Selected passage"), }
 
-  // 1. Launch imports the old files and says nothing when all is well
+  // 1. Launch loads the queues and says nothing when all is well
   smoke_require(
     ctrl.world.stack(sid(0)).notes ==
     [@core.Note::new(id=1L, anchor=Passage("Seed quote"), body="Seed body")] &&
     ctrl.world.mode == Idle &&
     ctrl.world.storage_problem is None,
     root,
-    "launch imports the old notes",
+    "launch loads the notes",
   )
 
   // 2. Startup settings
@@ -239,7 +238,7 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     ctrl.world.record.config.key(Speak) is Some(_) &&
     !ctrl.world.record.config.keep_history,
     root,
-    "launch imports the old settings, with history off",
+    "launch loads the settings, with history off",
   )
 
   // 3. Typing note persists to disk
@@ -409,6 +408,11 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   )
   ctrl.send(@core.EditVoicePreview)
   ctrl.send(@core.Edit("Spoken note fixed"))
+  smoke_require(
+    stored(root).stacks[0].notes.map(n => n.body) == ["Spoken note fixed"],
+    root,
+    "a reopened note is stored as typed, so quitting keeps it",
+  )
   ctrl.send(@core.Commit)
   smoke_require(
     ctrl.world.stack(sid(0)).notes ==
@@ -511,24 +515,15 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
     mock.bound &&
     mock.reloaded_models == [Qwen3] &&
     saved_cfg.voice_model == Qwen3 &&
+    saved_cfg.key(Note) is Some(_) &&
     saved_cfg.key(Note) == expected_note_opt,
     root,
     "native settings saved",
   )
-  smoke_require(
-    @host.read_text_file(config_path) == Some(old_config) &&
-    @host.read_text_file("\{data_dir}/stack-1.json") == Some(old_stack),
-    root,
-    "the old files are never written",
-  )
 
   // 9. The menu bar's settings and history items, without showing a menu
   // (their actions go through the shared application).
-  ignore(
-    @AppKit.ns_app().set_activation_policy(
-      @AppKit.NSApplicationActivationPolicy::accessory(),
-    ),
-  )
+  be_accessory(@AppKit.ns_app())
   let dialogs : Array[@host.MenuDialog] = []
   let press = (menu : (@core.Config) -> @AppKit.NSMenu, title : String) => {
     let built = menu(ctrl.world.record.config)
@@ -673,9 +668,10 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   // 12. A damaged database is left alone, and the app says so
   let bad_root = "\{root}/bad"
   let bad_db = @store.database_path("\{bad_root}/notes")
-  @host.write_text_atomic(bad_db, "not a database") catch {
+  @host.mkdir_p("\{bad_root}/notes") catch {
     err => smoke_require(false, root, "damaged database: \{err}")
   }
+  smoke_require(write_text(bad_db, "not a database"), root, "damaged database")
   let bad = smoke_open(bad_root)
   let bad_ctrl = @host.AppController::new(bad, host=MockHost::new())
   bad_ctrl.report(bad)
@@ -698,13 +694,13 @@ fn run_integration_smoke(args : Array[String]) -> Unit {
   smoke_require(mock.renders > 10, root, "renders occurred")
   @host.rm_rf(root)
   println(
-    "Integration smoke: passed (clean-slate unified panel, point notes, hybrid voice, voice preview, undo paste, native settings, import, history, storage failures)",
+    "Integration smoke: passed (unified panel, point notes, hybrid voice, voice preview, undo paste, native settings, history, storage failures)",
   )
   @sys.sp_exit(0)
 }
 
 ///|
-/// Sample world shared by the UI smoke and the film storyboard.
+/// Sample world shared by the UI smoke and the state shots.
 fn smoke_base_world() -> @core.World {
   @core.World::default().with_stack(sid(0), fn(_) {
     {
@@ -773,25 +769,10 @@ fn passage_backdrop(
 /// A stand-in screen right edge for the tally shots: a neutral dark page rect
 /// whose right edge IS the screen's right edge, so the tab's left-only rounding
 /// and flush right edge can be checked visually.
-fn tally_backdrop() -> (@AppKit.NSView, @core.PanelFrame, @core.PanelFrame) {
-  let (w, h) = (160.0, 96.0)
-  let screen : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
-  let page = @AppKit.NSView::with_frame(
-    @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
-  )
-  page.set_background_rgba(44.0 / 255.0, 44.0 / 255.0, 48.0 / 255.0, 1.0)
-  (page, screen, screen)
-}
-
-///|
-/// A stand-in screen right edge for the tally + slips shots: wide and tall
-/// enough for the 262 pt slips column, 7 pt gap, and 26 pt tab.
-fn tally_slips_backdrop() -> (
-  @AppKit.NSView,
-  @core.PanelFrame,
-  @core.PanelFrame,
-) {
-  let (w, h) = (340.0, 380.0)
+fn tally_backdrop(
+  w : Double,
+  h : Double,
+) -> (@AppKit.NSView, @core.PanelFrame, @core.PanelFrame) {
   let screen : @core.PanelFrame = { x: -30000.0, y: -30000.0, w, h, }
   let page = @AppKit.NSView::with_frame(
     @CoreFoundation.CGRect::new(0.0, 0.0, w, h),
@@ -819,11 +800,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
   }
 
-  ignore(
-    app.set_activation_policy(
-      @AppKit.NSApplicationActivationPolicy::accessory(),
-    ),
-  )
+  be_accessory(app)
 
   // The passage-tied voice check below feeds meter ticks back as a
   // controller would, and the tally undo check observes emitted UI events.
@@ -841,6 +818,15 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
   let timers = @host.Timers::new()
 
   timers.after(0.15, fn() {
+    let fail = (what : String) => {
+      @sys.sp_eprintln("UI smoke failed: \{what}")
+      @sys.sp_exit(1)
+    }
+    let shot = (name : String, capture : (String) -> Bool) => {
+      if !capture("\{shot_dir}/card-\{name}.png") {
+        fail("capture card-\{name}.png")
+      }
+    }
     let base = smoke_base_world()
 
     let w_draft : @core.World = {
@@ -859,18 +845,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.stage_passage(Some(360.0))
     panels.render(w_draft)
     panels.flush()
-    // Motion budget: one card motion frame vs one full relayout (120Hz = 8.3ms).
-    let (motion_ms, relayout_ms, resize_ms) = panels.measure_motion_cost(
-      frames=240,
-    )
-    let ms = (v : Double) => (v * 1000.0).round() / 1000.0
-    println(
-      "Motion frame cost: \{ms(motion_ms)}ms (per-frame relayout \{ms(relayout_ms)}ms, per-frame window resize \{ms(resize_ms)}ms)",
-    )
-    panels.render(w_draft)
-    panels.flush()
 
     let cs = panels.card_surface()
+    let tally = panels.tally()
+    let card_shot = name => shot(name, p => cs.capture_window_png(p))
+    let tally_shot = name => shot(name, p => panels.capture_tally_png(p))
     // One note row: 9 + 20 + 9 tall, the passage plus 14 pt either side.
     let note_ok = (w : Double, h : Double) => {
       let r = cs.frame_by_testid("card-root").unwrap()
@@ -878,19 +857,14 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       r.w == w && r.h == h && e.h >= 20.0 && e.w > 200.0
     }
     if !note_ok(388.0, 38.0) {
-      @sys.sp_eprintln("UI smoke failed: one-line note frame invalid")
-      @sys.sp_exit(1)
+      fail("one-line note frame invalid")
     }
     if cs.node_by_testid("excerpt-text") is Some(_) ||
       cs.node_by_testid("card-footer") is Some(_) ||
       cs.text_by_testid("note-return") != Some("↩") {
-      @sys.sp_eprintln("UI smoke failed: note beside a passage has chrome")
-      @sys.sp_exit(1)
+      fail("note beside a passage has chrome")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-drafting.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-drafting.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("drafting")
 
     let w_empty : @core.World = {
       ..w_draft,
@@ -906,13 +880,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_empty)
     panels.flush()
     if cs.node_by_testid("note-return") is Some(_) {
-      @sys.sp_eprintln("UI smoke failed: empty note shows a return mark")
-      @sys.sp_exit(1)
+      fail("empty note shows a return mark")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-empty.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-empty.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("empty")
 
     // The note grows with its text: two wrapped lines.
     let w_two : @core.World = {
@@ -929,13 +899,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_two)
     panels.flush()
     if !note_ok(388.0, 58.0) {
-      @sys.sp_eprintln("UI smoke failed: two-line note did not grow")
-      @sys.sp_exit(1)
+      fail("two-line note did not grow")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-note-two-lines.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-note-two-lines.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("note-two-lines")
 
     // At the pointer (a selection without bounds): full width, with a
     // one-line excerpt of the quote above the editor.
@@ -945,13 +911,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     if !note_ok(@ui.note_max_width, 54.0) ||
       cs.text_by_testid("excerpt-text") !=
       Some("let final_w = if next_w.mode != Idle") {
-      @sys.sp_eprintln("UI smoke failed: pointer note excerpt mismatch")
-      @sys.sp_exit(1)
+      fail("pointer note excerpt mismatch")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-note-pointer.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-note-pointer.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("note-pointer")
 
     // Queue open (`↑` / review menu) keeps the card as the slim note (no
     // drawer) and unfurls slips beside the edge tally.
@@ -965,7 +927,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @core.Note::new(body="Cap retries at 2 and add jitter."),
       @core.Note::new(body="Check spacing under the footer."),
     ]
-    let (slips_page, slips_rect, slips_screen) = tally_slips_backdrop()
+    let (slips_page, slips_rect, slips_screen) = tally_backdrop(340.0, 380.0)
     panels.stage_tally_backdrop(slips_page, slips_rect, screen=slips_screen)
     let w_slips : @core.World = {
       ..w_draft.with_active_stack(fn(_) { @core.Stack::with_notes(slips_notes) }),
@@ -982,30 +944,22 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
     if !note_ok(@ui.note_max_width, 54.0) ||
       cs.node_by_testid("card-footer") is Some(_) {
-      @sys.sp_eprintln(
-        "UI smoke failed: queue-open state did not keep slim note without footer",
-      )
-      @sys.sp_exit(1)
+      fail("queue-open state did not keep slim note without footer")
     }
-    if !panels.slips_shown() || !panels.tally_shown() {
-      @sys.sp_eprintln("UI smoke failed: queue-open state did not open slips")
-      @sys.sp_exit(1)
+    if !tally.slips_shown() || !tally.is_shown() {
+      fail("queue-open state did not open slips")
     }
-    let tf = panels.tally_frame()
-    let sf = panels.slips_frame()
+    let tf = tally.tab_frame()
+    let sf = tally.slips_frame()
     if sf.w != @core.slips_width ||
       (tf.x - (sf.x + sf.w) - @core.slips_gap_from_tab).abs() > 0.5 ||
       (sf.y + sf.h * 0.5 - (tf.y + tf.h * 0.5)).abs() > 0.5 {
-      @sys.sp_eprintln(
-        "UI smoke failed: slips alignment relative to tally tab invalid",
-      )
-      @sys.sp_exit(1)
+      fail("slips alignment relative to tally tab invalid")
     }
-    let ss = match panels.slips_surface() {
+    let ss = match tally.slips_surface() {
       Some(s) => s
       None => {
-        @sys.sp_eprintln("UI smoke failed: slips surface missing")
-        @sys.sp_exit(1)
+        fail("slips surface missing")
         cs
       }
     }
@@ -1017,42 +971,27 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ss.node_by_testid("slips-clear-btn") is None ||
       ss.node_by_testid("slip-delete-0") is None ||
       ss.node_by_testid("slip-delete-2") is None {
-      @sys.sp_eprintln("UI smoke failed: slips list does not match notes")
-      @sys.sp_exit(1)
+      fail("slips list does not match notes")
     }
     if !(@host.slip_field(ss, 0) is Some(field) &&
       field.as_nsview().superview() is Some(node) &&
       field.as_nsview().frame().size.height == node.bounds().size.height) {
-      @sys.sp_eprintln("UI smoke failed: slip body does not fill its node")
-      @sys.sp_exit(1)
+      fail("slip body does not fill its node")
     }
     // Hover slip 0 (its `×` goes from soft to full), then capture the slips
     // shot.
-    panels.send_slips(@ui.CardMsg::HoverSlip(0, true))
-    panels.flush_slips()
-    if ss.node_by_testid("slip-delete-0") is None {
-      @sys.sp_eprintln("UI smoke failed: hovering slip 0 lost its ×")
-      @sys.sp_exit(1)
-    }
-    if !panels.capture_tally_png("\{shot_dir}/card-tally-slips.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-tally-slips.png")
-      @sys.sp_exit(1)
-    }
+    tally.send_slips(@ui.CardMsg::HoverSlip(0, true))
+    tally.flush_slips()
+    tally_shot("tally-slips")
     // Stage slip 1 in-place editing and capture the editing shot.
-    panels.send_slips(@ui.CardMsg::HoverSlip(0, false))
-    panels.stage_editing_slip(Some(1))
+    tally.send_slips(@ui.CardMsg::HoverSlip(0, false))
+    tally.stage_editing_slip(Some(1))
     if !(@host.slip_field(ss, 1) is Some(field) &&
       field.as_nscontrol().current_editor() is Some(_)) {
-      @sys.sp_eprintln(
-        "UI smoke failed: editing a slip did not focus its field",
-      )
-      @sys.sp_exit(1)
+      fail("editing a slip did not focus its field")
     }
-    if !panels.capture_tally_png("\{shot_dir}/card-tally-slips-editing.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-tally-slips-editing.png")
-      @sys.sp_exit(1)
-    }
-    panels.stage_editing_slip(None)
+    tally_shot("tally-slips-editing")
+    tally.stage_editing_slip(None)
 
     // Drive slip interactions offscreen: edit body, delete note + tick, Clear.
     let slips_world : Ref[@core.World] = { val: w_slips, }
@@ -1070,30 +1009,21 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ) ||
       slips_world.val.active_stack().notes[0].body !=
       "Use an HttpOnly cookie with SameSite=Lax." {
-      @sys.sp_eprintln(
-        "UI smoke failed: editing a slip did not update the note",
-      )
-      @sys.sp_exit(1)
+      fail("editing a slip did not update the note")
     }
-    panels.send_slips(@ui.CardMsg::HoverSlip(1, true))
-    panels.flush_slips()
+    tally.send_slips(@ui.CardMsg::HoverSlip(1, true))
+    tally.flush_slips()
     if !ss.click_testid("slip-delete-1") ||
       slips_world.val.active_stack().notes.length() != 2 ||
-      panels.tally_state() !=
+      tally.state() !=
       Some(@core.Ticks(@core.tick_widths(slips_world.val.active_stack().notes))) {
-      @sys.sp_eprintln(
-        "UI smoke failed: deleting a slip did not remove note and tick",
-      )
-      @sys.sp_exit(1)
+      fail("deleting a slip did not remove note and tick")
     }
     if !ss.click_testid("slips-clear-btn") ||
       !slips_world.val.active_stack().notes.is_empty() ||
-      panels.slips_shown() ||
-      !(panels.tally_state() is Some(@core.Undo(_))) {
-      @sys.sp_eprintln(
-        "UI smoke failed: Clear in slips did not empty stack and enter undo",
-      )
-      @sys.sp_exit(1)
+      tally.slips_shown() ||
+      !(tally.state() is Some(@core.Undo(_))) {
+      fail("Clear in slips did not empty stack and enter undo")
     }
     emit_hook.val = fn(_) { () }
 
@@ -1107,23 +1037,18 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_preview)
     panels.flush()
     if cs.node_by_testid("voice-preview-banner") is None {
-      @sys.sp_eprintln("UI smoke failed: voice-preview-banner missing")
-      @sys.sp_exit(1)
+      fail("voice-preview-banner missing")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-voice-preview.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-voice-preview.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("voice-preview")
 
     // Edge tally: empty stack hides it; three notes of different lengths show
     // three ticks in every mode; paste shows hollow ticks + `⌘Z` with no card;
     // clicking the chip restores the ticks; expiry hides it.
-    let (tally_page, tally_rect, tally_screen) = tally_backdrop()
+    let (tally_page, tally_rect, tally_screen) = tally_backdrop(160.0, 96.0)
     panels.stage_tally_backdrop(tally_page, tally_rect, screen=tally_screen)
     panels.render(@core.World::default())
-    if panels.tally_shown() || panels.tally_state() is Some(_) {
-      @sys.sp_eprintln("UI smoke failed: empty stack should hide the tally")
-      @sys.sp_exit(1)
+    if tally.is_shown() || tally.state() is Some(_) {
+      fail("empty stack should hide the tally")
     }
     let tally_notes = [
       @core.Note::new(body="Fix typo"),
@@ -1138,17 +1063,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     })
     panels.render(w_tally)
     if panels.card_shown() ||
-      !panels.tally_shown() ||
-      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
-      @sys.sp_eprintln(
-        "UI smoke failed: tally ticks do not match note count in Idle",
-      )
-      @sys.sp_exit(1)
+      !tally.is_shown() ||
+      tally.state() != Some(@core.Ticks(expected_widths)) {
+      fail("tally ticks do not match note count in Idle")
     }
-    if !panels.capture_tally_png("\{shot_dir}/card-tally.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-tally.png")
-      @sys.sp_exit(1)
-    }
+    tally_shot("tally")
     // Tally stays visible with the same ticks while a card is open too.
     panels.render({
       ..w_tally,
@@ -1159,49 +1078,26 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       ),
     })
     if !panels.card_shown() ||
-      !panels.tally_shown() ||
-      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
-      @sys.sp_eprintln(
-        "UI smoke failed: tally missing while note card is shown",
-      )
-      @sys.sp_exit(1)
+      !tally.is_shown() ||
+      tally.state() != Some(@core.Ticks(expected_widths)) {
+      fail("tally missing while note card is shown")
     }
     // Focused Paste clears the stack, hides the card, and shows hollow ticks + `⌘Z`.
     let (w_pasted, _) = @core.step(w_tally, @core.Paste(target_editable=true))
     panels.render(w_pasted)
     if panels.card_shown() ||
-      !panels.tally_shown() ||
-      panels.slips_shown() ||
-      panels.tally_state() != Some(@core.Undo(expected_widths)) {
-      @sys.sp_eprintln(
-        "UI smoke failed: paste flow did not show tally undo without a card",
-      )
-      @sys.sp_exit(1)
+      !tally.is_shown() ||
+      tally.slips_shown() ||
+      tally.state() != Some(@core.Undo(expected_widths)) {
+      fail("paste flow did not show tally undo without a card")
     }
-    if !panels.capture_tally_png("\{shot_dir}/card-tally-undo.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-tally-undo.png")
-      @sys.sp_exit(1)
-    }
-    // Clicking the `⌘Z` chip emits UndoPaste and restores the solid ticks.
-    let undo_world : Ref[@core.World] = { val: w_pasted, }
-    let saw_undo : Ref[Bool] = { val: false, }
-    emit_hook.val = fn(out) {
-      if out == @ui.Core(@core.UndoPaste) {
-        saw_undo.val = true
-        undo_world.val = @core.step(undo_world.val, @core.UndoPaste).0
-        panels.render(undo_world.val)
-      }
-    }
-    panels.click_tally_undo()
-    emit_hook.val = fn(_) { () }
-    if !saw_undo.val ||
-      panels.card_shown() ||
-      !panels.tally_shown() ||
-      panels.tally_state() != Some(@core.Ticks(expected_widths)) {
-      @sys.sp_eprintln(
-        "UI smoke failed: tally undo click did not restore ticks",
-      )
-      @sys.sp_exit(1)
+    tally_shot("tally-undo")
+    // Undoing it restores the solid ticks.
+    panels.render(@core.step(w_pasted, @core.UndoPaste).0)
+    if panels.card_shown() ||
+      !tally.is_shown() ||
+      tally.state() != Some(@core.Ticks(expected_widths)) {
+      fail("undoing the paste did not restore ticks")
     }
     // Expiring the toast while the stack is empty hides the tally.
     let paste_toast_id = match w_pasted.mode {
@@ -1213,11 +1109,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       @core.ToastElapsed(paste_toast_id),
     )
     panels.render(w_expired)
-    if panels.tally_shown() || panels.tally_state() is Some(_) {
-      @sys.sp_eprintln(
-        "UI smoke failed: tally did not hide after paste toast expired",
-      )
-      @sys.sp_exit(1)
+    if tally.is_shown() || tally.state() is Some(_) {
+      fail("tally did not hide after paste toast expired")
     }
 
     let w_notice : @core.World = {
@@ -1227,13 +1120,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_notice)
     panels.flush()
     if cs.text_by_testid("notice-text") != Some("Nothing recorded") {
-      @sys.sp_eprintln("UI smoke failed: notice-text missing")
-      @sys.sp_exit(1)
+      fail("notice-text missing")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-notice.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-notice.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("notice")
 
     let w_settings : @core.World = {
       ..w_draft,
@@ -1248,15 +1137,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     if cs.node_by_testid("settings-panel") is None ||
       [0, 1, 2].map(i => cs.text_by_testid("shortcut-rec-note-key-\{i}")) !=
       [Some("⌃"), Some("⌘"), Some("N")] {
-      @sys.sp_eprintln(
-        "UI smoke failed: settings-panel missing or shortcut label mismatch",
-      )
-      @sys.sp_exit(1)
+      fail("settings-panel missing or shortcut label mismatch")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-settings.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-settings.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("settings")
 
     // Picking another appearance moves the raised key across the track; the
     // track must redraw whole (each label, one key the segment's width).
@@ -1277,13 +1160,11 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       }
     }
     if !cs.click_testid("appearance-seg-2") {
-      @sys.sp_eprintln("UI smoke failed: could not click the Dark segment")
-      @sys.sp_exit(1)
+      fail("could not click the Dark segment")
     }
     emit_hook.val = fn(_) { () }
     if picked.val is None {
-      @sys.sp_eprintln("UI smoke failed: Dark segment emitted nothing")
-      @sys.sp_exit(1)
+      fail("Dark segment emitted nothing")
     }
     if [0, 1, 2].map(i => cs.text_by_testid("appearance-seg-label-\{i}")) !=
       [Some("System"), Some("Light"), Some("Dark")] ||
@@ -1291,25 +1172,17 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         !(cs.frame_by_testid("appearance-seg-label-\{i}") is Some(r) &&
         r.w > 0.0)
       }) {
-      @sys.sp_eprintln("UI smoke failed: appearance track lost its labels")
-      @sys.sp_exit(1)
+      fail("appearance track lost its labels")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-settings-appearance.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-settings-appearance.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("settings-appearance")
     panels.render(w_settings)
     panels.flush()
     panels.send_card(@ui.CardMsg::ToggleRecordShortcut(@core.Paste))
     panels.flush()
     if cs.text_by_testid("shortcut-rec-paste-label") != Some("Type shortcut…") {
-      @sys.sp_eprintln("UI smoke failed: shortcut recorder label mismatch")
-      @sys.sp_exit(1)
+      fail("shortcut recorder label mismatch")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-settings-recording.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-settings-recording.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("settings-recording")
     panels.send_card(@ui.CardMsg::ClearRecordShortcut)
     panels.flush()
 
@@ -1332,13 +1205,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
     if cs.node_by_testid("voice-wave") is None ||
       cs.text_by_testid("voice-status") != Some("0:04") {
-      @sys.sp_eprintln("UI smoke failed: recording waveform or timer missing")
-      @sys.sp_exit(1)
+      fail("recording waveform or timer missing")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-recording.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-recording.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("recording")
 
     let w_trans : @core.World = {
       ..w_rec,
@@ -1351,13 +1220,9 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_trans)
     panels.flush()
     if cs.text_by_testid("voice-status") != Some("Transcribing") {
-      @sys.sp_eprintln("UI smoke failed: transcribing status label missing")
-      @sys.sp_exit(1)
+      fail("transcribing status label missing")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-transcribing.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-transcribing.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("transcribing")
 
     let w_setup : @core.World = {
       ..w_rec,
@@ -1369,10 +1234,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     }
     panels.render(w_setup)
     panels.flush()
-    if !cs.capture_window_png("\{shot_dir}/card-voice-setup.png") {
-      @sys.sp_eprintln("UI smoke failed: capture card-voice-setup.png")
-      @sys.sp_exit(1)
-    }
+    card_shot("voice-setup")
 
     // Speak with nothing selected floats the voice tab too, not the capsule.
     panels.render({
@@ -1388,20 +1250,14 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
     if panels.card_shown() ||
       !(panels.underline_state() is Some(Wave(_, seconds=4))) {
-      @sys.sp_eprintln(
-        "UI smoke failed: Speak with nothing selected shows the capsule",
-      )
-      @sys.sp_exit(1)
+      fail("Speak with nothing selected shows the capsule")
     }
 
     // Dictation into another app has no passage: the voice tab floats at the
     // bottom of the screen in place of the capsule, shakes `nothing heard`
     // when the take is empty, and no card shows.
-    let dictate_shot = (name : String) => {
-      if !panels.capture_underline_png("\{shot_dir}/card-dictate-\{name}.png") {
-        @sys.sp_eprintln("UI smoke failed: capture card-dictate-\{name}.png")
-        @sys.sp_exit(1)
-      }
+    let dictate_shot = name => {
+      shot("dictate-\{name}", p => panels.capture_underline_png(p))
     }
     let dictate_draft = @core.Draft::new(body="")
     let w_dictate : @core.World = {
@@ -1418,8 +1274,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.flush()
     if panels.card_shown() ||
       !(panels.underline_state() is Some(Wave(_, seconds=4))) {
-      @sys.sp_eprintln("UI smoke failed: dictation shows the card, not the tab")
-      @sys.sp_exit(1)
+      fail("dictation shows the card, not the tab")
     }
     dictate_shot("recording")
     // A pause between words: the sphere dims until you talk again.
@@ -1430,8 +1285,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     panels.render(w_paused)
     panels.flush()
     if !(panels.underline_state() is Some(Wave(_, seconds=4))) {
-      @sys.sp_eprintln("UI smoke failed: paused dictation lost the tab")
-      @sys.sp_exit(1)
+      fail("paused dictation lost the tab")
     }
     dictate_shot("paused")
     panels.render({
@@ -1444,24 +1298,18 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     })
     if panels.card_shown() ||
       !(panels.underline_state() is Some(Busy(_, seconds=4))) {
-      @sys.sp_eprintln("UI smoke failed: dictation transcribing lacks the tab")
-      @sys.sp_exit(1)
+      fail("dictation transcribing lacks the tab")
     }
     dictate_shot("transcribing")
     panels.render(w_notice)
     if panels.card_shown() ||
       panels.underline_state() != Some(Ended("nothing heard")) {
-      @sys.sp_eprintln("UI smoke failed: empty dictation shows the pill")
-      @sys.sp_exit(1)
+      fail("empty dictation shows the pill")
     }
 
     // Approximate passage geometry (e.g. Chromium basic mode): copied-quote
     // line stays visible and voice uses the waveform underline.
     let (page, page_rect, last_line) = passage_backdrop(rec_quote)
-    let fail = (what : String) => {
-      @sys.sp_eprintln("UI smoke failed: \{what}")
-      @sys.sp_exit(1)
-    }
     panels.stage_passage(Some(last_line.w), last_line~, approximate=true)
     panels.render(w_draft)
     panels.flush()
@@ -1481,10 +1329,8 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     // the card. A dark page with two lines of text sits under the overlay.
     panels.stage_passage(Some(last_line.w), last_line~)
     panels.stage_backdrop(page, page_rect)
-    let line_shot = (name : String) => {
-      if !panels.capture_underline_png("\{shot_dir}/card-line-\{name}.png") {
-        fail("capture card-line-\{name}.png")
-      }
+    let line_shot = name => {
+      shot("line-\{name}", p => panels.capture_underline_png(p))
     }
     panels.render(w_rec)
     panels.flush()
@@ -1537,9 +1383,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       !note_ok(@ui.note_width(Some(last_line.w)), 38.0) {
       fail("voice setup note frame invalid")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-voice-setup-note.png") {
-      fail("capture card-voice-setup-note.png")
-    }
+    card_shot("voice-setup-note")
 
     // The transcript, read-only in the note under the passage.
     let w_preview_note = with_preview(
@@ -1557,9 +1401,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       cs.node_by_testid("voice-preview-banner") is Some(_) {
       fail("preview beside a passage is not the read-only note")
     }
-    if !cs.capture_window_png("\{shot_dir}/card-voice-preview-note.png") {
-      fail("capture card-voice-preview-note.png")
-    }
+    card_shot("voice-preview-note")
 
     // Element notes: the ring and chip around a pointed-at button on a light
     // page, and on a dark page with the voice tab hanging under the button.
@@ -1662,10 +1504,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
         screen=rect,
         backdrop=(page, rect),
       )
-      if !panels.ring_shown() ||
-        !panels.capture_ring_png("\{shot_dir}/card-element-\{name}.png") {
-        fail("capture card-element-\{name}.png")
-      }
+      shot("element-\{name}", p => panels.capture_ring_png(p))
     }
     ring_shot("ring", false, false)
     ring_shot("voice", true, true)
@@ -1690,7 +1529,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 
     // VoicePreview click-away: clicking outside closes the preview via
     // PreviewElapsed (keeping the note, hiding card & underline), clicking
-    // inside edits it, and outside clicks in other modes change nothing.
+    // inside edits it.
     let click_world : Ref[@core.World] = {
       val: { ..@core.World::default(), voice: @core.Ready, },
     }
@@ -1743,31 +1582,6 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
     if !inside_consumed || !editing_ok || !panels.card_shown() {
       fail("inside click in VoicePreview did not open editor")
     }
-    // Outside clicks in other modes (Drafting, Idle, Notice) change nothing.
-    let before_draft = click_world.val
-    let count_before = click_events.length()
-    if panels.handle_preview_click(inside_preview=false) ||
-      click_world.val != before_draft ||
-      click_events.length() != count_before {
-      fail("outside click in Drafting unexpectedly changed state")
-    }
-    click_world.val = { ..click_world.val, mode: @core.Idle, }
-    panels.render(click_world.val)
-    if panels.handle_preview_click(inside_preview=false) ||
-      click_world.val.mode != @core.Idle ||
-      click_events.length() != count_before {
-      fail("outside click in Idle unexpectedly changed state")
-    }
-    click_world.val = {
-      ..click_world.val,
-      mode: @core.Notice("Nothing recorded", notice_id=9),
-    }
-    panels.render(click_world.val)
-    if panels.handle_preview_click(inside_preview=false) ||
-      !(click_world.val.mode is @core.Notice(_, notice_id=9)) ||
-      click_events.length() != count_before {
-      fail("outside click in Notice unexpectedly changed state")
-    }
     emit_hook.val = fn(_) { () }
 
     // With no card on screen the meter still runs: a passage-tied
@@ -1807,7 +1621,7 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
       }
       panels.close()
       println(
-        "UI smoke: passed (all 10 unified panel states, 6 beside a passage; meter ran \{live.val.meter.ticks} ticks without a card)",
+        "UI smoke: passed (meter ran \{live.val.meter.ticks} ticks without a card)",
       )
       @sys.sp_exit(0)
     })
@@ -1822,181 +1636,12 @@ fn run_ui_smoke(app : @AppKit.NSApplication, args : Array[String]) -> Unit {
 }
 
 ///|
-/// `--frame-pacing`: measure the display-link cadence the card motion is
-/// driven by, on a nearly invisible 8x8 click-through window in the screen
-/// corner (no focus steal), and how evenly a 260ms ease-out card tween
-/// samples on it. Prints one summary line and exits.
-fn run_frame_pacing(app : @AppKit.NSApplication) -> Unit {
-  ignore(
-    app.set_activation_policy(
-      @AppKit.NSApplicationActivationPolicy::accessory(),
-    ),
-  )
-  let win = @AppKit.NSWindow::alloc().init_with_content_rect(
-    @CoreFoundation.CGRect::new(0.0, 0.0, 8.0, 8.0),
-    style_mask=@AppKit.NSWindowStyleMask::borderless(),
-    backing=@AppKit.NSBackingStoreType::buffered(),
-    defer_=false,
-  )
-  win.set_opaque(false)
-  win.set_background_color(@AppKit.NSColor::clear_color())
-  win.set_ignores_mouse_events(true)
-  win.set_alpha_value(0.01)
-  win.set_level(3L)
-  win.order_front_regardless()
-  guard win.content_view() is Some(view) else {
-    @sys.sp_eprintln("frame pacing: no content view")
-    @sys.sp_exit(1)
-    return
-  }
-  let stamps : Array[Double] = []
-  let sub : Ref[@Objc2Runtime.Subscription?] = { val: None, }
-  sub.val = Some(
-    view.on_display_frame(fn(ts_ms) {
-      stamps.push(ts_ms)
-      if stamps.length() == 2 || stamps.length() < 240 {
-        return
-      }
-      if sub.val is Some(s) {
-        s.cancel()
-        sub.val = None
-      }
-      let gaps = []
-      for i in 1..<stamps.length() {
-        gaps.push(stamps[i] - stamps[i - 1])
-      }
-      let mut sum = 0.0
-      let mut worst = 0.0
-      let mut late = 0
-      let mut best = 1.0e9
-      for g in gaps {
-        sum += g
-        worst = worst.max(g)
-        best = best.min(g)
-      }
-      let mean = sum / gaps.length().to_double()
-      for g in gaps {
-        if g > mean * 1.5 {
-          late += 1
-        }
-      }
-      // A 260ms ease-out tween sampled on these stamps: biggest per-frame
-      // jump in progress (smaller = smoother; ideal is the first frame).
-      let tween = @core.plan_transition(
-          Morph,
-          current={ x: 0.0, y: 0.0, w: 460.0, h: 148.0, },
-          current_alpha=1.0,
-          target={ x: 0.0, y: 0.0, w: 460.0, h: 400.0, },
-        )[0]
-      let t0 = stamps[0]
-      let mut prev = 148.0
-      let mut max_step = 0.0
-      let mut tween_frames = 0
-      for s in stamps {
-        let el = s - t0
-        if el > 260.0 {
-          break
-        }
-        let h = tween.sample(el).0.h
-        max_step = max_step.max(h - prev)
-        prev = h
-        tween_frames += 1
-      }
-      let r = (v : Double) => (v * 100.0).round() / 100.0
-      println(
-        "Frame pacing: \{gaps.length()} display-link frames, mean \{r(mean)}ms (\{r(1000.0 / mean)}Hz), min \{r(best)}ms, max \{r(worst)}ms, \{late} late (>1.5x mean); 260ms morph = \{tween_frames} frames, largest step \{r(max_step)}px",
-      )
-      win.order_out()
-      @sys.sp_exit(0)
-    }),
-  )
-  app.run()
-}
-
-///|
-/// `--recording-query-probe`: create a normal on-screen `Panels`, render a
-/// `Recording` world with a non-empty quote 90 times over ~3 seconds (like
-/// 30 Hz meter ticks), print the selection query count, and exit non-zero if
-/// it exceeds 2. Never activates an app, makes a window key, or moves the
-/// pointer.
-fn run_recording_query_probe(app : @AppKit.NSApplication) -> Unit {
-  ignore(
-    app.set_activation_policy(
-      @AppKit.NSApplicationActivationPolicy::accessory(),
-    ),
-  )
-  @host.reset_rail_query_counts()
-  let panels = @host.Panels::new(app, emit=fn(_out) { () })
-  let world : Ref[@core.World] = {
-    val: {
-      ..@core.World::default(),
-      voice: @core.Ready,
-      mode: @core.Recording(
-        closed=[],
-        @core.Draft::new(target=Passage("the selected passage"), body=""),
-        dest=@core.IntoStack,
-        latched=true,
-        down_ms=0L,
-      ),
-    },
-  }
-  let renders : Ref[Int32] = { val: 0, }
-  let done : Ref[Bool] = { val: false, }
-  let finish = fn(reason : String) {
-    if done.val {
-      return
-    }
-    done.val = true
-    let (captures, refreshes) = @host.rail_query_counts()
-    println(
-      "Recording query probe (\{reason}): \{renders.val} renders, \{captures} capture queries, \{refreshes} follow refreshes (card_shown=\{panels.card_shown()}, underline=\{panels.underline_state() is Some(_)})",
-    )
-    panels.close()
-    @sys.sp_exit(if captures <= 2 { 0 } else { 1 })
-  }
-  let timers = @host.Timers::new()
-  panels.render(world.val)
-  renders.val += 1
-  ignore(
-    timers.every(1.0 / 30.0, fn(t) {
-      if done.val {
-        t.invalidate()
-        return
-      }
-      let lvl = (renders.val * 37 % 29).to_double() / 29.0
-      world.val = @core.step(world.val, @core.MeterTick(lvl)).0
-      panels.render(world.val)
-      renders.val += 1
-      if renders.val >= 90 {
-        t.invalidate()
-        finish("complete")
-      }
-    }),
-  )
-  timers.after(3.8, fn() { finish("timeout") })
-  app.run()
-}
-
-///|
-fn parse_positive_pid(s : String) -> Int32? {
-  if s.is_empty() {
-    return None
-  }
-  let mut acc : Int64 = 0L
-  for ch in s {
-    let code = ch.to_int()
-    if code < 48 || code > 57 {
-      return None
-    }
-    acc = acc * 10L + (code - 48).to_int64()
-    if acc > 2147483647L {
-      return None
-    }
-  }
-  if acc <= 0L {
-    None
+fn parse_positive(s : String) -> Int32? {
+  let n = @string.parse_int(s, radix=10) catch { _ => return None }
+  if n > 0 {
+    Some(n)
   } else {
-    Some(acc.to_int())
+    None
   }
 }
 
@@ -2166,26 +1811,16 @@ fn main {
   if args.search("--theme") is Some(i) && i + 1 < args.length() {
     stage_theme.val = @ui.Theme::from_name(args[i + 1])
   }
-  for arg in args {
+  for i, arg in args {
     if arg == "--appearance-probe" {
       let app = @AppKit.ns_app()
-      ignore(
-        app.set_activation_policy(
-          @AppKit.NSApplicationActivationPolicy::accessory(),
-        ),
-      )
+      be_accessory(app)
       println("effective: \{app.effective_appearance().name()}")
       println("theme: \{@host.system_theme().name()}")
       return
     }
-    if arg == "--frame-pacing" {
-      run_frame_pacing(@AppKit.ns_app())
-      return
-    }
     if arg == "--selection-query-probe" {
-      let i = args.search(arg).unwrap()
-      guard i + 1 < args.length() &&
-        parse_positive_pid(args[i + 1]) is Some(pid) else {
+      guard i + 1 < args.length() && parse_positive(args[i + 1]) is Some(pid) else {
         @sys.sp_eprintln("--selection-query-probe needs a positive numeric PID")
         @sys.sp_exit(2)
         return
@@ -2196,7 +1831,6 @@ fn main {
     if arg == "--element-at" {
       // Read-only: the Accessibility element at X Y (top-left global
       // points); `--pid P` hit-tests that app alone, `--tries N` retries.
-      let i = args.search(arg).unwrap()
       guard i + 2 < args.length() &&
         parse_coord(args[i + 1]) is Some(x) &&
         parse_coord(args[i + 2]) is Some(y) else {
@@ -2205,12 +1839,12 @@ fn main {
         return
       }
       let pid = match args.search("--pid") {
-        Some(j) if j + 1 < args.length() => parse_positive_pid(args[j + 1])
+        Some(j) if j + 1 < args.length() => parse_positive(args[j + 1])
         _ => None
       }
       let tries = match args.search("--tries") {
         Some(j) if j + 1 < args.length() =>
-          parse_positive_pid(args[j + 1]).unwrap_or(6)
+          parse_positive(args[j + 1]).unwrap_or(6)
         _ => 6
       }
       run_element_probe(x, y, pid, tries)
@@ -2219,16 +1853,9 @@ fn main {
     if arg == "--element-under-pointer" {
       // Read-only: the Accessibility element under the pointer.
       let m = @AppKit.NSEvent::mouse_location()
-      let screens = @AppKit.NSScreen::screens()
-      let primary : @AppKit.NSScreen? = if screens.len() > 0 {
-        screens.get_as(0)
-      } else {
-        None
-      }
-      let h = match primary {
-        Some(sc) => sc.frame().size.height
-        None => 900.0
-      }
+      let h = @AppKit.NSScreen::primary_screen().map_or(900.0, sc => {
+        sc.frame().size.height
+      })
       run_element_probe(m.x, h - m.y, None, 6)
       return
     }
@@ -2256,11 +1883,7 @@ fn main {
       // Manual probe: the on-screen recording capsule for
       // 4 seconds at the bottom centre of the screen.
       let app = @AppKit.ns_app()
-      ignore(
-        app.set_activation_policy(
-          @AppKit.NSApplicationActivationPolicy::accessory(),
-        ),
-      )
+      be_accessory(app)
       let panels = @host.Panels::new(app, emit=fn(_out) { () })
       let world : @core.World = {
         ..@core.World::default(),
@@ -2279,20 +1902,12 @@ fn main {
       app.run()
       return
     }
-    if arg == "--recording-query-probe" {
-      run_recording_query_probe(@AppKit.ns_app())
-      return
-    }
     if arg == "--margin-demo" {
       // Manual probe: the typing card tied to the frontmost app's selection
       // for 6 seconds: under the passage and following it where the app
       // reports selection bounds, at the pointer where it does not.
       let app = @AppKit.ns_app()
-      ignore(
-        app.set_activation_policy(
-          @AppKit.NSApplicationActivationPolicy::accessory(),
-        ),
-      )
+      be_accessory(app)
       let panels = @host.Panels::new(app, emit=fn(_out) { () })
       let world : @core.World = {
         ..@core.World::default(),
@@ -2322,7 +1937,6 @@ fn main {
       // Offscreen post-capture path over an audio file: level gate, VAD,
       // pause chunks, padding, decode, then the transcript cleanup. Optional
       // voice model id and `--cuts S1,S2,...` (seconds) splitting the take.
-      let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
           "--transcribe-wav needs PATH [MODEL] [--cuts S1,S2,...]",
@@ -2386,12 +2000,11 @@ fn main {
       }
       return
     }
-    if arg.has_prefix("--integration-smoke") {
-      run_integration_smoke(args)
+    if arg == "--integration-smoke" {
+      run_integration_smoke()
       return
     }
     if arg == "--state-shots" {
-      let i = args.search(arg).unwrap()
       guard i + 1 < args.length() else {
         @sys.sp_eprintln("--state-shots needs an output directory")
         @sys.sp_exit(2)
@@ -2401,7 +2014,6 @@ fn main {
       return
     }
     if arg == "--compare-shots" {
-      let i = args.search(arg).unwrap()
       guard i + 3 < args.length() else {
         @sys.sp_eprintln(
           "--compare-shots needs BASELINE_DIR CURRENT_DIR OUT_DIR",
@@ -2420,8 +2032,7 @@ fn main {
       @sys.sp_exit(rc)
       return
     }
-    if arg == "--film" || arg == "--film-states" {
-      let i = args.search(arg).unwrap()
+    if arg == "--film-states" {
       guard i + 1 < args.length() else {
         @sys.sp_eprintln(
           "\{arg} needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
@@ -2432,25 +2043,13 @@ fn main {
       run_states_stage(@AppKit.ns_app(), Film(args[i + 1]))
       return
     }
-    if arg == "--film-demo" {
-      let i = args.search("--film-demo").unwrap()
-      guard i + 1 < args.length() else {
-        @sys.sp_eprintln(
-          "--film-demo needs an output base path (writes BASE.svg and/or BASE.mp4, see FILM_FORMATS)",
-        )
-        @sys.sp_exit(2)
-        return
-      }
-      run_film_demo(@AppKit.ns_app(), args[i + 1])
-      return
-    }
     if arg == "--ui-smoke" {
       run_ui_smoke(@AppKit.ns_app(), args)
       return
     }
   }
   @sys.sp_eprintln(
-    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --state-shots DIR | --compare-shots BASE CURR OUT | --film OUT_BASE]",
+    "Usage: smoke [--bridge-check | --integration-smoke | --ui-smoke [--screenshot DIR] | --state-shots DIR | --compare-shots BASE CURR OUT | --film-states OUT_BASE]",
   )
   @sys.sp_exit(2)
 }

@@ -51,15 +51,6 @@ pub fn Action::index(self : Action) -> Int32 {
 }
 
 ///|
-pub fn Action::from_index(index : Int32) -> Action? {
-  if index >= 0 && index < bindings.length() {
-    Some(bindings[index].0)
-  } else {
-    None
-  }
-}
-
-///|
 /// The action's name in stored settings (`keys.<name>`).
 pub fn Action::name(self : Action) -> String {
   bindings[self.index()].1
@@ -199,17 +190,6 @@ pub fn Config::with_voice_model(
 ///|
 pub fn Config::key(self : Config, action : Action) -> Shortcut? {
   self.keys[action.index()]
-}
-
-///|
-/// The action bound to `shortcut`, if any.
-pub fn Config::holder(self : Config, shortcut : Shortcut) -> Action? {
-  for action in Action::all() {
-    if self.key(action) == Some(shortcut) {
-      return Some(action)
-    }
-  }
-  None
 }
 
 ///|

@@ -166,15 +166,11 @@ fn StatusMenu::add_warning(self : StatusMenu, text : String) -> Unit {
 pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   let active_stack = world.active_stack()
   let active_count = active_stack.notes.length()
-  let mut multi_stack = world.active != @core.StackId::first()
-  if !multi_stack {
-    for id in @core.StackId::all() {
-      if id != @core.StackId::first() && !world.stack(id).notes.is_empty() {
-        multi_stack = true
-        break
-      }
-    }
-  }
+  let first = @core.StackId::first()
+  let multi_stack = world.active != first ||
+    @core.StackId::all().any(id => {
+      id != first && !world.stack(id).notes.is_empty()
+    })
   let title = if multi_stack {
     let count_suffix = if active_count > 0 { "·\{active_count}" } else { "" }
     "✎ \{world.active.index() + 1}\{count_suffix}"
@@ -196,17 +192,14 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   let key_buf = StringBuilder()
   let mode_tag = if world.mode == Idle { "idle" } else { "busy" }
   key_buf.write_string(
-    "\{world.active.index()}|\{mode_tag}|\{ax_trusted}|\{has_undo}|\{world.voice.label()}|",
+    "\{world.active.index()}|\{mode_tag}|\{ax_trusted}|\{has_undo}|",
   )
   for id in @core.StackId::all() {
     let s = world.stack(id)
     key_buf.write_string("\{s.notes.length()},")
   }
-  for sc in world.record.config.keys {
-    match sc {
-      Some(s) => key_buf.write_string("\{s.code}:\{s.mods.bits()},")
-      None => key_buf.write_string("none,")
-    }
+  if world.record.config.key(Paste) is Some(s) {
+    key_buf.write_string("\{s.code}:\{s.mods.bits()}")
   }
   let config = world.record.config
   key_buf.write_string(
@@ -221,8 +214,6 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
     sub.cancel()
   }
   self.submenu_subs.clear()
-  let menu = self.tray.ensure_menu()
-  menu.set_autoenables_items(false)
 
   if world.storage_problem is Some(reason) {
     self.add_warning("Not saving: \{reason}")
@@ -320,7 +311,7 @@ pub fn StatusMenu::render(self : StatusMenu, world : @core.World) -> Unit {
   if !ax_trusted {
     ignore(
       self.tray.add_menu_item("Grant Accessibility…", fn(_item) {
-        open_accessibility_settings()
+        open_privacy_settings("Accessibility")
       }),
     )
   }

@@ -15,9 +15,7 @@ fn main {
   let live = @host.LiveHost::new(timers)
   let opened = @store.Store::open(
     data_dir=@host.default_data_dir(),
-    config_path=@host.legacy_config_path(),
     defaults=@core.Config::default().with_voice_model(@speech.default_model()),
-    now=@host.now_ms(),
   )
   let ctrl = @host.AppController::new(opened, host=live)
 
@@ -51,22 +49,18 @@ fn main {
   )
   live.set_status_menu(status_menu)
 
-  @sys.sp_on_native_event(fn(ev) {
-    match ev {
-      Hotkey(action~, down~) =>
-        ctrl.on_key(
-          action,
-          down,
-          fn() { @sys.sp_selection_read() },
-          fn() { live.copy_selection(fn(q) { ctrl.send(@core.Quoted(q)) }) },
-          point=fn() {
-            @host.element_at_pointer(
-              allow_enhanced_ui=ctrl.world.record.config.browser_enhanced_accessibility,
-            )
-          },
+  @sys.sp_on_hotkey(fn(action, down) {
+    ctrl.on_key(
+      action,
+      down,
+      fn() { @sys.sp_selection_read() },
+      fn() { live.copy_selection(fn(q) { ctrl.send(@core.Quoted(q)) }) },
+      point=fn() {
+        @host.element_at_pointer(
+          allow_enhanced_ui=ctrl.world.record.config.browser_enhanced_accessibility,
         )
-      KeyProblem(_) => ()
-    }
+      },
+    )
   })
   live.on_speech(fn(event) { ctrl.send(event) })
 
@@ -88,7 +82,7 @@ fn main {
 
   ignore(
     timers.every(1.0, fn(_t) {
-      live.render_status_menu(ctrl.world)
+      status_menu.render(ctrl.world)
       // Dark Mode can switch while nothing else redraws.
       panels.follow_appearance()
     }),
@@ -101,5 +95,4 @@ fn main {
   }
   ctrl.report(opened)
   app.run()
-  @speech.Session::shared().close()
 }

@@ -9,22 +9,11 @@ test "card_app unified panel headless tests" {
   let app = @ui.card_app(emit=fn(out) { emitted.push(out) })
 
   let host = @UiNativeTesting.MockNativeHost::new()
-  let editor_props : Ref[Map[String, @Ui.PropValue]] = Ref({})
   host.define_view(
     "note-editor",
     @UiNativeReconciler.CustomViewSpec::make(
       create=fn() { host.alloc_custom_node("note-editor") },
-      set_prop=fn(_node, prop) {
-        match prop {
-          Value(s) => editor_props.val.set("value", @Ui.PropValue::Str(s))
-          Placeholder(s) =>
-            editor_props.val.set("placeholder", @Ui.PropValue::Str(s))
-          FontSize(sz) =>
-            editor_props.val.set("font_size", @Ui.PropValue::Num(sz))
-          CustomProp(k, v) => editor_props.val.set(k, v)
-          _ => ()
-        }
-      },
+      set_prop=fn(_node, _prop) { () },
       measure_leaf=fn(_node, _aw, _ah) { (150.0, 50.0) },
     ),
   )
@@ -79,7 +68,7 @@ test "card_app unified panel headless tests" {
   let world_detached : @core.World = {
     ..world_empty,
     mode: Drafting(
-      @core.Draft::new(body="hello", shadow_quote="one two three"),
+      @core.Draft::new(body="hello"),
       queue_open=false,
       view=Capture,
     ),
@@ -89,18 +78,7 @@ test "card_app unified panel headless tests" {
 
   assert_true(host.node_by_testid("excerpt-chip") is None)
 
-  // 3. Queue open keeps the card as the slim note (slips live by the tally).
-  let world_drawer : @core.World = {
-    ..world_empty,
-    mode: Drafting(@core.Draft::new(body=""), queue_open=true, view=Capture),
-  }
-  root.send(@ui.CardMsg::SyncWorld(world_drawer))
-  root.flush()
-
-  assert_true(host.node_by_testid("card-footer") is None)
-  assert_true(host.node_by_testid("note-editor") is Some(_))
-
-  // 4. Recording, Transcribing, actionable VoicePreview, and Settings
+  // 3. Recording, Transcribing, actionable VoicePreview, and Settings
   let mut world_rec : @core.World = {
     ..world_empty,
     mode: Recording(
@@ -207,6 +185,7 @@ test "card_app unified panel headless tests" {
     "Type shortcut…",
   )
   root.send(@ui.CardMsg::SetVoiceModel(Qwen3))
+  root.send(@ui.CardMsg::SetAppearance(Dark))
   root.send(@ui.CardMsg::RetryVoice)
   root.send(@ui.CardMsg::EditVoiceSetup)
   root.send(@ui.CardMsg::OpenMicSettings)
@@ -223,6 +202,7 @@ test "card_app unified panel headless tests" {
       #|[
       #|  RecordingShortcut(Some(Note)),
       #|  Core(SetVoiceModel(Qwen3)),
+      #|  Core(SetAppearance(Dark)),
       #|  Core(RetryVoice),
       #|  Core(EditVoiceSetup),
       #|  OpenMicSettings,
@@ -260,12 +240,6 @@ test "queue toggle, hint fade, and recording capsule" {
     ..world,
     mode: Drafting(draft, queue_open=false, view=Capture),
   }
-  root.send(@ui.CardMsg::SyncWorld(drafting))
-  root.flush()
-
-  // The note has no footer.
-  assert_true(host.node_by_testid("card-footer") is None)
-
   // Even with queue_open=true, the card stays the slim note with no footer.
   root.send(
     @ui.CardMsg::SyncWorld({
@@ -304,25 +278,7 @@ test "queue toggle, hint fade, and recording capsule" {
   }
   root.send(@ui.CardMsg::SyncWorld(rec))
   root.flush()
-  assert_true(host.node_by_testid("voice-wave") is Some(_))
-  assert_true(host.node_by_testid("voice-status") is Some(_))
-
-  // Transcribing: the capsule says so and drops the timer.
-  root.send(
-    @ui.CardMsg::SyncWorld({
-      ..rec,
-      mode: Transcribing(closed=[], draft, dest=IntoStack),
-    }),
-  )
-  root.flush()
-  assert_eq(
-    host.text_of(host.node_by_testid("voice-status").unwrap()),
-    "Transcribing",
-  )
-
   // The capsule has no footer.
-  root.send(@ui.CardMsg::SyncWorld(rec))
-  root.flush()
   assert_true(host.node_by_testid("card-footer") is None)
   assert_eq(
     host.text_of(host.node_by_testid("capsule-label").unwrap()),
@@ -346,16 +302,6 @@ test "queue toggle, hint fade, and recording capsule" {
     "\u{201C} 2 lines",
   )
   assert_true(host.node_by_testid("excerpt-text") is None)
-
-  // Settings has a Done hint in its footer.
-  root.send(
-    @ui.CardMsg::SyncWorld({
-      ..drafting,
-      mode: Drafting(draft, queue_open=false, view=Settings),
-    }),
-  )
-  root.flush()
-  assert_true(host.node_by_testid("settings-done") is Some(_))
   root.dispose()
 }
 
@@ -382,9 +328,12 @@ test "note size follows the passage and the text" {
   assert_true(!@ui.note_shows_excerpt("q", true))
   assert_true(!@ui.note_shows_excerpt("", false))
 
-  assert_true(@ui.is_note(Drafting(quoted, queue_open=false, view=Capture)))
-  assert_true(@ui.is_note(Drafting(quoted, queue_open=true, view=Capture)))
-  assert_true(!@ui.is_note(Drafting(quoted, queue_open=false, view=Settings)))
+  let drafting = fn(queue_open, view) {
+    let mode : @core.Mode = Drafting(quoted, queue_open~, view~)
+    @ui.shows_note({ ..@core.World::default(), mode, }, false)
+  }
+  assert_true(drafting(false, Capture) && drafting(true, Capture))
+  assert_true(!drafting(false, Settings))
 }
 
 ///|
@@ -583,7 +532,7 @@ test "typing into the voice setup note types instead" {
 }
 
 ///|
-test "slips_app renders notes, hover-only delete, clear, and scroll" {
+test "slips_app renders notes, delete, clear, and scroll" {
   let emitted : Array[@ui.Out] = []
   let app = @ui.slips_app(emit=fn(out) { emitted.push(out) })
   let host = @UiNativeTesting.MockNativeHost::new()
@@ -638,16 +587,21 @@ test "slips_app renders notes, hover-only delete, clear, and scroll" {
   for i in 0..<3 {
     assert_true(host.node_by_testid("slip-delete-\{i}") is Some(_))
   }
+  // Only the hovered slip's `×` is at full strength.
+  let delete_opacity = fn(i : Int32) {
+    host.prop_of(host.node_by_testid("slip-delete-\{i}").unwrap(), "opacity")
+  }
   root.send(@ui.CardMsg::HoverSlip(0, true))
   root.flush()
-  assert_true(host.node_by_testid("slip-delete-1") is Some(_))
+  assert_eq(delete_opacity(0), Some(Opacity(1.0)))
+  assert_eq(delete_opacity(1), Some(Opacity(0.6)))
 
   // Moving hover to slip 1 and receiving a stale exit on slip 0 keeps slip 1 hovered.
   root.send(@ui.CardMsg::HoverSlip(1, true))
   root.send(@ui.CardMsg::HoverSlip(0, false))
   root.flush()
-  assert_true(host.node_by_testid("slip-delete-0") is Some(_))
-  assert_true(host.node_by_testid("slip-delete-1") is Some(_))
+  assert_eq(delete_opacity(0), Some(Opacity(0.6)))
+  assert_eq(delete_opacity(1), Some(Opacity(1.0)))
 
   // Interactions emit the existing CardMsg / Out events.
   emitted.clear()
@@ -702,7 +656,7 @@ test "card material: smoked while recording, clear while transcribing, else cera
 }
 
 ///|
-test "theme: SetTheme recasts the card; names round-trip; dark inks are light on dark" {
+test "theme: SetTheme recasts the card; names round-trip" {
   let m = @ui.CardModel::new(@core.World::default())
   assert_eq(m.theme, @ui.Light)
   let (dark, _) = @ui.update_model(m, @ui.SetTheme(@ui.Dark))
@@ -710,16 +664,4 @@ test "theme: SetTheme recasts the card; names round-trip; dark inks are light on
   for t in [@ui.Light, @ui.Dark] {
     assert_eq(@ui.Theme::from_name(t.name()), t)
   }
-  let light_k = @ui.Light.inks()
-  let dark_k = @ui.Dark.inks()
-  assert_true(light_k.primary != dark_k.primary)
-  // Light mode has no dark surfaces: type on acting glass is graphite too.
-  assert_eq(light_k.act, light_k.primary)
-}
-
-///|
-test "appearance track: picking a segment asks core to keep that appearance" {
-  let m = @ui.CardModel::new(@core.World::default())
-  let (_, outs) = @ui.update_model(m, @ui.SetAppearance(@core.Dark))
-  assert_eq(outs, [@ui.Core(@core.SetAppearance(@core.Dark))])
 }

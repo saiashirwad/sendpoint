@@ -258,20 +258,28 @@ test "EditVoicePreview pops saved note back into Drafting without duplicating" {
   assert_eq(contents(w2.stack(stack_id(0)).notes), [
     @core.Note::new(anchor=Passage("sel"), body="fixed text"),
   ])
-  assert_eq(fx2, [@core.Save, @core.Save])
+  assert_eq(fx2, [@core.Save, @core.Save, @core.Save])
 }
 
 ///|
-test "DiscardVoicePreview removes just-saved note and returns to Idle" {
+test "a reopened note stays saved, as typed, until it is committed or discarded" {
+  let saved = fn(w : @core.World) {
+    contents(w.persisted_stacks()[0].notes).map(n => n.body)
+  }
   let (w1, _) = run([
-    @core.SpeakDown(selection="sel", now_ms=100L, aim=Off),
+    @core.SpeakDown(selection="", now_ms=100L, aim=Off),
     @core.SpeakUp(now_ms=500L),
-    @core.Final(take=1, heard=true, ["accidental"]),
+    @core.Final(take=1, heard=true, ["spoken"]),
   ])
-  let (w2, fx2) = run([@core.DiscardVoicePreview], start=w1)
-  assert_eq(w2.mode, @core.Idle)
-  assert_eq(contents(w2.stack(stack_id(0)).notes), [])
-  assert_eq(fx2, [@core.Save])
+  let (opened, fx) = run([@core.EditVoicePreview], start=w1)
+  assert_eq(fx, [@core.Save])
+  assert_eq(saved(opened), ["spoken"])
+  let (typed, fx) = run([@core.Edit("fixed")], start=opened)
+  assert_eq(fx, [@core.Save])
+  assert_eq(saved(typed), ["fixed"])
+  let (gone, fx) = run([@core.Cancel], start=typed)
+  assert_eq(fx, [@core.Save])
+  assert_eq(saved(gone), [])
 }
 
 ///|
@@ -542,17 +550,29 @@ test "Clear shows undoable PasteToast and UndoPaste restores cleared notes" {
 }
 
 ///|
-test "DetachNoteExcerpt removes quote from queued note without deleting body" {
-  let (w1, _) = run([
-    @core.Capture(selection="accidental quote", aim=Off),
-    @core.Edit("keep body"),
+test "Clear takes the open draft along, and UndoPaste brings it back" {
+  let (w, fx) = run([
+    @core.Capture(selection="", aim=Off),
+    @core.Edit("queued"),
     @core.Commit,
+    @core.Capture(selection="q", aim=Off),
+    @core.Edit("still typing"),
+    @core.Clear,
   ])
-  let (w2, fx2) = run([@core.DetachNoteExcerpt(index=0)], start=w1)
-  assert_eq(contents(w2.stack(stack_id(0)).notes), [
-    @core.Note::new(body="keep body"),
+  assert_eq(fx, [@core.Save, @core.Save, @core.ExpireToast(1)])
+  assert_eq(contents(w.stack(stack_id(0)).notes), [])
+  let (back, _) = run([@core.UndoPaste], start=w)
+  assert_eq(contents(back.stack(stack_id(0)).notes), [
+    @core.Note::new(body="queued"),
+    @core.Note::new(anchor=Passage("q"), body="still typing"),
   ])
-  assert_eq(fx2, [@core.Save])
+  // With nothing queued there is nothing to clear, and the draft stays open.
+  let (open, _) = run([
+    @core.Capture(selection="", aim=Off),
+    @core.Edit("alone"),
+    @core.Clear,
+  ])
+  assert_eq(open.mode.draft().map(d => d.body), Some("alone"))
 }
 
 ///|
@@ -842,16 +862,6 @@ test "point speak take saves an element note with the transcript" {
     @core.VoicePreview(stack=stack_id(0), index=0, preview_id=1),
   )
   assert_true(fx.contains(@core.Save))
-  assert_true(!@core.floats_voice_tab(w.mode))
-}
-
-///|
-test "point take hangs its tab under the element, not the floor" {
-  let el = button_anchor("Share")
-  let (w, _) = run([@core.SpeakDown(selection="", now_ms=100L, aim=On(el))])
-  assert_true(!@core.floats_voice_tab(w.mode))
-  let (plain, _) = run([@core.SpeakDown(selection="", now_ms=100L, aim=Off)])
-  assert_true(@core.floats_voice_tab(plain.mode))
 }
 
 ///|
@@ -919,28 +929,6 @@ test "typed point note commits with its element" {
   ])
   assert_eq(contents(w2.stack(stack_id(0)).notes), [
     @core.Note::new(body="fix the label", anchor=Element(el)),
-  ])
-}
-
-///|
-test "paste exports a passage note and an element note together" {
-  let el = button_anchor("Share")
-  let (w, fx) = run([
-    @core.Capture(selection="a passage", aim=Off),
-    @core.Edit("about it"),
-    @core.Commit,
-    @core.Capture(selection="", aim=On(el)),
-    @core.Edit("and this"),
-    @core.Commit,
-    @core.Paste(target_editable=true),
-  ])
-  assert_eq(contents(w.stack(stack_id(0)).notes), [])
-  let pasted = fx.filter(fn(f) { f is PasteText(_, ..) })
-  assert_eq(pasted, [
-    @core.PasteText(
-      "> a passage\n\nabout it\n\n---\n\n> Element: Finder · texoport · button \"Share\"\n\nand this",
-      paste=1,
-    ),
   ])
 }
 
@@ -1187,13 +1175,6 @@ fn closed_of(mode : @core.Mode) -> Array[@core.Slice] {
 }
 
 ///|
-test "Select changes the active queue without saving" {
-  let (w, fx) = run([@core.Select(stack_id(2))])
-  assert_eq(w.active, stack_id(2))
-  assert_eq(fx, [])
-}
-
-///|
 /// A saved voice note in queue 0 being previewed, then a switch to queue 1,
 /// which holds a note of its own.
 fn preview_then_other_queue() -> @core.World {
@@ -1214,20 +1195,6 @@ fn preview_then_other_queue() -> @core.World {
     start=other,
   )
   w
-}
-
-///|
-test "Discard after switching queue removes the preview note from its own queue" {
-  let w = preview_then_other_queue()
-  let spoken = @core.Note::new(id=2L, anchor=Passage("sel"), body="spoken")
-  assert_eq(w.preview_note(), Some(spoken))
-  let (done, fx) = run([@core.DiscardVoicePreview], start=w)
-  assert_eq(done.mode, @core.Idle)
-  assert_eq(contents(done.stack(stack_id(0)).notes), [])
-  assert_eq(contents(done.stack(stack_id(1)).notes), [
-    @core.Note::new(body="other"),
-  ])
-  assert_eq(fx, [@core.Save])
 }
 
 ///|

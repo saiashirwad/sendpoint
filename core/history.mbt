@@ -60,7 +60,6 @@ pub(all) struct TakePart {
 /// when it started, how long it ran and the app it was spoken over.
 #derive(Eq, Debug)
 pub(all) struct TakeRecord {
-  take : Int32
   model : VoiceModel
   dest : VoiceDest
   /// Whether the voice activity detector heard speech.
@@ -115,7 +114,7 @@ fn finished_take(before : World, event : Event, after : World) -> TakeRecord? {
   let model = config.voice_model
   match event {
     VoiceFailed(take~, _) if take == before.take =>
-      Some({ take, model, dest, heard: false, outcome: Failed, parts: [], })
+      Some({ model, dest, heard: false, outcome: Failed, parts: [], })
     Final(take~, heard~, raws) if take == before.take => {
       let texts = raws.map(raw => trimmed(transcript_text(raw, heard~, config)))
       let outcome : TakeOutcome = if texts.iter().all(t => t.is_empty()) {
@@ -158,7 +157,7 @@ fn finished_take(before : World, event : Event, after : World) -> TakeRecord? {
           note_id,
         })
       }
-      Some({ take, model, dest, heard, outcome, parts, })
+      Some({ model, dest, heard, outcome, parts, })
     }
     _ => None
   }
